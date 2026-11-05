@@ -1,4 +1,6 @@
 // Serveur MCP lancé par chaque session Claude Code : identité, messagerie, équipe, notes, push par channel.
+import fs from "node:fs";
+import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -23,6 +25,16 @@ store.upsertAgent(ME, {
   channels: CHANNELS,
   lastSeen: Date.now(),
 });
+
+// Une erreur ne doit jamais tuer le serveur : Claude Code ne le relance pas tout seul.
+const LOGS = path.join(store.DIR, "logs");
+fs.mkdirSync(LOGS, { recursive: true });
+const logError = (where, e) => {
+  try { fs.appendFileSync(path.join(LOGS, `${ME}.log`), `${new Date().toISOString()} [${where}] ${e?.stack || e}\n`); } catch { /* rien à faire */ }
+};
+process.on("uncaughtException", (e) => logError("uncaught", e));
+process.on("unhandledRejection", (e) => logError("rejection", e));
+const every = (ms, where, fn) => setInterval(async () => { try { await fn(); } catch (e) { logError(where, e); } }, ms);
 
 const me = () => store.agent(ME);
 const project = () => me()?.project || null;
@@ -223,7 +235,7 @@ async function deliver() {
       store.markRead(ME, [m.id]);
     }
     offset = r.offset;
-  } catch { /* session pas prête : on relira depuis le même offset */ } finally { delivering = false; }
+  } catch (e) { logError("push", e); /* on relira depuis le même offset */ } finally { delivering = false; }
 }
 
 const teamSignature = () => JSON.stringify([project(), store.teammates(ME).map((a) => a.name).sort()]);
@@ -251,9 +263,9 @@ process.on("SIGTERM", shutdown);
 
 server.server.oninitialized = () => {
   // Rattrape d'abord les messages arrivés pendant que l'agent était hors ligne (journal relu depuis le début).
-  setTimeout(() => { deliver(); setInterval(deliver, 700); }, 1500);
-  setInterval(watchTeam, 3000);
-  setInterval(heartbeat, 5000);
+  setTimeout(() => { deliver(); every(700, "deliver", deliver); }, 1500);
+  every(3000, "team", watchTeam);
+  every(5000, "heartbeat", heartbeat);
 };
 
 await server.connect(new StdioServerTransport());

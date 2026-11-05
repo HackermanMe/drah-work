@@ -6,7 +6,7 @@
   "private": true,
   "bin": { "bridge": "bin/bridge.js" },
   "files": ["bin", "src"],
-  "scripts": { "test": "node test/e2e.mjs" },
+  "scripts": { "test": "node test/e2e.mjs && node test/stress.mjs" },
   "engines": { "node": ">=18" },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",

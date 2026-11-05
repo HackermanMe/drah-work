@@ -15,14 +15,33 @@ export const ONLINE_MS = 15_000;
 const LOOP_WINDOW_MS = 10 * 60_000;
 const LOOP_MAX = 60;
 
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const BUSY = new Set(["EPERM", "EBUSY", "EACCES"]);
+
+// Sous Windows, un fichier en cours de lecture par un autre processus ne peut pas être remplacé (EPERM) :
+// on réessaie au lieu de planter, et on ne confond jamais « illisible un instant » avec « absent ».
 const readJson = (f, fallback) => {
-  try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return fallback; }
+  for (let i = 0; i < 20; i++) {
+    try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) {
+      if (e.code === "ENOENT") return fallback;
+      sleep(5 + i * 5);
+    }
+  }
+  throw new Error(`Fichier illisible : ${f}`);
 };
 const writeJson = (f, v) => {
-  const tmp = `${f}.${process.pid}.tmp`;
+  const tmp = `${f}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(v, null, 2));
-  fs.renameSync(tmp, f);
+  for (let i = 0; i < 40; i++) {
+    try { fs.renameSync(tmp, f); return; } catch (e) {
+      if (!BUSY.has(e.code)) { fs.rmSync(tmp, { force: true }); throw e; }
+      sleep(5 + i * 5);
+    }
+  }
+  fs.rmSync(tmp, { force: true });
+  throw new Error(`Fichier verrouillé : ${f}`);
 };
+const readJsonOrNull = (f) => { try { return readJson(f, null); } catch { return null; } };
 
 export const slug = (s) => String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
   .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "agent";
@@ -33,7 +52,7 @@ const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toL
 export function agents() {
   const projs = projects();
   return fs.readdirSync(AGENTS).filter((f) => f.endsWith(".json"))
-    .map((f) => readJson(path.join(AGENTS, f), null)).filter(Boolean)
+    .map((f) => readJsonOrNull(path.join(AGENTS, f))).filter(Boolean)
     .map((a) => ({ ...a, online: Date.now() - (a.lastSeen || 0) < ONLINE_MS, project: projectOf(a.cwd, projs) }));
 }
 
@@ -66,6 +85,7 @@ export function upsertAgent(name, patch) {
 export function forgetAgent(name) {
   const a = agent(name);
   if (a?.cwd) leaveProject(a.cwd);
+  cursors.delete(name);
   fs.rmSync(path.join(AGENTS, `${name}.json`), { force: true });
   fs.rmSync(path.join(CURSORS, `${name}.json`), { force: true });
 }
@@ -73,6 +93,26 @@ export function forgetAgent(name) {
 // ---------- Projets (équipes) ----------
 
 export const projects = () => readJson(PROJECTS, {});
+
+// Lecture-modification-écriture sous verrou : deux processus ne s'écrasent pas leurs changements.
+function mutateProjects(fn) {
+  const lock = `${PROJECTS}.lock`;
+  for (let i = 0; ; i++) {
+    try { fs.closeSync(fs.openSync(lock, "wx")); break; } catch (e) {
+      if (e.code !== "EEXIST" && !BUSY.has(e.code)) throw e;
+      // Verrou orphelin (processus tué) : on le récupère après 5 s.
+      try { if (Date.now() - fs.statSync(lock).mtimeMs > 5000) fs.rmSync(lock, { force: true }); } catch { /* déjà libéré */ }
+      if (i > 400) throw new Error("projects.json verrouillé");
+      sleep(5);
+    }
+  }
+  try {
+    const all = projects();
+    const out = fn(all);
+    writeJson(PROJECTS, all);
+    return out;
+  } finally { fs.rmSync(lock, { force: true }); }
+}
 
 export function projectOf(cwd, projs = projects()) {
   if (!cwd) return null;
@@ -82,31 +122,29 @@ export function projectOf(cwd, projs = projects()) {
 
 export function createProject(name) {
   const p = slug(name);
-  const all = projects();
-  if (!all[p]) { all[p] = { members: [], created: new Date().toISOString() }; writeJson(PROJECTS, all); }
+  mutateProjects((all) => { all[p] ??= { members: [], created: new Date().toISOString() }; });
   return p;
 }
 
 // Un dossier n'appartient qu'à un projet à la fois.
 export function joinProject(project, cwd) {
-  const p = createProject(project);
-  const all = projects();
-  for (const v of Object.values(all)) v.members = (v.members || []).filter((m) => !samePath(m, cwd));
-  all[p].members.push(path.resolve(cwd));
-  writeJson(PROJECTS, all);
+  const p = slug(project);
+  mutateProjects((all) => {
+    for (const v of Object.values(all)) v.members = (v.members || []).filter((m) => !samePath(m, cwd));
+    all[p] ??= { members: [], created: new Date().toISOString() };
+    all[p].members.push(path.resolve(cwd));
+  });
   return p;
 }
 
 export function leaveProject(cwd) {
-  const all = projects();
-  for (const v of Object.values(all)) v.members = (v.members || []).filter((m) => !samePath(m, cwd));
-  writeJson(PROJECTS, all);
+  mutateProjects((all) => {
+    for (const v of Object.values(all)) v.members = (v.members || []).filter((m) => !samePath(m, cwd));
+  });
 }
 
 export function deleteProject(project) {
-  const all = projects();
-  delete all[project];
-  writeJson(PROJECTS, all);
+  mutateProjects((all) => { delete all[project]; });
 }
 
 export function teammates(name) {
@@ -167,17 +205,23 @@ export const isFor = (m, name) => m.from !== name && (m.to || []).includes(name)
 
 const cursorFile = (name) => path.join(CURSORS, `${name}.json`);
 
+// Chaque agent est seul à écrire son curseur : on le garde en mémoire, le disque sert à la reprise.
+const cursors = new Map();
+
 export function cursor(name) {
+  if (cursors.has(name)) return cursors.get(name);
   const c = readJson(cursorFile(name), null);
-  if (c) return { since: c.since || c.last || 0, done: new Set(c.done || []) };
   // Nouvel agent : on ne lui livre pas l'historique d'avant son arrivée.
-  const fresh = { since: Date.now() * 1000, done: new Set() };
-  saveCursor(name, fresh);
-  return fresh;
+  const cur = c ? { since: c.since || c.last || 0, done: new Set(c.done || []) } : { since: Date.now() * 1000, done: new Set() };
+  cursors.set(name, cur);
+  if (!c) saveCursor(name, cur);
+  return cur;
 }
 
 export function saveCursor(name, c) {
-  writeJson(cursorFile(name), { since: c.since, done: [...c.done].slice(-2000) });
+  if (c.done.size > 2000) c.done = new Set([...c.done].slice(-2000));
+  cursors.set(name, c);
+  writeJson(cursorFile(name), { since: c.since, done: [...c.done] });
 }
 
 export function unread(name) {
