@@ -18,10 +18,10 @@ Le front signale un bug au back, le back le corrige et répond, et toi tu ne fai
 Prérequis : [Claude Code](https://claude.com/claude-code) (connecté), Node.js 18+, accès au dépôt.
 
 ```bash
-npm install -g --allow-git=all git+https://github.com/HackermanMe/agent-bridge.git
+npm install -g --allow-git=all --allow-scripts=agent-bridge git+https://github.com/HackermanMe/agent-bridge.git
 ```
 
-L'installation configure tout : le serveur MCP, le réveil automatique (hooks) et l'accès aux captures. `--allow-git=all` est requis depuis npm 12. Si Claude Code n'était pas encore installé, lance `bridge setup` après coup.
+L'installation configure tout : le serveur MCP, le réveil automatique (hooks) et l'accès aux captures. Depuis npm 12, `--allow-git=all` autorise l'installation depuis GitHub et `--allow-scripts=agent-bridge` autorise l'étape de configuration. Si `bridge doctor` signale un ✗, lance `bridge setup`.
 
 ## Utilisation
 
