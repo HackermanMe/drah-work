@@ -1,4 +1,4 @@
-// Stockage partagé sur disque : tous les agents (et le hub web) lisent/écrivent ici.
+// Stockage partagé sur disque : tous les agents, les hooks et le hub web lisent/écrivent ici.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -8,18 +8,20 @@ const LOG = path.join(DIR, "messages.jsonl");
 const AGENTS = path.join(DIR, "agents");
 const CURSORS = path.join(DIR, "cursors");
 const NOTES = path.join(DIR, "notes");
+const TASKS = path.join(DIR, "tasks");
+export const WAITERS = path.join(DIR, "waiters");
 const PROJECTS = path.join(DIR, "projects.json");
-for (const d of [DIR, AGENTS, CURSORS, NOTES]) fs.mkdirSync(d, { recursive: true });
+for (const d of [DIR, AGENTS, CURSORS, NOTES, TASKS, WAITERS]) fs.mkdirSync(d, { recursive: true });
 
-export const ONLINE_MS = 15_000;
+const HEARTBEAT_STALE_MS = 60_000;
 const LOOP_WINDOW_MS = 10 * 60_000;
 const LOOP_MAX = 60;
 
-const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+// ---------- Fichiers JSON robustes (Windows : EPERM quand un autre processus lit le fichier) ----------
+
+export const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const BUSY = new Set(["EPERM", "EBUSY", "EACCES"]);
 
-// Sous Windows, un fichier en cours de lecture par un autre processus ne peut pas être remplacé (EPERM) :
-// on réessaie au lieu de planter, et on ne confond jamais « illisible un instant » avec « absent ».
 const readJson = (f, fallback) => {
   for (let i = 0; i < 20; i++) {
     try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) {
@@ -29,6 +31,8 @@ const readJson = (f, fallback) => {
   }
   throw new Error(`Fichier illisible : ${f}`);
 };
+const readJsonOrNull = (f) => { try { return readJson(f, null); } catch { return null; } };
+
 const writeJson = (f, v) => {
   const tmp = `${f}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(v, null, 2));
@@ -41,31 +45,64 @@ const writeJson = (f, v) => {
   fs.rmSync(tmp, { force: true });
   throw new Error(`Fichier verrouillé : ${f}`);
 };
-const readJsonOrNull = (f) => { try { return readJson(f, null); } catch { return null; } };
+
+// Lecture-modification-écriture sous verrou : deux processus ne s'écrasent pas leurs changements.
+function mutate(file, fallback, fn) {
+  const lock = `${file}.lock`;
+  for (let i = 0; ; i++) {
+    try { fs.closeSync(fs.openSync(lock, "wx")); break; } catch (e) {
+      if (e.code !== "EEXIST" && !BUSY.has(e.code)) throw e;
+      // Verrou orphelin (processus tué) : récupéré après 5 s.
+      try { if (Date.now() - fs.statSync(lock).mtimeMs > 5000) fs.rmSync(lock, { force: true }); } catch { /* déjà libéré */ }
+      if (i > 400) throw new Error(`${path.basename(file)} verrouillé`);
+      sleep(5);
+    }
+  }
+  try {
+    const data = readJson(file, fallback);
+    const out = fn(data);
+    writeJson(file, data);
+    return out;
+  } finally { fs.rmSync(lock, { force: true }); }
+}
 
 export const slug = (s) => String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
   .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "agent";
-const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+export const samePath = (a, b) => !!a && !!b && path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 
-// ---------- Agents ----------
+export function isAlive(pid) {
+  if (!pid) return false;
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; }
+}
+
+// ---------- Agents : un seul par dossier ----------
+
+// status : idle | busy (serveur vivant) · disconnected (session ouverte, serveur bridge mort) · offline
+function withStatus(a, projs) {
+  const serverUp = isAlive(a.pid) && Date.now() - (a.lastSeen || 0) < HEARTBEAT_STALE_MS;
+  const sessionUp = isAlive(a.claudePid);
+  const status = serverUp ? (a.state === "busy" ? "busy" : "idle") : sessionUp ? "disconnected" : "offline";
+  return { ...a, online: serverUp, status, project: projectOf(a.cwd, projs) };
+}
 
 export function agents() {
   const projs = projects();
   return fs.readdirSync(AGENTS).filter((f) => f.endsWith(".json"))
     .map((f) => readJsonOrNull(path.join(AGENTS, f))).filter(Boolean)
-    .map((a) => ({ ...a, online: Date.now() - (a.lastSeen || 0) < ONLINE_MS, project: projectOf(a.cwd, projs) }));
+    .map((a) => withStatus(a, projs));
 }
 
 export const agent = (name) => agents().find((a) => a.name === name) || null;
+export const agentByCwd = (cwd) => agents().filter((a) => samePath(a.cwd, cwd)).sort((a, b) => a.name.length - b.name.length)[0] || null;
 
-// Nom stable par dossier : nom du dossier, préfixé du parent en cas de collision.
+// Nom stable par dossier : nom du dossier, préfixé du parent si un autre dossier porte déjà ce nom.
 export function resolveName(cwd) {
   if (process.env.BRIDGE_AGENT) return slug(process.env.BRIDGE_AGENT);
-  const all = agents();
-  const mine = all.find((a) => a.cwd && samePath(a.cwd, cwd));
+  const mine = agentByCwd(cwd);
   if (mine) return mine.name;
+  const all = agents();
   const base = slug(path.basename(cwd));
-  const taken = (n) => n === "user" || n === "all" || all.some((a) => a.name === n);
+  const taken = (n) => ["user", "all", "tous", "moi"].includes(n) || all.some((a) => a.name === n);
   if (!taken(base)) return base;
   const withParent = `${slug(path.basename(path.dirname(cwd)))}-${base}`;
   if (!taken(withParent)) return withParent;
@@ -74,12 +111,38 @@ export function resolveName(cwd) {
   return `${base}-${i}`;
 }
 
+// Fusionne les doublons des anciennes versions (« nom-2 », « nom-2-2 » pour un même dossier).
+export function dedupe(cwd, keep) {
+  for (const a of agents()) {
+    if (a.name !== keep && samePath(a.cwd, cwd)) {
+      fs.rmSync(path.join(AGENTS, `${a.name}.json`), { force: true });
+      fs.rmSync(path.join(CURSORS, `${a.name}.json`), { force: true });
+    }
+  }
+}
+
 export function upsertAgent(name, patch) {
   const f = path.join(AGENTS, `${name}.json`);
   const cur = readJson(f, { name, created: new Date().toISOString() });
   const next = { ...cur, ...patch, name };
   writeJson(f, next);
   return next;
+}
+
+export function setState(name, state) {
+  if (!fs.existsSync(path.join(AGENTS, `${name}.json`))) return;
+  upsertAgent(name, { state, stateSince: Date.now() });
+}
+
+// Dossier ajouté depuis l'interface avant d'avoir été lancé : l'agent existe, hors ligne.
+export function registerFolder(cwd) {
+  const dir = path.resolve(cwd);
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`Dossier introuvable : ${dir}`);
+  const existing = agentByCwd(dir);
+  if (existing) return existing.name;
+  const name = resolveName(dir);
+  upsertAgent(name, { cwd: dir });
+  return name;
 }
 
 export function forgetAgent(name) {
@@ -94,26 +157,6 @@ export function forgetAgent(name) {
 
 export const projects = () => readJson(PROJECTS, {});
 
-// Lecture-modification-écriture sous verrou : deux processus ne s'écrasent pas leurs changements.
-function mutateProjects(fn) {
-  const lock = `${PROJECTS}.lock`;
-  for (let i = 0; ; i++) {
-    try { fs.closeSync(fs.openSync(lock, "wx")); break; } catch (e) {
-      if (e.code !== "EEXIST" && !BUSY.has(e.code)) throw e;
-      // Verrou orphelin (processus tué) : on le récupère après 5 s.
-      try { if (Date.now() - fs.statSync(lock).mtimeMs > 5000) fs.rmSync(lock, { force: true }); } catch { /* déjà libéré */ }
-      if (i > 400) throw new Error("projects.json verrouillé");
-      sleep(5);
-    }
-  }
-  try {
-    const all = projects();
-    const out = fn(all);
-    writeJson(PROJECTS, all);
-    return out;
-  } finally { fs.rmSync(lock, { force: true }); }
-}
-
 export function projectOf(cwd, projs = projects()) {
   if (!cwd) return null;
   for (const [p, v] of Object.entries(projs)) if ((v.members || []).some((m) => samePath(m, cwd))) return p;
@@ -122,14 +165,14 @@ export function projectOf(cwd, projs = projects()) {
 
 export function createProject(name) {
   const p = slug(name);
-  mutateProjects((all) => { all[p] ??= { members: [], created: new Date().toISOString() }; });
+  mutate(PROJECTS, {}, (all) => { all[p] ??= { members: [], created: new Date().toISOString() }; });
   return p;
 }
 
 // Un dossier n'appartient qu'à un projet à la fois.
 export function joinProject(project, cwd) {
   const p = slug(project);
-  mutateProjects((all) => {
+  mutate(PROJECTS, {}, (all) => {
     for (const v of Object.values(all)) v.members = (v.members || []).filter((m) => !samePath(m, cwd));
     all[p] ??= { members: [], created: new Date().toISOString() };
     all[p].members.push(path.resolve(cwd));
@@ -138,13 +181,13 @@ export function joinProject(project, cwd) {
 }
 
 export function leaveProject(cwd) {
-  mutateProjects((all) => {
+  mutate(PROJECTS, {}, (all) => {
     for (const v of Object.values(all)) v.members = (v.members || []).filter((m) => !samePath(m, cwd));
   });
 }
 
 export function deleteProject(project) {
-  mutateProjects((all) => { delete all[project]; });
+  mutate(PROJECTS, {}, (all) => { delete all[project]; });
 }
 
 export function teammates(name) {
@@ -184,8 +227,22 @@ export const allMessages = () => readFrom(0).msgs;
 let lastId = 0;
 const nextId = () => (lastId = Math.max(Date.now() * 1000 + Math.floor(Math.random() * 1000), lastId + 1));
 
+// @nom dans le texte : le message est aussi livré à cet agent, comme une mention dans un chat de groupe.
+export function mentionsIn(text, project) {
+  const all = agents();
+  const out = new Set();
+  for (const [, raw] of String(text).matchAll(/(?:^|[^\w@])@([a-z0-9][a-z0-9-]*)/gi)) {
+    const n = raw.toLowerCase().replace(/-+$/, "");
+    if (n === "all" || n === "tous") { if (project) for (const a of all) if (a.project === project) out.add(a.name); }
+    else if (n === "user" || n === "moi") out.add("user");
+    else if (all.some((a) => a.name === n)) out.add(n);
+  }
+  return [...out];
+}
+
 export function send({ from, to, text, type = "request", reply_to = null, skills = [], files = [], project = null }) {
-  const msg = { id: nextId(), ts: new Date().toISOString(), project, from, to, type, text,
+  const recipients = [...new Set([...[].concat(to || []), ...mentionsIn(text, project)])].filter((t) => t && t !== from);
+  const msg = { id: nextId(), ts: new Date().toISOString(), project, from, to: recipients, type, text,
     ...(reply_to ? { reply_to } : {}), ...(skills.length ? { skills } : {}), ...(files.length ? { files } : {}) };
   fs.appendFileSync(LOG, JSON.stringify(msg) + "\n");
   return msg;
@@ -204,15 +261,15 @@ export const isFor = (m, name) => m.from !== name && (m.to || []).includes(name)
 // ---------- Curseurs de livraison ----------
 
 const cursorFile = (name) => path.join(CURSORS, `${name}.json`);
-
-// Chaque agent est seul à écrire son curseur : on le garde en mémoire, le disque sert à la reprise.
-const cursors = new Map();
+const cursors = new Map(); // dernière version lue : secours si le fichier est momentanément illisible
 
 export function cursor(name) {
-  if (cursors.has(name)) return cursors.get(name);
-  const c = readJson(cursorFile(name), null);
-  // Nouvel agent : on ne lui livre pas l'historique d'avant son arrivée.
-  const cur = c ? { since: c.since || c.last || 0, done: new Set(c.done || []) } : { since: Date.now() * 1000, done: new Set() };
+  let c;
+  try { c = readJson(cursorFile(name), null); } catch (e) { if (cursors.has(name)) return cursors.get(name); throw e; }
+  // Nouvel agent : on lui livre tout ce qui lui a été adressé depuis sa création (pas l'historique d'avant).
+  const born = Date.parse(readJsonOrNull(path.join(AGENTS, `${name}.json`))?.created || "") || Date.now();
+  const cur = c ? { since: c.since || c.last || 0, ctx: c.ctx || c.since || 0, done: new Set(c.done || []) }
+    : { since: born * 1000 - 1, ctx: born * 1000 - 1, done: new Set() };
   cursors.set(name, cur);
   if (!c) saveCursor(name, cur);
   return cur;
@@ -221,12 +278,12 @@ export function cursor(name) {
 export function saveCursor(name, c) {
   if (c.done.size > 2000) c.done = new Set([...c.done].slice(-2000));
   cursors.set(name, c);
-  writeJson(cursorFile(name), { since: c.since, done: [...c.done] });
+  writeJson(cursorFile(name), { since: c.since, ctx: c.ctx, done: [...c.done] });
 }
 
-export function unread(name) {
+export function unread(name, msgs = allMessages()) {
   const c = cursor(name);
-  return allMessages().filter((m) => isFor(m, name) && m.id > c.since && !c.done.has(m.id));
+  return msgs.filter((m) => isFor(m, name) && m.id > c.since && !c.done.has(m.id));
 }
 
 export function markRead(name, ids) {
@@ -236,6 +293,64 @@ export function markRead(name, ids) {
   saveCursor(name, c);
 }
 
+// Ce qui s'est dit dans le groupe sans s'adresser à l'agent, depuis sa dernière livraison.
+function groupContext(name, upTo, msgs) {
+  const me = agent(name);
+  const c = cursor(name);
+  const ctx = me?.project
+    ? msgs.filter((m) => m.project === me.project && m.id > c.ctx && m.id < upTo && m.from !== name && !isFor(m, name))
+    : [];
+  c.ctx = Math.max(c.ctx, upTo);
+  saveCursor(name, c);
+  return ctx.slice(-6);
+}
+
+const clip = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
+
+// Texte livré à un agent (par hook ou channel) : les messages, puis ce qui s'est dit dans le groupe entre-temps.
+export function formatDelivery(name, msgs, all = allMessages()) {
+  const ctx = groupContext(name, Math.max(...msgs.map((m) => m.id)), all);
+  const body = msgs.map((m) => {
+    const from = m.from === "user" ? "l'utilisateur (humain)" : m.from;
+    const extra = [m.reply_to && `réponse à ton message #${m.reply_to}`, m.skills?.length && `skills à utiliser : ${m.skills.join(", ")}`,
+      m.files?.length && `fichiers joints (ouvre-les avec l'outil Read, les images s'affichent) : ${m.files.join(", ")}`,
+      m.to.length > 1 && `aussi envoyé à : ${m.to.filter((t) => t !== name).join(", ")}`]
+      .filter(Boolean).join(" ; ");
+    return `Message #${m.id} de ${from} (${m.type}${extra ? ` ; ${extra}` : ""}) :\n${m.text}`;
+  }).join("\n\n");
+  const context = ctx.length
+    ? `\n\nEntre-temps dans le groupe (pour info, ne réponds pas sauf si ça te concerne) :\n${ctx.map((m) => `- ${m.from} → ${m.to.join(", ") || "?"} : ${clip(m.text.replace(/\s+/g, " "), 220)}`).join("\n")}`
+    : "";
+  return body + context;
+}
+
+// ---------- Tâches partagées par projet ----------
+
+const tasksFile = (project) => path.join(TASKS, `${slug(project || "_global")}.json`);
+export const TASK_STATUSES = ["todo", "doing", "blocked", "done"];
+
+export const tasks = (project) => readJson(tasksFile(project), []);
+
+export function addTask(project, { title, details = "", assignee, created_by }) {
+  const t = { id: Math.floor(nextId() / 1000) % 1e7, title, details, assignee, created_by, status: "todo",
+    created: new Date().toISOString(), updated: new Date().toISOString() };
+  mutate(tasksFile(project), [], (all) => { all.push(t); });
+  return t;
+}
+
+export function updateTask(project, id, patch) {
+  return mutate(tasksFile(project), [], (all) => {
+    const t = all.find((x) => x.id === Number(id));
+    if (!t) return null;
+    Object.assign(t, patch, { updated: new Date().toISOString() });
+    return { ...t };
+  });
+}
+
+export function deleteTask(project, id) {
+  mutate(tasksFile(project), [], (all) => { const i = all.findIndex((x) => x.id === Number(id)); if (i >= 0) all.splice(i, 1); });
+}
+
 // ---------- Notes partagées par projet ----------
 
 const notesDir = (project) => path.join(NOTES, slug(project || "_global"));
@@ -243,26 +358,61 @@ const notesDir = (project) => path.join(NOTES, slug(project || "_global"));
 export function noteList(project) {
   const d = notesDir(project);
   if (!fs.existsSync(d)) return [];
+  const meta = readJson(path.join(d, "_meta.json"), {});
   return fs.readdirSync(d).filter((f) => f.endsWith(".md")).map((f) => {
+    const key = f.slice(0, -3);
     const st = fs.statSync(path.join(d, f));
-    return { key: f.slice(0, -3), size: st.size, updated: st.mtime.toISOString() };
-  });
+    return { key, size: st.size, updated: st.mtime.toISOString(), by: meta[key]?.by || null };
+  }).sort((a, b) => b.updated.localeCompare(a.updated));
 }
 
 export const noteGet = (project, key) => {
   try { return fs.readFileSync(path.join(notesDir(project), `${slug(key)}.md`), "utf8"); } catch { return null; }
 };
 
-export function noteSet(project, key, content) {
-  fs.mkdirSync(notesDir(project), { recursive: true });
-  fs.writeFileSync(path.join(notesDir(project), `${slug(key)}.md`), content);
-  return slug(key);
+export function noteSet(project, key, content, by = null) {
+  const d = notesDir(project);
+  fs.mkdirSync(d, { recursive: true });
+  const k = slug(key);
+  fs.writeFileSync(path.join(d, `${k}.md`), content);
+  mutate(path.join(d, "_meta.json"), {}, (meta) => { meta[k] = { by, at: new Date().toISOString() }; });
+  return k;
 }
+
+export function noteDelete(project, key) {
+  fs.rmSync(path.join(notesDir(project), `${slug(key)}.md`), { force: true });
+}
+
+// ---------- Pièces jointes (captures d'écran collées dans l'interface ou envoyées sur Telegram) ----------
+
+export const ATTACHMENTS = path.join(DIR, "attachments");
+const ATTACH_EXT = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf", ".txt", ".log", ".json", ".md", ".csv"]);
+export const MAX_ATTACHMENT = 15 * 1024 * 1024;
+
+export function saveAttachment(name, buffer) {
+  fs.mkdirSync(ATTACHMENTS, { recursive: true });
+  const ext = path.extname(name || "").toLowerCase() || ".png";
+  if (!ATTACH_EXT.has(ext)) throw new Error(`Type de fichier non accepté : ${ext}`);
+  if (buffer.length > MAX_ATTACHMENT) throw new Error("Fichier trop gros (15 Mo max).");
+  const base = slug(path.basename(name || "capture", ext)).slice(0, 40) || "capture";
+  const file = path.join(ATTACHMENTS, `${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}-${base}-${Math.random().toString(36).slice(2, 6)}${ext}`);
+  fs.writeFileSync(file, buffer);
+  return file;
+}
+
+export const isAttachment = (p) => !!p && path.resolve(p).toLowerCase().startsWith(path.resolve(ATTACHMENTS).toLowerCase() + path.sep);
 
 // ---------- Affichage ----------
 
 export const fmt = (m) => {
   const extra = [m.reply_to && `réponse à #${m.reply_to}`, m.skills?.length && `skills: ${m.skills.join(", ")}`,
-    m.files?.length && `fichiers: ${m.files.join(", ")}`].filter(Boolean).join(" · ");
-  return `[#${m.id}] ${m.from} → ${(m.to || []).join(", ")} (${m.type}${extra ? ` · ${extra}` : ""})\n${m.text}`;
+    m.files?.length && `fichiers: ${m.files.join(", ")}`].filter(Boolean).join(", ");
+  return `[#${m.id}] ${m.from} → ${(m.to || []).join(", ")} (${m.type}${extra ? `, ${extra}` : ""})\n${m.text}`;
 };
+
+export const statusText = (a) => ({
+  idle: "disponible",
+  busy: `occupé${a.stateSince ? ` depuis ${Math.max(1, Math.round((Date.now() - a.stateSince) / 60000))} min` : ""}`,
+  disconnected: "session ouverte mais bridge déconnecté (dans sa session : /mcp → bridge → Reconnect)",
+  offline: "session fermée",
+}[a.status] || a.status);

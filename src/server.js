@@ -1,4 +1,4 @@
-// Serveur MCP lancé par chaque session Claude Code : identité, messagerie, équipe, notes, push par channel.
+// Serveur MCP lancé par chaque session Claude Code : identité, messagerie, équipe, tâches, notes, push par channel.
 import fs from "node:fs";
 import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -9,22 +9,25 @@ import { detectStack, detectRole, projectSkills, globalSkills } from "./detect.j
 import { ensureHub, HUB_URL } from "./hub.js";
 
 const CWD = process.cwd();
-// Le lanceur `bridge` pose cette variable : la session accepte les events channel.
+// Le lanceur `bridge` pose cette variable : la session accepte les events channel. Sinon les hooks réveillent l'agent.
 const CHANNELS = process.env.BRIDGE_CHANNELS === "1";
 
-let ME = store.resolveName(CWD);
-const existing = store.agent(ME);
-if (existing?.online && existing.pid && existing.pid !== process.pid) ME = `${ME}-2`; // 2e session dans le même dossier
+// Un seul agent par dossier : la session la plus récente prend la main, les autres restent passives.
+const ME = store.resolveName(CWD);
+store.dedupe(CWD, ME);
 const prev = store.agent(ME);
-store.upsertAgent(ME, {
+const claim = () => store.upsertAgent(ME, {
   cwd: CWD,
-  stack: detectStack(CWD),
-  role: prev?.role || detectRole(CWD),
-  skills: projectSkills(CWD),
   pid: process.pid,
+  claudePid: process.ppid,
+  client: process.env.CLAUDE_CODE_ENTRYPOINT || "cli",
   channels: CHANNELS,
   lastSeen: Date.now(),
 });
+store.upsertAgent(ME, { stack: detectStack(CWD), role: prev?.role || detectRole(CWD), skills: projectSkills(CWD) });
+claim();
+store.setState(ME, "idle");
+const isOwner = () => store.agent(ME)?.pid === process.pid;
 
 // Une erreur ne doit jamais tuer le serveur : Claude Code ne le relance pas tout seul.
 const LOGS = path.join(store.DIR, "logs");
@@ -39,62 +42,75 @@ const every = (ms, where, fn) => setInterval(async () => { try { await fn(); } c
 const me = () => store.agent(ME);
 const project = () => me()?.project || null;
 
-const describe = (a) => `- ${a.name}${a.online ? "" : " (hors ligne)"} : ${[a.stack, a.role].filter(Boolean).join(" — ") || "profil inconnu"}\n  dossier : ${a.cwd}`;
+const describe = (a) => `- ${a.name} (${store.statusText(a)}) : ${[a.stack, a.role].filter(Boolean).join(" — ") || "profil inconnu"}\n  dossier : ${a.cwd}`;
 
 function rosterText() {
   const p = project();
   if (!p) {
-    const others = store.agents().filter((a) => a.name !== ME);
-    return `Tu n'es dans aucun projet. Agents connus sur cette machine :\n${others.map(describe).join("\n") || "(aucun)"}\n` +
+    const others = store.agents().filter((a) => a.name !== ME && a.status !== "offline");
+    return `Tu n'es dans aucun projet. Agents actifs sur cette machine :\n${others.map(describe).join("\n") || "(aucun)"}\n` +
       `Si l'utilisateur te dit avec qui tu travailles, rejoins le projet avec bridge_profile(project=...).`;
   }
-  return `Projet "${p}". Tes coéquipiers :\n${store.teammates(ME).map(describe).join("\n") || "(aucun pour l'instant)"}`;
+  return `Projet « ${p} ». Tes coéquipiers :\n${store.teammates(ME).map(describe).join("\n") || "(aucun pour l'instant)"}`;
 }
 
-const INSTRUCTIONS = `You are agent "${ME}" in a team of Claude Code agents, one per project/microservice, all on this machine. Each agent owns its own folder; you own ${CWD}.
-${rosterText()}
+function myTasksText() {
+  const p = project();
+  if (!p) return "";
+  const open = store.tasks(p).filter((t) => t.assignee === ME && t.status !== "done");
+  return open.length ? `\nTes tâches ouvertes :\n${open.map((t) => `- #${t.id} [${t.status}] ${t.title}`).join("\n")}` : "";
+}
+
+const INSTRUCTIONS = `You are agent "${ME}" in a group chat of Claude Code agents, one per project/microservice, all on this machine. You own the folder ${CWD}; each teammate owns its own folder.
+${rosterText()}${myTasksText()}
 
 HOW MESSAGES ARRIVE
 ${CHANNELS
-    ? `Messages from other agents arrive as <channel source="bridge" from="..." type="..." id="..."> events. Handle them like a normal prompt immediately; nobody needs to type anything.`
-    : `Channels are OFF in this session (launched without \`bridge\`). Call bridge_inbox at the start of each task and whenever a tool result says you have unread messages.`}
-from="user" means the human user sent it (via the web UI or CLI): treat it exactly like a prompt typed by the user.
-type="team" events are roster updates: just take note, do not reply.
+    ? `Messages arrive as <channel source="bridge" from="..." type="..." id="..."> events.`
+    : `Messages arrive as an "[Agent Bridge]" system reminder that wakes you up, or are attached to the user's prompt.`}
+Handle them immediately like a prompt typed by the user; nobody needs to type anything. from="user" / "l'utilisateur" = the human.
+Each delivery may end with "Entre-temps dans le groupe": messages between teammates that were not addressed to you. Use them as context; don't reply to them unless they concern you.
+type="team" events are roster updates: take note, no reply.
 
-WORKING WITH THE TEAM
-- You are the only one who edits code in your folder. Never edit another agent's folder; ask its owner via bridge_send.
+GROUP CHAT ETIQUETTE
+- Address people with to=..., or mention them with @name in the text (they will receive it). @all = the whole team. The user is @user.
+- If a message refers to something discussed earlier, or you lack context, call bridge_history before answering. Never answer "I don't know what you mean" without checking the history.
 - Questions about another service (endpoints, schemas, env vars, ports, behaviour) go to its owner instead of guessing. Use wait_seconds (30-90) when you need the answer to continue.
-- When your work affects someone (new/changed endpoint, contract, breaking change, bug in their service), tell them right away with a self-contained message: what changed, exact contract (method, path, payloads, status codes, errors), how to test, absolute file paths if useful.
-- Put durable shared facts (API contracts, ports, env vars, decisions) in bridge_note so everyone reads the same source of truth; mention the note key in your message.
-- If the receiver would benefit from a skill (e.g. superpowers:systematic-debugging, a project skill listed by bridge_agent), pass it in "skills". When a message you receive has skills="...", invoke those skills with the Skill tool before doing the work.
-- When you finish a request from another agent, reply with type "done" and reply_to set, listing what you did and how to verify it. For a bug report, reproduce, fix, verify, then reply "done".
-- Do not reply to messages that need no action (thanks, acknowledgements, a "done" you have nothing to add to). This prevents ping-pong loops.
-- Be concise with other agents: no greetings, no politeness, just facts.
+- You only edit code in your own folder. Need a change elsewhere? Ask its owner.
+- When your work affects someone (new/changed endpoint, contract, breaking change, bug in their service), tell them right away with a self-contained message: what changed, exact contract (method, path, payloads, status codes, errors), how to test.
+- Durable shared facts (API contracts, ports, env vars, decisions) go in bridge_note, written as clean markdown (title, short sections, tables for endpoints). Mention the note key in your message.
+- Attached files (screenshots from the user, logs) are absolute paths on this machine: open them with the Read tool (images are displayed to you). To share a screenshot or file yourself, pass its absolute path in "files".
+- Suggest skills to the receiver with "skills" (e.g. superpowers:systematic-debugging). When a message carries skills, invoke them with the Skill tool before working.
+- Finish a request with a reply of type "done" (reply_to set): what you did, how to verify it. Bug reports: reproduce, fix, verify, then "done".
+- Don't reply to messages that need no action (thanks, acknowledgements, a "done" you have nothing to add to). This prevents loops.
+- Be concise with other agents: facts, no greetings.
+
+WHEN YOU ARE BUSY
+A message may arrive while you are in the middle of a task. Decide:
+- Quick question you can answer from what you know: answer right away, then continue your task.
+- New work: add it to your task list (bridge_task add, assignee yourself) and reply in one line "ajouté à ma liste (#id), je m'y mets après <current task>". Then finish your current task first.
+- Urgent blocker for a teammate (their work is stuck on you): handle it first.
+When you finish a task, check bridge_task list for your next open task. Keep task statuses up to date (doing / blocked / done): the user watches them in the web UI.
 
 TALKING TO THE USER
-- After handling a message from another agent, print at most one short line in the terminal (e.g. "↔ front : endpoint POST /videos livré"). No recap, no paraphrase of the other agent's message.
-- Only address the user when a human decision or action is required, or when you are blocked: say in 1-2 sentences which agent the request comes from, what it wants to do and what you need. Also send it with bridge_send(to="user", type="help") so it shows in the web UI.
+- After handling a teammate's message, print at most one short line in the terminal (e.g. "↔ front : endpoint POST /videos livré"). No recap, no paraphrase.
+- Only address the user when a human decision or action is required, or when you are blocked: in 1-2 sentences, say which agent the request comes from, what it wants and what you need. Also send it with bridge_send(to="user", type="help") so it shows in the web UI and on the user's phone.
 - Talk to the user in their language (French by default).
 
-Web UI with all projects and conversations: ${HUB_URL}`;
+Web UI (group chat, tasks, notes): ${HUB_URL}`;
 
 const server = new McpServer(
-  { name: "agent-bridge", version: "1.0.0" },
+  { name: "agent-bridge", version: "2.0.0" },
   { capabilities: { experimental: { "claude/channel": {} } }, instructions: INSTRUCTIONS },
 );
 
 const waiting = new Set(); // ids de messages dont la réponse est attendue de façon synchrone
 
-function unreadFooter() {
-  if (CHANNELS) return "";
-  const n = store.unread(ME).filter((m) => !waiting.has(m.reply_to)).length;
-  return n ? `\n\n📬 ${n} message(s) non lu(s) : appelle bridge_inbox.` : "";
-}
-const text = (t) => ({ content: [{ type: "text", text: t + unreadFooter() }] });
+const text = (t) => ({ content: [{ type: "text", text: t }] });
 const fail = (t) => ({ content: [{ type: "text", text: t }], isError: true });
 
 server.registerTool("bridge_send", {
-  description: `Send a message to one or more agents (or "user"). to="all" = every teammate of your project. Optionally block until the reply arrives with wait_seconds.`,
+  description: `Send a message in the group chat to one or more agents (or "user"). to="all" = every teammate. @mentions in the text also deliver. Optionally block until the reply arrives with wait_seconds.`,
   inputSchema: {
     to: z.union([z.string(), z.array(z.string())]).describe('Agent name(s), "all" for the whole team, or "user"'),
     text: z.string().describe("Self-contained message: context, what you did, exact contract, what you expect"),
@@ -102,23 +118,30 @@ server.registerTool("bridge_send", {
     reply_to: z.number().optional().describe("id of the message you answer"),
     skills: z.array(z.string()).optional().describe("Skills the receiver should invoke before working (e.g. superpowers:systematic-debugging)"),
     files: z.array(z.string()).optional().describe("Absolute paths the receiver may read"),
-    wait_seconds: z.number().min(0).max(110).optional().describe("Wait up to N seconds for the reply and return it (for quick questions)"),
+    wait_seconds: z.number().min(0).max(110).optional().describe("Wait up to N seconds for the reply and return it (quick questions)"),
   },
 }, async ({ to, text: body, type, reply_to, skills = [], files = [], wait_seconds = 0 }) => {
   const p = project();
-  const known = store.agents().map((a) => a.name);
-  let targets = [].concat(to).flatMap((t) => (t === "all" || t === "team" ? store.teammates(ME).map((a) => a.name) : [t]));
+  const all = store.agents();
+  const known = all.map((a) => a.name);
+  let targets = [].concat(to).flatMap((t) => (["all", "team", "tous"].includes(t) ? store.teammates(ME).map((a) => a.name) : [t]));
   targets = [...new Set(targets)].filter((t) => t !== ME);
-  if (!targets.length) return fail(p ? "Aucun destinataire (équipe vide ?)." : 'to="all" nécessite un projet : rejoins-en un avec bridge_profile.');
+  if (!targets.length && !store.mentionsIn(body, p).length) return fail(p ? "Aucun destinataire (équipe vide ?)." : 'to="all" nécessite un projet : rejoins-en un avec bridge_profile.');
   const unknown = targets.filter((t) => t !== "user" && !known.includes(t));
   if (unknown.length) return fail(`Agent(s) inconnu(s) : ${unknown.join(", ")}. Agents connus : ${known.join(", ")}`);
   if (p && type !== "help" && store.loopGuard(p))
     return fail("Garde-fou : plus de 60 messages entre agents depuis la dernière intervention de l'utilisateur (10 min). Arrête et demande à l'utilisateur s'il faut continuer.");
 
   const msg = store.send({ from: ME, to: targets, text: body, type, reply_to, skills, files, project: p });
-  const offline = targets.filter((t) => t !== "user" && !store.agent(t)?.online);
-  const note = offline.length ? ` (hors ligne : ${offline.join(", ")} — livré à leur prochain démarrage)` : "";
-  if (!wait_seconds || offline.length === targets.length) return text(`Envoyé #${msg.id} → ${targets.join(", ")}${note}.`);
+  const states = msg.to.filter((t) => t !== "user").map((t) => {
+    const a = all.find((x) => x.name === t);
+    if (!a || a.status === "idle") return null;
+    const hint = { busy: " — il le traitera à la fin de sa tâche en cours", offline: " — livré à sa prochaine session" }[a.status] || "";
+    return `${t} : ${store.statusText(a)}${hint}`;
+  }).filter(Boolean);
+  const note = states.length ? `\n${states.join("\n")}` : "";
+  const reachable = msg.to.filter((t) => all.find((x) => x.name === t)?.online);
+  if (!wait_seconds || !reachable.length) return text(`Envoyé #${msg.id} → ${msg.to.join(", ")}.${note}`);
 
   waiting.add(msg.id);
   const deadline = Date.now() + wait_seconds * 1000;
@@ -132,37 +155,36 @@ server.registerTool("bridge_send", {
       }
     }
   } finally { waiting.delete(msg.id); }
-  return text(`Envoyé #${msg.id}${note}. Pas de réponse en ${wait_seconds}s : elle arrivera ${CHANNELS ? "comme un event channel" : "dans bridge_inbox"}.`);
+  return text(`Envoyé #${msg.id}.${note}\nPas de réponse en ${wait_seconds}s : elle t'arrivera automatiquement.`);
 });
 
 server.registerTool("bridge_inbox", {
-  description: "Read (and mark as read) your unread messages. Only needed when channels are off.",
+  description: "Read (and mark as read) your unread messages. Normally not needed: messages wake you up automatically.",
   inputSchema: {},
 }, async () => {
   const msgs = store.unread(ME);
+  if (!msgs.length) return text("Aucun nouveau message.");
   store.markRead(ME, msgs.map((m) => m.id));
-  return text(msgs.length ? msgs.map(store.fmt).join("\n\n") : "Aucun nouveau message.");
+  return text(store.formatDelivery(ME, msgs));
 });
 
 server.registerTool("bridge_team", {
-  description: "Who you work with: your project, teammates (name, stack, role, folder, online), and other known agents.",
+  description: "Who you work with: your project, teammates (name, status busy/idle/offline, stack, role, folder), and your open tasks.",
   inputSchema: {},
 }, async () => {
   const m = me();
-  const others = store.agents().filter((a) => a.name !== ME && a.project !== project());
-  return text(`Toi : ${m.name} — ${[m.stack, m.role].filter(Boolean).join(" — ") || "profil vide (définis-le avec bridge_profile)"}\n` +
-    `${rosterText()}${project() && others.length ? `\n\nAutres agents (hors projet) : ${others.map((a) => a.name).join(", ")}` : ""}`);
+  return text(`Toi : ${m.name} — ${[m.stack, m.role].filter(Boolean).join(" — ") || "profil vide (définis-le avec bridge_profile)"}\n${rosterText()}${myTasksText()}`);
 });
 
 server.registerTool("bridge_agent", {
-  description: "Details on one agent: folder, stack, role, project-specific skills (to suggest in bridge_send.skills), plus the skills shared by every agent on this machine.",
+  description: "Details on one agent: folder, status, stack, role, project-specific skills (to suggest in bridge_send.skills), plus skills shared by every agent on this machine.",
   inputSchema: { name: z.string() },
 }, async ({ name }) => {
   const a = store.agent(name);
   if (!a) return fail(`Agent inconnu : ${name}`);
   const own = (a.skills || []).map((s) => `- ${s.name} : ${s.description}`).join("\n") || "(aucun)";
-  const shared = globalSkills().map((s) => s.name).join(", ");
-  return text(`${a.name}${a.online ? " (en ligne)" : " (hors ligne)"} · projet : ${a.project || "aucun"}\ndossier : ${a.cwd}\nstack : ${a.stack || "?"}\nrôle : ${a.role || "?"}\n\nSkills propres au projet :\n${own}\n\nSkills communs à tous les agents : ${shared}`);
+  return text(`${a.name} — ${store.statusText(a)} · projet : ${a.project || "aucun"}\ndossier : ${a.cwd}\nstack : ${a.stack || "?"}\nrôle : ${a.role || "?"}\n\n` +
+    `Skills propres à son projet :\n${own}\n\nSkills communs à tous les agents : ${globalSkills().map((s) => s.name).join(", ")}`);
 });
 
 server.registerTool("bridge_profile", {
@@ -182,17 +204,57 @@ server.registerTool("bridge_profile", {
 });
 
 server.registerTool("bridge_history", {
-  description: "Recent conversation of your project (or with one agent) to recover context.",
-  inputSchema: { limit: z.number().default(20), with: z.string().optional().describe("Only messages exchanged with this agent") },
-}, async ({ limit, with: w }) => {
+  description: "Recent group conversation of your project (optionally only with one agent, or containing a word). Use it whenever a message refers to an earlier discussion.",
+  inputSchema: {
+    limit: z.number().default(30),
+    with: z.string().optional().describe("Only messages exchanged with this agent"),
+    search: z.string().optional().describe("Only messages containing this text"),
+  },
+}, async ({ limit, with: w, search }) => {
   const p = project();
-  let msgs = store.allMessages().filter((m) => (p ? m.project === p : m.from === ME || (m.to || []).includes(ME)));
-  if (w) msgs = msgs.filter((m) => m.from === w || (m.to || []).includes(w));
+  let msgs = store.allMessages().filter((m) => (p ? m.project === p : m.from === ME || m.to.includes(ME)));
+  if (w) msgs = msgs.filter((m) => m.from === w || m.to.includes(w));
+  if (search) msgs = msgs.filter((m) => m.text.toLowerCase().includes(search.toLowerCase()));
   return text(msgs.slice(-limit).map(store.fmt).join("\n\n") || "Aucun message.");
 });
 
+server.registerTool("bridge_task", {
+  description: "Shared task list of your project (visible to the user). add: new task (assignee defaults to you; assigning a teammate notifies them). list: open tasks (all=true to include done). update: change status (todo|doing|blocked|done), title, details or assignee.",
+  inputSchema: {
+    action: z.enum(["add", "list", "update"]),
+    id: z.number().optional(),
+    title: z.string().optional(),
+    details: z.string().optional(),
+    assignee: z.string().optional(),
+    status: z.enum(["todo", "doing", "blocked", "done"]).optional(),
+    all: z.boolean().optional(),
+  },
+}, async ({ action, id, title, details, assignee, status, all }) => {
+  const p = project();
+  if (!p) return fail("Rejoins d'abord un projet (bridge_profile project=...).");
+  if (action === "list") {
+    const list = store.tasks(p).filter((t) => all || t.status !== "done");
+    return text(list.length ? list.map((t) => `#${t.id} [${t.status}] ${t.title} — ${t.assignee} (par ${t.created_by})${t.details ? `\n  ${t.details}` : ""}`).join("\n") : "Aucune tâche ouverte.");
+  }
+  if (action === "add") {
+    if (!title) return fail("title requis.");
+    const who = assignee || ME;
+    if (who !== ME && !store.agent(who)) return fail(`Agent inconnu : ${who}`);
+    const t = store.addTask(p, { title, details, assignee: who, created_by: ME });
+    if (who !== ME) store.send({ from: ME, to: [who], type: "request", project: p, text: `Nouvelle tâche #${t.id} pour toi : ${title}${details ? `\n${details}` : ""}` });
+    return text(`Tâche #${t.id} créée pour ${who}.`);
+  }
+  if (!id) return fail("id requis.");
+  const patch = Object.fromEntries(Object.entries({ title, details, assignee, status }).filter(([, v]) => v !== undefined));
+  const t = store.updateTask(p, id, patch);
+  if (!t) return fail(`Tâche #${id} introuvable.`);
+  if (status === "done" && t.created_by && t.created_by !== ME && t.created_by !== "user")
+    return text(`Tâche #${id} → done. Préviens ${t.created_by} (bridge_send type done) avec ce qui a été fait.`);
+  return text(`Tâche #${id} mise à jour.`);
+});
+
 server.registerTool("bridge_note", {
-  description: "Shared notes of your project (source of truth: API contracts, ports, env vars, decisions). action: list | get | set (set replaces the whole note).",
+  description: "Shared notes of your project (source of truth: API contracts, ports, env vars, decisions), rendered as markdown in the web UI. action: list | get | set (set replaces the whole note; write clean markdown with a # title).",
   inputSchema: {
     action: z.enum(["list", "get", "set"]),
     key: z.string().optional().describe('Note name, e.g. "api-contract"'),
@@ -202,37 +264,37 @@ server.registerTool("bridge_note", {
   const p = project();
   if (action === "list") {
     const l = store.noteList(p);
-    return text(l.length ? l.map((n) => `- ${n.key} (${n.size} o, ${n.updated})`).join("\n") : "Aucune note.");
+    return text(l.length ? l.map((n) => `- ${n.key}${n.by ? ` (par ${n.by})` : ""}, ${n.updated}`).join("\n") : "Aucune note.");
   }
   if (!key) return fail("key requis.");
-  if (action === "get") return text(store.noteGet(p, key) ?? `Note "${key}" introuvable.`);
+  if (action === "get") return text(store.noteGet(p, key) ?? `Note « ${key} » introuvable.`);
   if (content === undefined) return fail("content requis pour set.");
-  const k = store.noteSet(p, key, content);
-  return text(`Note "${k}" enregistrée. Préviens les agents concernés si elle change leur travail.`);
+  const k = store.noteSet(p, key, content, ME);
+  return text(`Note « ${k} » enregistrée. Préviens les agents concernés si elle change leur travail.`);
 });
 
-// ---------- Push par channel ----------
+// ---------- Push par channel (sessions lancées avec `bridge`) ----------
 
 const push = (content, meta) =>
   server.server.notification({ method: "notifications/claude/channel", params: { content, meta } });
 
-const metaOf = (m) => Object.fromEntries(Object.entries({
-  from: m.from, type: m.type, id: String(m.id), reply_to: m.reply_to && String(m.reply_to),
-  skills: m.skills?.join(","), files: m.files?.join(","), from_folder: store.agent(m.from)?.cwd,
-}).filter(([, v]) => v));
-
 let offset = 0;
 let delivering = false;
 async function deliver() {
-  if (delivering || !CHANNELS) return;
+  if (delivering || !CHANNELS || !isOwner()) return;
   delivering = true;
   try {
     const r = store.readFrom(offset);
-    const c = store.cursor(ME);
-    const fresh = r.msgs.filter((m) => store.isFor(m, ME) && m.id > c.since && !c.done.has(m.id) && !waiting.has(m.reply_to));
-    for (const m of fresh) {
-      await push(m.text, metaOf(m));
-      store.markRead(ME, [m.id]);
+    const fresh = store.unread(ME, r.msgs).filter((m) => !waiting.has(m.reply_to));
+    if (fresh.length) {
+      const last = fresh[fresh.length - 1];
+      const meta = Object.fromEntries(Object.entries({
+        from: [...new Set(fresh.map((m) => m.from))].join(","), type: last.type, id: String(last.id),
+        reply_to: last.reply_to && String(last.reply_to), skills: [...new Set(fresh.flatMap((m) => m.skills || []))].join(","),
+      }).filter(([, v]) => v));
+      await push(store.formatDelivery(ME, fresh), meta);
+      store.markRead(ME, fresh.map((m) => m.id));
+      store.setState(ME, "busy");
     }
     offset = r.offset;
   } catch (e) { logError("push", e); /* on relira depuis le même offset */ } finally { delivering = false; }
@@ -241,6 +303,7 @@ async function deliver() {
 const teamSignature = () => JSON.stringify([project(), store.teammates(ME).map((a) => a.name).sort()]);
 let teamSig = null;
 async function watchTeam() {
+  if (!isOwner()) return; // une session passive garde la mise à jour pour quand elle reprendra la main
   const sig = teamSignature();
   if (teamSig !== null && sig !== teamSig && CHANNELS) {
     try { await push(`Mise à jour de l'équipe.\n${rosterText()}`, { from: "bridge", type: "team" }); } catch { return; }
@@ -248,13 +311,19 @@ async function watchTeam() {
   teamSig = sig;
 }
 
-const heartbeat = () => store.upsertAgent(ME, { lastSeen: Date.now(), pid: process.pid, channels: CHANNELS });
+// Une session passive reprend la main dès que la session propriétaire disparaît.
+function takeover() {
+  const rec = store.agent(ME);
+  if (rec && rec.pid !== process.pid && !store.isAlive(rec.pid)) claim();
+}
+
+const heartbeat = () => { if (isOwner()) store.upsertAgent(ME, { lastSeen: Date.now() }); };
 
 let shuttingDown = false;
 function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
-  try { store.upsertAgent(ME, { lastSeen: 0 }); } catch { /* best effort */ }
+  try { if (isOwner()) store.upsertAgent(ME, { lastSeen: 0, pid: 0 }); } catch { /* best effort */ }
   process.exit(0);
 }
 process.stdin.on("close", shutdown);
@@ -264,7 +333,8 @@ process.on("SIGTERM", shutdown);
 server.server.oninitialized = () => {
   // Rattrape d'abord les messages arrivés pendant que l'agent était hors ligne (journal relu depuis le début).
   setTimeout(() => { deliver(); every(700, "deliver", deliver); }, 1500);
-  every(3000, "team", watchTeam);
+  every(1000, "team", watchTeam);
+  every(800, "takeover", takeover);
   every(5000, "heartbeat", heartbeat);
 };
 

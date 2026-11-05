@@ -6,19 +6,61 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as store from "../src/store.js";
+import { config as telegramConfig } from "../src/telegram.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SERVER = path.join(ROOT, "src", "server.js").replace(/\\/g, "/");
+const HOOK = path.join(ROOT, "src", "hook.js").replace(/\\/g, "/");
 const CLAUDE_JSON = path.join(os.homedir(), ".claude.json");
+const SETTINGS = path.join(os.homedir(), ".claude", "settings.json");
 const isWin = process.platform === "win32";
 
 const quote = (a) => (isWin ? (/[\s"&|<>^]/.test(a) ? `"${a.replace(/"/g, '""')}"` : a) : `'${a.replace(/'/g, "'\\''")}'`);
 const claude = (args, opts = {}) => spawnSync("claude", args.map(quote), { shell: true, encoding: "utf8", ...opts });
 const readClaudeJson = () => { try { return JSON.parse(fs.readFileSync(CLAUDE_JSON, "utf8")); } catch { return {}; } };
 
+// Hooks de réveil : marchent partout (terminal, extension VS Code), sans le flag des channels.
+const HOOKS = {
+  SessionStart: { type: "command", command: "node", args: [HOOK, "wait"], asyncRewake: true, timeout: 86400 },
+  Stop: { type: "command", command: "node", args: [HOOK, "wait"], asyncRewake: true, timeout: 86400 },
+  UserPromptSubmit: { type: "command", command: "node", args: [HOOK, "prompt"], timeout: 15 },
+};
+const isOurHook = (h) => [h.command, ...(h.args || [])].join(" ").replace(/\\/g, "/").includes("agent-bridge/src/hook.js");
+
+function installHooks() {
+  let settings = {};
+  if (fs.existsSync(SETTINGS)) {
+    const raw = fs.readFileSync(SETTINGS, "utf8");
+    try { settings = JSON.parse(raw); } catch { console.error(`✗ ${SETTINGS} n'est pas du JSON valide : hooks non installés.`); return false; }
+    fs.writeFileSync(`${SETTINGS}.avant-agent-bridge`, raw);
+  }
+  settings.hooks ??= {};
+  // Retire nos anciens hooks (autre chemin d'installation) sans toucher aux hooks de l'utilisateur.
+  for (const [event, groups] of Object.entries(settings.hooks)) {
+    settings.hooks[event] = (groups || []).map((g) => ({ ...g, hooks: (g.hooks || []).filter((h) => !isOurHook(h)) })).filter((g) => g.hooks.length);
+    if (!settings.hooks[event].length) delete settings.hooks[event];
+  }
+  for (const [event, hook] of Object.entries(HOOKS)) (settings.hooks[event] ??= []).push({ hooks: [hook] });
+  // Les captures envoyées par l'utilisateur vivent ici : les agents doivent pouvoir les lire sans demander.
+  settings.permissions ??= {};
+  const dirs = new Set(settings.permissions.additionalDirectories || []);
+  dirs.add(store.ATTACHMENTS.replace(/\\/g, "/"));
+  settings.permissions.additionalDirectories = [...dirs];
+  fs.mkdirSync(path.dirname(SETTINGS), { recursive: true });
+  fs.writeFileSync(SETTINGS, JSON.stringify(settings, null, 2));
+  return true;
+}
+
+function hooksInstalled() {
+  try {
+    const s = JSON.parse(fs.readFileSync(SETTINGS, "utf8"));
+    return Object.keys(HOOKS).every((e) => (s.hooks?.[e] || []).some((g) => (g.hooks || []).some((h) => isOurHook(h) && h.args?.[0] === HOOK)));
+  } catch { return false; }
+}
+
 function isSetUp() {
   const s = readClaudeJson().mcpServers?.bridge;
-  return !!s && [s.command, ...(s.args || [])].join(" ").replace(/\\/g, "/").includes(SERVER);
+  return !!s && [s.command, ...(s.args || [])].join(" ").replace(/\\/g, "/").includes(SERVER) && hooksInstalled();
 }
 
 function setup() {
@@ -36,6 +78,7 @@ function setup() {
     process.exit(1);
   }
   console.log("✓ Serveur MCP « bridge » enregistré pour tous les projets.");
+  if (installHooks()) console.log("✓ Réveil automatique installé (terminal et VS Code).");
 }
 
 function openBrowser(url) {
@@ -71,11 +114,44 @@ function doctor() {
   const v = claude(["--version"]);
   ok(v.status === 0, `Claude Code : ${(v.stdout || "").trim() || "introuvable"}`, "installe Claude Code : https://claude.com/claude-code");
   ok(Number(process.versions.node.split(".")[0]) >= 18, `Node.js ${process.versions.node}`, "Node 18+ requis");
-  ok(isSetUp(), "Serveur MCP enregistré (scope user)", "bridge setup");
+  const s = readClaudeJson().mcpServers?.bridge;
+  ok(!!s && [s.command, ...(s.args || [])].join(" ").replace(/\\/g, "/").includes(SERVER), "Serveur MCP enregistré (scope user)", "bridge setup");
+  ok(hooksInstalled(), "Réveil automatique (hooks) installé", "bridge setup");
   const shadow = Object.entries(readClaudeJson().projects || {}).filter(([, p]) => p?.mcpServers?.bridge).map(([d]) => d);
   ok(!shadow.length, "Aucune config locale ne masque la config globale", `bridge setup (concerne : ${shadow.join(", ")})`);
+  const tg = telegramConfig();
+  console.log(`${tg.chatId ? "✓" : "·"} Telegram : ${tg.chatId ? `relié à @${tg.bot}` : tg.token ? `en attente de /start ${tg.pairCode} sur @${tg.bot}` : "non configuré (bridge telegram <jeton>)"}`);
   const agents = store.agents();
-  console.log(`  ${agents.length} agent(s), ${agents.filter((a) => a.online).length} en ligne, ${Object.keys(store.projects()).length} projet(s) · données : ${store.DIR}`);
+  console.log(`  ${agents.length} agent(s), ${agents.filter((a) => a.online).length} en ligne, ${Object.keys(store.projects()).length} projet(s). Données : ${store.DIR}`);
+  const logs = path.join(store.DIR, "logs");
+  if (fs.existsSync(logs) && fs.readdirSync(logs).length) console.log(`  Erreurs journalisées : ${logs}`);
+}
+
+async function telegram(args) {
+  const tg = await import("../src/telegram.js");
+  const [sub] = args;
+  if (sub === "off") { tg.disable(); return console.log("✓ Telegram déconnecté."); }
+  if (sub === "mirror") {
+    const on = args[1] !== "off";
+    tg.setMirror(on);
+    return console.log(on ? "✓ Tu recevras toute la conversation de tes projets sur Telegram." : "✓ Tu ne recevras plus que les messages qui te sont adressés.");
+  }
+  if (!sub) {
+    return console.log(`Relier Telegram (2 minutes) :
+  1. Sur Telegram, ouvre @BotFather, envoie /newbot et suis les étapes.
+  2. Copie le jeton qu'il te donne, puis lance :  bridge telegram <jeton>
+  3. Envoie au bot le code /start affiché.
+
+Ensuite : les agents qui ont besoin de toi t'écrivent sur Telegram. Tu réponds en répondant à leur message,
+ou avec « @agent ton message ».  bridge telegram mirror  pour recevoir toute la conversation.  bridge telegram off  pour couper.`);
+  }
+  try {
+    const { bot, pairCode } = await tg.configure(sub);
+    console.log(`✓ Bot @${bot} reconnu.\n  Ouvre https://t.me/${bot} et envoie :  /start ${pairCode}\n  (l'interface web ou une session bridge doit être ouverte pour que le bot réponde)`);
+  } catch (e) {
+    console.error(`✗ Jeton refusé par Telegram : ${e.message}`);
+    process.exit(1);
+  }
 }
 
 const HELP = `Agent Bridge — fais travailler plusieurs sessions Claude Code ensemble.
@@ -88,12 +164,21 @@ const HELP = `Agent Bridge — fais travailler plusieurs sessions Claude Code en
   bridge log [n]            Derniers messages
   bridge agents             Liste les agents et projets
   bridge forget <agent>     Oublie un agent (dossier supprimé, test…)
-  bridge setup              (Ré)enregistre le serveur MCP — fait automatiquement au premier lancement
-  bridge doctor             Vérifie l'installation`;
+  bridge telegram [jeton|mirror|off]   Reçois et réponds aux agents depuis Telegram
+  bridge setup              (Ré)installe le serveur MCP et le réveil automatique (fait à l'installation)
+  bridge doctor             Vérifie l'installation
+
+Dans VS Code : rien à faire, ouvre simplement Claude Code dans le dossier.`;
 
 const [cmd, ...rest] = process.argv.slice(2);
 switch (cmd) {
-  case "setup": setup(); break;
+  case "setup":
+    // Lancé par npm à l'installation globale : silencieux si Claude Code n'est pas encore installé.
+    if (rest.includes("--postinstall") && process.env.npm_config_global !== "true") break;
+    if (rest.includes("--postinstall") && claude(["--version"]).status !== 0) { console.log("Agent Bridge : installe Claude Code puis lance « bridge setup »."); break; }
+    setup();
+    break;
+  case "telegram": await telegram(rest); break;
   case "ui": await ui(); break;
   case "doctor": doctor(); break;
   case "join": {
@@ -124,7 +209,7 @@ switch (cmd) {
       const m = all.filter((a) => a.project === p);
       if (!m.length && p === null) continue;
       console.log(p ? `\n▸ ${p}` : "\n▸ sans projet");
-      for (const a of m) console.log(`  ${a.online ? "●" : "○"} ${a.name.padEnd(22)} ${(a.stack || "").padEnd(24)} ${a.cwd}`);
+      for (const a of m) console.log(`  ${{ idle: "●", busy: "◐", disconnected: "✗", offline: "○" }[a.status]} ${a.name.padEnd(24)} ${store.statusText(a).slice(0, 30).padEnd(30)} ${a.cwd}`);
     }
     break;
   }
