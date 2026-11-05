@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Bridge</title>
+<style>
+:root {
+  --bg: #f6f5f2; --panel: #ffffff; --line: #e4e1da; --text: #1d1c1a; --muted: #75716a; --accent: #c2541f;
+  --accent-soft: #f6e4da; --ok: #2f8a4e; --me: #eef2f8; --code: #f0eee9;
+  --mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #151413; --panel: #1d1c1a; --line: #2e2c29; --text: #ecebe8; --muted: #9a958c; --accent: #e07a45;
+    --accent-soft: #3a2519; --ok: #4cc172; --me: #1f2530; --code: #262421; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; height: 100vh; display: flex; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+aside { width: 280px; flex: none; border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; overflow: auto; }
+.brand { padding: 18px 18px 12px; font-weight: 700; letter-spacing: -.01em; display: flex; align-items: center; gap: 8px; }
+.brand .dot { width: 10px; height: 10px; border-radius: 3px; background: var(--accent); }
+.section { padding: 10px 12px; }
+.section h3 { margin: 0 6px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; }
+.proj { display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; border-radius: 8px; cursor: pointer; }
+.proj:hover { background: var(--bg); }
+.proj.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.proj small { color: var(--muted); font-weight: 400; }
+.newproj { display: flex; gap: 6px; padding: 4px 6px; }
+.newproj input { flex: 1; min-width: 0; padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.btn { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 10px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.btn:disabled { opacity: .5; cursor: default; }
+.agent { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; }
+.agent .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.agent select { max-width: 96px; padding: 2px 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); font-size: 12px; }
+.status { width: 8px; height: 8px; border-radius: 50%; background: var(--line); flex: none; }
+.status.on { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent); }
+main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+header { padding: 14px 22px; border-bottom: 1px solid var(--line); background: var(--panel); display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+header h1 { font-size: 17px; margin: 0 8px 0 0; }
+.chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 3px 6px 3px 9px; font-size: 13px; background: var(--bg); }
+.chip .x { border: 0; background: none; color: var(--muted); padding: 0 3px; }
+.chip .stack { color: var(--muted); font-size: 12px; }
+.tabs { margin-left: auto; display: flex; gap: 4px; }
+.tabs button { border: 0; background: none; padding: 6px 10px; border-radius: 8px; color: var(--muted); }
+.tabs button.on { background: var(--bg); color: var(--text); font-weight: 600; }
+#feed { flex: 1; overflow: auto; padding: 18px 22px; display: flex; flex-direction: column; gap: 12px; }
+.msg { max-width: 860px; display: grid; grid-template-columns: 32px 1fr; gap: 10px; }
+.av { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; font-weight: 700; color: #fff; font-size: 13px; }
+.bubble { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 9px 13px; min-width: 0; }
+.msg.user .bubble { background: var(--me); }
+.meta { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 3px; }
+.meta b { color: var(--text); font-size: 13px; }
+.badge { font-size: 11px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--line); text-transform: uppercase; letter-spacing: .04em; }
+.badge.bug { color: #c33; border-color: #c33; } .badge.done { color: var(--ok); border-color: var(--ok); }
+.badge.help { color: #fff; background: var(--accent); border-color: var(--accent); }
+.body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.body code { font-family: var(--mono); font-size: 12.5px; background: var(--code); padding: 1px 4px; border-radius: 4px; }
+.body pre { font-family: var(--mono); font-size: 12.5px; background: var(--code); padding: 10px; border-radius: 8px; overflow: auto; white-space: pre; margin: 6px 0; }
+.tags { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+.tags span { font-family: var(--mono); font-size: 11.5px; background: var(--code); padding: 1px 6px; border-radius: 5px; color: var(--muted); }
+.empty { margin: auto; text-align: center; color: var(--muted); max-width: 440px; }
+.empty code, .to code { font-family: var(--mono); background: var(--code); padding: 2px 6px; border-radius: 5px; }
+footer { border-top: 1px solid var(--line); background: var(--panel); padding: 12px 22px 16px; }
+.to { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+.to button { border: 1px solid var(--line); background: var(--bg); border-radius: 999px; padding: 2px 10px; font-size: 13px; }
+.to button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.compose { display: flex; gap: 8px; align-items: flex-end; }
+.compose textarea { flex: 1; resize: none; min-height: 44px; max-height: 220px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.compose textarea:focus, .newproj input:focus { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); border-color: transparent; }
+.notes { padding: 18px 22px; overflow: auto; flex: 1; display: grid; gap: 14px; align-content: start; }
+.note { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.note h4 { margin: 0; padding: 9px 13px; border-bottom: 1px solid var(--line); font-size: 13px; display: flex; justify-content: space-between; }
+.note h4 small { color: var(--muted); font-weight: 400; }
+.note pre { margin: 0; padding: 12px 13px; font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; }
+.hint { font-size: 12px; color: var(--muted); margin-top: 6px; min-height: 1em; }
+@media (max-width: 760px) { body { flex-direction: column; } aside { width: 100%; max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--line); } header, #feed, footer, .notes { padding-left: 16px; padding-right: 16px; } }
+</style>
+</head>
+<body>
+<aside>
+  <div class="brand"><span class="dot"></span>Agent Bridge</div>
+  <div class="section">
+    <h3>Projets</h3>
+    <div id="projects"></div>
+    <form class="newproj" id="newproj"><input id="newname" placeholder="Nouveau projet…" autocomplete="off"><button class="btn">+</button></form>
+  </div>
+  <div class="section">
+    <h3>Agents sans projet</h3>
+    <div id="loose"></div>
+  </div>
+</aside>
+<main>
+  <header id="head"></header>
+  <div id="feed"></div>
+  <div class="notes" id="notes" hidden></div>
+  <footer id="foot">
+    <div class="to" id="to"></div>
+    <form class="compose" id="compose">
+      <textarea id="text" rows="1" placeholder="Écris à un agent… (@nom pour le cibler, Entrée pour envoyer)"></textarea>
+      <button class="btn primary" id="sendbtn">Envoyer</button>
+    </form>
+    <div class="hint" id="hint"></div>
+  </footer>
+</main>
+<script>
+const TOKEN = "__TOKEN__";
+const NONE = "__none__";
+let S = { projects: [], agents: [] }, tab = "chat", messages = [], selected = new Set();
+let current = NONE;
+try { current = localStorage.getItem("bridge.project") || NONE; } catch {}
+
+const api = (path, opts = {}) => fetch(path, { ...opts, headers: { "x-bridge-token": TOKEN, "content-type": "application/json" },
+  body: opts.body ? JSON.stringify(opts.body) : undefined }).then((r) => r.json());
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const hue = (s) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+const color = (n) => n === "user" ? "var(--accent)" : `hsl(${hue(n)} 45% 45%)`;
+const members = () => S.agents.filter((a) => (a.project || NONE) === current);
+const projParam = () => (current === NONE ? "" : encodeURIComponent(current));
+
+function md(t) {
+  const parts = esc(t).split(/```[a-zA-Z0-9]*\n?([\s\S]*?)```/g);
+  return parts.map((p, i) => i % 2 ? `<pre>${p}</pre>` : p.replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")).join("");
+}
+
+function renderSide() {
+  const el = document.getElementById("projects");
+  el.innerHTML = S.projects.map((p) => {
+    const m = S.agents.filter((a) => a.project === p), on = m.filter((a) => a.online).length;
+    return `<div class="proj ${p === current ? "active" : ""}" data-p="${esc(p)}"><span>${esc(p)}</span><small>${on}/${m.length} en ligne</small></div>`;
+  }).join("") + `<div class="proj ${current === NONE ? "active" : ""}" data-p="${NONE}"><span>Hors projet</span></div>`;
+  el.querySelectorAll(".proj").forEach((d) => d.onclick = () => select(d.dataset.p));
+  const loose = S.agents.filter((a) => !a.project);
+  document.getElementById("loose").innerHTML = loose.length ? loose.map((a) => `
+    <div class="agent" title="${esc(a.cwd)}"><span class="status ${a.online ? "on" : ""}"></span><span class="name">${esc(a.name)}</span>
+    ${S.projects.length ? `<select data-a="${esc(a.name)}"><option value="">→ projet</option>${S.projects.map((p) => `<option>${esc(p)}</option>`).join("")}</select>` : ""}</div>`).join("")
+    : `<div class="agent" style="color:var(--muted)">Tous les agents sont rangés.</div>`;
+  document.querySelectorAll("#loose select").forEach((s) => s.onchange = () => s.value && api("/api/members", { method: "POST", body: { agent: s.dataset.a, project: s.value } }));
+}
+
+function renderHead() {
+  const h = document.getElementById("head");
+  const m = members();
+  const addable = S.agents.filter((a) => a.project !== current);
+  h.innerHTML = `<h1>${esc(current === NONE ? "Hors projet" : current)}</h1>` + (current === NONE ? "" : m.map((a) => {
+    const noChan = a.online && !a.channels;
+    return `<span class="chip" title="${esc(a.cwd)}${a.role ? "\n" + esc(a.role) : ""}${noChan ? "\n⚠ lancé avec « claude » au lieu de « bridge » : pas de réveil automatique" : ""}">
+      <span class="status ${a.online ? "on" : ""}"></span>${esc(a.name)}${a.stack ? `<span class="stack">${esc(a.stack)}</span>` : ""}${noChan ? " ⚠" : ""}
+      <button class="x" data-rm="${esc(a.name)}" title="Retirer du projet">×</button></span>`;
+  }).join("") +
+    (addable.length ? `<select class="btn" id="add"><option value="">+ Ajouter un agent</option>${addable.map((a) => `<option>${esc(a.name)}</option>`).join("")}</select>` : "") +
+    `<button class="btn" id="delproj" title="Supprimer le projet (les agents et messages restent)">Supprimer</button>`) +
+    `<div class="tabs"><button data-t="chat" class="${tab === "chat" ? "on" : ""}">Conversation</button><button data-t="notes" class="${tab === "notes" ? "on" : ""}">Notes</button></div>`;
+  h.querySelectorAll("[data-rm]").forEach((b) => b.onclick = () => api("/api/members", { method: "POST", body: { agent: b.dataset.rm, project: "" } }));
+  const add = document.getElementById("add");
+  if (add) add.onchange = () => add.value && api("/api/members", { method: "POST", body: { agent: add.value, project: current } });
+  const del = document.getElementById("delproj");
+  if (del) del.onclick = async () => { await api("/api/projects", { method: "DELETE", body: { name: current } }); select(NONE); };
+  h.querySelectorAll("[data-t]").forEach((b) => b.onclick = () => { tab = b.dataset.t; render(); });
+}
+
+function renderTo() {
+  const m = current === NONE ? S.agents : members();
+  for (const n of [...selected]) if (!m.some((a) => a.name === n)) selected.delete(n);
+  const el = document.getElementById("to");
+  el.innerHTML = m.length ? `À :` + (current !== NONE && m.length > 1 ? `<button data-n="*" class="${selected.size === m.length ? "on" : ""}">Tous</button>` : "") +
+    m.map((a) => `<button data-n="${esc(a.name)}" class="${selected.has(a.name) ? "on" : ""}">${esc(a.name)}</button>`).join("")
+    : "Aucun agent ici : lance <code>bridge</code> dans un dossier de projet, puis range-le dans ce projet.";
+  el.querySelectorAll("button").forEach((b) => b.onclick = () => {
+    if (b.dataset.n === "*") selected = selected.size === m.length ? new Set() : new Set(m.map((a) => a.name));
+    else selected.has(b.dataset.n) ? selected.delete(b.dataset.n) : selected.add(b.dataset.n);
+    renderTo();
+  });
+  document.getElementById("sendbtn").disabled = !selected.size;
+  const off = m.filter((a) => selected.has(a.name) && !a.online).map((a) => a.name);
+  document.getElementById("hint").textContent = off.length ? `${off.join(", ")} hors ligne : le message sera livré à son prochain lancement.` : "";
+}
+
+function msgHtml(m) {
+  const who = m.from === "user" ? "Vous" : m.from;
+  const time = new Date(m.ts).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const tags = [...(m.skills || []).map((s) => "skill " + s), ...(m.files || [])];
+  return `<div class="msg ${m.from === "user" ? "user" : ""}" id="m${m.id}">
+    <div class="av" style="background:${color(m.from)}">${esc(who[0].toUpperCase())}</div>
+    <div class="bubble"><div class="meta"><b>${esc(who)}</b>→ ${esc((m.to || []).map((t) => t === "user" ? "vous" : t).join(", "))}
+      <span class="badge ${esc(m.type)}">${esc(m.type)}</span><span>${time}</span>${m.reply_to ? `<a href="#m${m.reply_to}" style="color:inherit">↩ réponse</a>` : ""}</div>
+      <div class="body">${md(m.text)}</div>${tags.length ? `<div class="tags">${tags.map((t) => `<span>${esc(t)}</span>`).join("")}</div>` : ""}</div></div>`;
+}
+
+function renderFeed() {
+  const feed = document.getElementById("feed");
+  const list = messages.filter((m) => (m.project || NONE) === current);
+  feed.innerHTML = list.length ? list.map(msgHtml).join("") : `<div class="empty">${current === NONE
+    ? "Crée un projet à gauche, puis range-y tes agents.<br><br>Dans chaque dossier de projet, lance <code>bridge</code> au lieu de <code>claude</code>."
+    : "Aucun message pour l'instant.<br>Donne une tâche à un agent ici ou dans son terminal : il préviendra les autres tout seul."}</div>`;
+  feed.scrollTop = feed.scrollHeight;
+}
+
+async function renderNotes() {
+  const notes = await api(`/api/notes?project=${projParam()}`);
+  document.getElementById("notes").innerHTML = notes.length ? notes.map((n) => `<div class="note"><h4>${esc(n.key)}<small>${new Date(n.updated).toLocaleString("fr-FR")}</small></h4><pre>${esc(n.content)}</pre></div>`).join("")
+    : `<div class="empty">Pas encore de notes. Les agents y écrivent les contrats d'API, ports et décisions communes (outil <code>bridge_note</code>).</div>`;
+}
+
+function render() {
+  renderSide(); renderHead();
+  const chat = tab === "chat";
+  document.getElementById("feed").hidden = !chat;
+  document.getElementById("foot").hidden = !chat;
+  document.getElementById("notes").hidden = chat;
+  if (chat) { renderTo(); renderFeed(); } else renderNotes();
+}
+
+async function select(p) {
+  current = p; selected = new Set();
+  try { localStorage.setItem("bridge.project", p); } catch {}
+  messages = await api(`/api/messages?project=${projParam()}`);
+  render();
+}
+
+document.getElementById("newproj").onsubmit = async (e) => {
+  e.preventDefault();
+  const input = document.getElementById("newname");
+  if (!input.value.trim()) return;
+  const r = await api("/api/projects", { method: "POST", body: { name: input.value } });
+  input.value = "";
+  S.projects = [...new Set([...S.projects, r.project])].sort();
+  select(r.project);
+};
+
+const ta = document.getElementById("text");
+ta.addEventListener("input", () => {
+  ta.style.height = "auto"; ta.style.height = ta.scrollHeight + "px";
+  const pool = current === NONE ? S.agents : members();
+  for (const [, n] of ta.value.matchAll(/@([a-z0-9-]+)/gi)) {
+    const name = n.toLowerCase();
+    if (name === "tous" || name === "all") pool.forEach((a) => selected.add(a.name));
+    else if (pool.some((a) => a.name === name)) selected.add(name);
+  }
+  renderTo();
+});
+ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); document.getElementById("compose").requestSubmit(); } });
+document.getElementById("compose").onsubmit = async (e) => {
+  e.preventDefault();
+  const text = ta.value.trim();
+  if (!text || !selected.size) return;
+  ta.value = ""; ta.style.height = "auto";
+  await api("/api/send", { method: "POST", body: { to: [...selected], text, project: current === NONE ? null : current } });
+};
+
+const es = new EventSource(`/api/events?t=${TOKEN}`);
+es.addEventListener("state", (e) => {
+  S = JSON.parse(e.data);
+  if (current !== NONE && !S.projects.includes(current)) { select(NONE); return; }
+  renderSide(); renderHead(); if (tab === "chat") renderTo();
+});
+es.addEventListener("message", (e) => {
+  const m = JSON.parse(e.data);
+  if (messages.some((x) => x.id === m.id)) return;
+  messages.push(m);
+  if ((m.project || NONE) !== current || tab !== "chat") return;
+  const feed = document.getElementById("feed");
+  const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
+  if (feed.querySelector(".empty")) renderFeed(); else feed.insertAdjacentHTML("beforeend", msgHtml(m));
+  if (atBottom || m.from === "user") feed.scrollTop = feed.scrollHeight;
+});
+select(current);
+</script>
+</body>
+</html>
