@@ -17,10 +17,10 @@ Le front signale un bug au back, le back le corrige et répond, et toi tu ne fai
 Prérequis : [Claude Code](https://claude.com/claude-code) (connecté), Node.js 18+, accès au dépôt.
 
 ```bash
-npm install -g git+https://github.com/HackermanMe/agent-bridge.git
+npm install -g --allow-git=all git+https://github.com/HackermanMe/agent-bridge.git
 ```
 
-C'est tout. La configuration se fait toute seule au premier lancement.
+(`--allow-git=all` est requis depuis npm 12, qui bloque par défaut les installations depuis git.) C'est tout. La configuration se fait toute seule au premier lancement.
 
 ## Utilisation
 
