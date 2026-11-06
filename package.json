@@ -1,7 +1,7 @@
 {
   "name": "agent-bridge",
-  "version": "2.0.0",
-  "description": "Fais travailler plusieurs sessions Claude Code ensemble (une par projet/microservice) : messagerie, équipes, notes partagées, chat web.",
+  "version": "3.0.0",
+  "description": "Une équipe d'agents Claude Code (un par projet/microservice) pilotée depuis une interface web : chef d'équipe, kanban, questions rapides, Telegram.",
   "type": "module",
   "private": true,
   "bin": {
@@ -9,10 +9,13 @@
   },
   "files": [
     "bin",
-    "src"
+    "src",
+    "ui/dist"
   ],
   "scripts": {
+    "build": "cd ui && npm install && npm run build",
     "test": "node test/e2e.mjs && node test/stress.mjs",
+    "test:live": "node test/live.mjs",
     "postinstall": "node bin/bridge.js setup --postinstall"
   },
   "engines": {

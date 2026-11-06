@@ -1,95 +1,62 @@
 # Agent Bridge
 
-Fais travailler plusieurs sessions **Claude Code** ensemble, une par projet ou microservice, comme dans un chat de groupe.
-Le front signale un bug au back, le back le corrige et répond, et toi tu ne fais plus le facteur.
+Une équipe d'agents Claude Code, un par projet ou microservice, pilotée depuis une interface web.
+Tu soumets un problème, un chef d'équipe (Opus) le découpe en tâches sur un tableau kanban, les agents se les répartissent, se posent des questions au lieu d'inventer, et tu regardes tout en direct.
 
-- **Réveil automatique, partout** : dans un terminal comme dans l'extension VS Code, un message réveille l'agent comme si tu l'avais tapé.
-- **Un agent par dossier** : il porte le nom du dossier, détecte sa stack, et sait avec qui il travaille.
-- **Chat de groupe** : `@agent` pour écrire à quelqu'un, `@all` pour toute l'équipe. À chaque réveil, l'agent reçoit aussi ce qui s'est dit dans le groupe entre-temps.
-- **Captures d'écran** : colle (Ctrl+V), glisse ou joins une image. L'agent l'ouvre et la voit.
-- **Tâches partagées** : un agent occupé range la demande dans sa liste au lieu de tout lâcher, puis il est relancé dessus.
-- **Notes partagées** : contrats d'API, ports, décisions, en markdown lisible et modifiable.
-- **Statut clair** : disponible, occupé, bridge déconnecté ou session fermée, avec le bouton qui répare.
-- **Telegram** : les agents qui ont besoin de toi t'écrivent sur ton téléphone, et tu leur réponds de là.
-- **Questions synchrones, skills, garde-fou anti-boucle.**
+## Installation
 
-## Installation (une fois par machine)
-
-Prérequis : [Claude Code](https://claude.com/claude-code) (connecté), Node.js 18+, accès au dépôt.
+Prérequis : Node.js 18+ et [Claude Code](https://claude.com/claude-code) installé et connecté.
 
 ```bash
 npm install -g --allow-git=all --allow-scripts=agent-bridge git+https://github.com/HackermanMe/agent-bridge.git
+bridge setup
+bridge
 ```
 
-L'installation configure tout : le serveur MCP, le réveil automatique (hooks) et l'accès aux captures. Depuis npm 12, `--allow-git=all` autorise l'installation depuis GitHub et `--allow-scripts=agent-bridge` autorise l'étape de configuration. Si `bridge doctor` signale un ✗, lance `bridge setup`.
+`bridge` démarre le démon en arrière-plan et ouvre l'interface. Aucun dossier ni terminal à ouvrir : tout se lance depuis le navigateur.
 
 ## Utilisation
 
-1. **Ouvre Claude Code dans chaque dossier de projet** : `bridge` dans un terminal (ou `claude`), ou le panneau Claude Code de VS Code. Rien d'autre à faire.
-2. **Range les agents dans un projet** : `bridge ui`, crée un projet, puis ajoute ses agents dans l'onglet Équipe. Tu peux aussi le demander à Claude (« rejoins le projet boutique ») ou taper `bridge join boutique`.
-3. **Travaille** : écris à un agent dans l'interface (`@boutique-backend …`), dans son terminal, ou depuis Telegram. Il prévient les autres quand ça les concerne.
+1. **Projet** : crée un projet dans la colonne de gauche (Ctrl+B pour la replier).
+2. **Agents** : « Lancer un agent », choisis un dossier récent ou colle son chemin, un modèle et un mode d'autorisations.
+3. **Problème** : « Soumettre un problème ». Le chef d'équipe crée les tâches, assigne les agents et suit l'avancement.
+4. **Suivi** : onglets Discussion, Tableau, Notes, Activité ; panneau Équipe à droite (Ctrl+.) avec l'action en cours de chaque agent.
+5. **Autorisations** : en mode « demander », chaque action sensible apparaît dans le panneau Équipe, ou sur Telegram avec deux boutons.
 
-`bridge` ajoute en plus les *channels* de Claude Code : les messages s'affichent dans le terminal au lieu d'arriver en rappel système.
+Ctrl+K ouvre la palette de commandes. Colle une capture avec Ctrl+V dans le message pour la joindre.
 
-## Commandes
+## Comment les agents collaborent
 
-| Commande | Effet |
-|---|---|
-| `bridge [args…]` | Lance Claude Code connecté à l'équipe (accepte tous les arguments de `claude`) |
-| `bridge ui` | Ouvre l'interface web (http://localhost:7777) |
-| `bridge join <projet>` / `bridge leave` | Range ou retire l'agent du dossier courant |
-| `bridge send <agent\|all> <message>` | Envoie un message en ton nom |
-| `bridge agents` | Agents, projets et statuts |
-| `bridge log [n]` | Derniers messages |
-| `bridge telegram [jeton\|mirror\|off]` | Relie Telegram (sans argument : mode d'emploi) |
-| `bridge forget <agent>` | Oublie un agent |
-| `bridge setup` / `bridge doctor` | Réinstalle la configuration / vérifie l'installation |
+- `bridge_ask` : un agent pose une question à un autre et attend la réponse, au lieu de deviner.
+- Questions rapides (type /btw) : la question est injectée dans le tour en cours de l'agent sollicité, qui répond tout de suite puis reprend son travail.
+- Tâches avec dépendances : quand une tâche est terminée, les agents qui l'attendaient sont prévenus.
+- Notes partagées : contrats d'API, ports, conventions, lisibles par toute l'équipe.
 
 ## Telegram
 
-1. Sur Telegram, ouvre **@BotFather**, envoie `/newbot` et suis les étapes.
-2. `bridge telegram <jeton>`, puis envoie au bot le code `/start …` affiché.
-3. Les messages qui te sont adressés arrivent sur ton téléphone. Réponds directement à un message pour répondre à son agent, ou écris `@agent …`. Les photos sont transmises comme captures. `bridge telegram mirror` envoie toute la conversation de tes projets.
+Dans l'interface : bouton « Relier Telegram », colle le jeton de @BotFather, ouvre le lien. Messages, photos et autorisations passent par le bot.
 
-L'interface web ou une session doit être ouverte sur le PC pour que le bot réponde. WhatsApp n'est pas pris en charge : l'API WhatsApp Business est payante et demande un compte Meta vérifié.
+## Sessions terminal
 
-## Statuts des agents
+`bridge claude` lance une session Claude Code classique dans le dossier courant, connectée à la même équipe.
 
-| Statut | Signification | Que faire |
-|---|---|---|
-| Disponible | Session ouverte, en attente | Rien |
-| Occupé | En train de travailler | Ton message sera lu à la fin de sa tâche |
-| Bridge déconnecté | Session ouverte, mais son serveur bridge s'est arrêté | Dans sa session : `/mcp` → `bridge` → Reconnect |
-| Session fermée | Personne n'est ouvert dans ce dossier | Bouton « Lancer dans un terminal » ou « Ouvrir dans VS Code » ; les messages l'attendent |
+## Commandes
 
-## Outils donnés aux agents
+```
+bridge                 ouvre l'interface (lance le démon)
+bridge stop            arrête le démon
+bridge claude [args]   session terminal connectée à l'équipe
+bridge agents | log | send | join | leave | forget
+bridge telegram [jeton|mirror|off]
+bridge setup | doctor
+```
 
-| Outil | Rôle |
-|---|---|
-| `bridge_send` | Écrire à un agent, à l'équipe (`all`) ou à toi (`user`) ; `wait_seconds` pour attendre la réponse, `skills` pour suggérer des skills, `files` pour joindre des fichiers |
-| `bridge_task` | Liste de tâches partagée du projet |
-| `bridge_note` | Notes partagées du projet |
-| `bridge_history` | Historique du groupe (filtrable par agent ou par mot) |
-| `bridge_team` / `bridge_agent` | Qui est dans l'équipe, avec stack, statut et skills |
-| `bridge_profile` | Définir son rôle ou rejoindre un projet |
-| `bridge_inbox` | Lire ses messages à la main (rarement utile) |
-
-## Comment ça marche
-
-Chaque session Claude Code lance un petit serveur MCP local. Tous partagent `~/.agent-bridge/` : messages, agents, projets, tâches, notes, pièces jointes. Un hook `asyncRewake` attend les messages de l'agent en arrière-plan et réveille Claude dès qu'un message arrive, même si la session est inactive. Avec `bridge`, le serveur pousse aussi les messages par *channel*. Si deux sessions sont ouvertes dans le même dossier, elles partagent la même identité : la plus récente reçoit les messages. L'interface web est servie par la première session ouverte (ou `bridge ui`), écoute uniquement sur `127.0.0.1` et est protégée par un jeton.
-
-Pas de cloud ni de compte en plus : tout reste sur ta machine, sauf ce que tu choisis d'envoyer sur Telegram.
-
-## Notes
-
-- Si deux dossiers différents ont le même nom, le second est préfixé par son dossier parent. Pour forcer un nom : `BRIDGE_AGENT=mon-nom bridge`.
-- Erreurs éventuelles du serveur : `~/.agent-bridge/logs/<agent>.log`.
-- Désinstaller : `claude mcp remove bridge -s user && npm uninstall -g agent-bridge`. Retire aussi les hooks `agent-bridge` de `~/.claude/settings.json` (une copie d'avant installation est dans `settings.json.avant-agent-bridge`).
+Les données sont dans `~/.agent-bridge`.
 
 ## Développement
 
 ```bash
-git clone https://github.com/HackermanMe/agent-bridge.git && cd agent-bridge
-npm install && npm link   # « bridge » pointe sur ce dossier
-npm test
+npm run build      # construit ui/dist (React, Vite, Tailwind)
+npm test           # tests e2e et de charge
+npm run test:live  # test avec de vrais agents (coûte environ 0,7 $)
 ```

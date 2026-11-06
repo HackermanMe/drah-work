@@ -5,6 +5,9 @@ import fs from "node:fs";
 import path from "node:path";
 import * as store from "./store.js";
 
+// Session hébergée par le démon (ou copie /btw) : c'est lui qui livre les messages, pas les hooks.
+if (process.env.BRIDGE_HOSTED === "1") process.exit(0);
+
 const mode = process.argv[2];
 let input = {};
 try { input = JSON.parse(fs.readFileSync(0, "utf8") || "{}"); } catch { /* pas d'entrée */ }
@@ -68,6 +71,7 @@ for (;;) {
     if (name) {
       if (!stillMine()) process.exit(0); // un veilleur plus récent a pris le relais
       if (me.channels && me.online) process.exit(0); // session lancée avec `bridge` : le serveur pousse lui-même
+      if (me.hosted) process.exit(0); // agent hébergé : le démon lui livre ses messages
       if (me.online) {
         offlineSince = null;
         const msgs = store.unread(name);

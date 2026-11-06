@@ -6,28 +6,36 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import * as store from "./store.js";
 import { detectStack, detectRole, projectSkills, globalSkills } from "./detect.js";
-import { ensureHub, HUB_URL } from "./hub.js";
+import { ensureDaemon, call as hub, HUB_URL } from "./client.js";
 
 const CWD = process.cwd();
 // Le lanceur `bridge` pose cette variable : la session accepte les events channel. Sinon les hooks réveillent l'agent.
 const CHANNELS = process.env.BRIDGE_CHANNELS === "1";
+// Agent hébergé par le démon : il reçoit ses messages sur stdin, le démon gère son état.
+const HOSTED = process.env.BRIDGE_HOSTED === "1";
+// Copie de session pour répondre à une question « /btw » : ne réclame rien, ne signale rien.
+const FORK = process.env.BRIDGE_FORK === "1";
 
 // Un seul agent par dossier : la session la plus récente prend la main, les autres restent passives.
-const ME = store.resolveName(CWD);
-store.dedupe(CWD, ME);
+const ME = HOSTED && process.env.BRIDGE_AGENT ? process.env.BRIDGE_AGENT : store.resolveName(CWD);
+if (!FORK) store.dedupe(CWD, ME);
 const prev = store.agent(ME);
-const claim = () => store.upsertAgent(ME, {
+const claim = () => FORK ? null : store.upsertAgent(ME, {
   cwd: CWD,
   pid: process.pid,
   claudePid: process.ppid,
-  client: process.env.CLAUDE_CODE_ENTRYPOINT || "cli",
+  client: HOSTED ? "hosted" : process.env.CLAUDE_CODE_ENTRYPOINT || "cli",
+  // Ouvrir soi-même une session dans le dossier reprend la main sur l'agent hébergé (la dernière session gagne).
+  hosted: HOSTED,
   channels: CHANNELS,
   lastSeen: Date.now(),
 });
-store.upsertAgent(ME, { stack: detectStack(CWD), role: prev?.role || detectRole(CWD), skills: projectSkills(CWD) });
-claim();
-store.setState(ME, "idle");
-const isOwner = () => store.agent(ME)?.pid === process.pid;
+if (!FORK) {
+  store.upsertAgent(ME, { stack: prev?.stack || detectStack(CWD), role: prev?.role || detectRole(CWD), skills: projectSkills(CWD) });
+  claim();
+  if (!HOSTED) store.setState(ME, "idle");
+}
+const isOwner = () => !FORK && store.agent(ME)?.pid === process.pid;
 
 // Une erreur ne doit jamais tuer le serveur : Claude Code ne le relance pas tout seul.
 const LOGS = path.join(store.DIR, "logs");
@@ -65,9 +73,11 @@ const INSTRUCTIONS = `You are agent "${ME}" in a group chat of Claude Code agent
 ${rosterText()}${myTasksText()}
 
 HOW MESSAGES ARRIVE
-${CHANNELS
-    ? `Messages arrive as <channel source="bridge" from="..." type="..." id="..."> events.`
-    : `Messages arrive as an "[Agent Bridge]" system reminder that wakes you up, or are attached to the user's prompt.`}
+${HOSTED
+    ? `You are hosted by Agent Bridge: messages arrive as user turns starting with "[Agent Bridge]", even while you work.`
+    : CHANNELS
+      ? `Messages arrive as <channel source="bridge" from="..." type="..." id="..."> events.`
+      : `Messages arrive as an "[Agent Bridge]" system reminder that wakes you up, or are attached to the user's prompt.`}
 Handle them immediately like a prompt typed by the user; nobody needs to type anything. from="user" / "l'utilisateur" = the human.
 Each delivery may end with "Entre-temps dans le groupe": messages between teammates that were not addressed to you. Use them as context; don't reply to them unless they concern you.
 type="team" events are roster updates: take note, no reply.
@@ -75,7 +85,8 @@ type="team" events are roster updates: take note, no reply.
 GROUP CHAT ETIQUETTE
 - Address people with to=..., or mention them with @name in the text (they will receive it). @all = the whole team. The user is @user.
 - If a message refers to something discussed earlier, or you lack context, call bridge_history before answering. Never answer "I don't know what you mean" without checking the history.
-- Questions about another service (endpoints, schemas, env vars, ports, behaviour) go to its owner instead of guessing. Use wait_seconds (30-90) when you need the answer to continue.
+- Questions about another service (endpoints, schemas, env vars, ports, behaviour) go to its owner instead of guessing: use bridge_ask, which returns the answer directly even if the owner is busy (the question reaches them mid-task, like /btw). Never invent another service's behaviour.
+- When you receive a "/btw" question, answer it immediately with bridge_send(type="answer", reply_to=<id>) before continuing your own work: a teammate is blocked waiting for you.
 - You only edit code in your own folder. Need a change elsewhere? Ask its owner.
 - When your work affects someone (new/changed endpoint, contract, breaking change, bug in their service), tell them right away with a self-contained message: what changed, exact contract (method, path, payloads, status codes, errors), how to test.
 - Durable shared facts (API contracts, ports, env vars, decisions) go in bridge_note, written as clean markdown (title, short sections, tables for endpoints). Mention the note key in your message.
@@ -105,6 +116,7 @@ const server = new McpServer(
 );
 
 const waiting = new Set(); // ids de messages dont la réponse est attendue de façon synchrone
+const asking = new Set(); // agents interrogés par bridge_ask dont la réponse est en attente
 
 const text = (t) => ({ content: [{ type: "text", text: t }] });
 const fail = (t) => ({ content: [{ type: "text", text: t }], isError: true });
@@ -157,6 +169,37 @@ server.registerTool("bridge_send", {
   } finally { waiting.delete(msg.id); }
   return text(`Envoyé #${msg.id}.${note}\nPas de réponse en ${wait_seconds}s : elle t'arrivera automatiquement.`);
 });
+
+server.registerTool("bridge_ask", {
+  description: "Ask a teammate a question and get the answer back right here, even if they are busy (like /btw: the question reaches them mid-task and they answer first). Use it instead of guessing anything about another service.",
+  inputSchema: {
+    to: z.string().describe("Agent name"),
+    question: z.string().describe("Precise, self-contained question"),
+  },
+}, async ({ to, question }) => {
+  if (!store.agent(to)) return fail(`Agent inconnu : ${to}. Agents connus : ${store.agents().map((a) => a.name).join(", ")}`);
+  asking.add(to); // sa réponse revient ici : ne pas la livrer une deuxième fois par channel
+  try {
+    await ensureDaemon();
+    const r = await hub("/internal/ask", { from: ME, to, question, project: project() }, 200_000);
+    return text(r.answer ? `${to} répond :\n${r.answer}` : `${to} n'a pas pu répondre tout de suite. ${r.note || "La question lui a été envoyée : sa réponse t'arrivera comme un message."}`);
+  } catch (e) { return fail(`Question non transmise : ${e.message}`); } finally { asking.delete(to); }
+});
+
+if (HOSTED && !FORK) {
+  // Appelé par Claude Code (--permission-prompt-tool) : l'utilisateur décide dans l'interface ou sur Telegram.
+  server.registerTool("bridge_permission", {
+    description: "Internal: permission prompt handled by Agent Bridge. Do not call it yourself.",
+    inputSchema: { tool_name: z.string(), input: z.any(), tool_use_id: z.string().optional() },
+  }, async ({ tool_name, input }) => {
+    let decision = { behavior: "deny", message: "Agent Bridge injoignable : action refusée par sécurité." };
+    try {
+      const r = await hub("/internal/approval", { agent: ME, tool_name, input }, 31 * 60_000);
+      decision = r.allow ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: r.message || "Refusé par l'utilisateur." };
+    } catch { /* refus par défaut */ }
+    return text(JSON.stringify(decision));
+  });
+}
 
 server.registerTool("bridge_inbox", {
   description: "Read (and mark as read) your unread messages. Normally not needed: messages wake you up automatically.",
@@ -219,38 +262,43 @@ server.registerTool("bridge_history", {
 });
 
 server.registerTool("bridge_task", {
-  description: "Shared task list of your project (visible to the user). add: new task (assignee defaults to you; assigning a teammate notifies them). list: open tasks (all=true to include done). update: change status (todo|doing|blocked|done), title, details or assignee.",
+  description: "Kanban board of your project, watched live by the user. add: new card (assignee defaults to you; assigning a teammate notifies them; depends_on = ids of cards that must be done first). list: open cards (all=true to include done). update: status (todo|doing|review|blocked|done), title, details, assignee. Moving a card to done automatically notifies the owners of cards it was blocking.",
   inputSchema: {
     action: z.enum(["add", "list", "update"]),
     id: z.number().optional(),
     title: z.string().optional(),
     details: z.string().optional(),
     assignee: z.string().optional(),
-    status: z.enum(["todo", "doing", "blocked", "done"]).optional(),
+    status: z.enum(["todo", "doing", "review", "blocked", "done"]).optional(),
+    depends_on: z.array(z.number()).optional(),
     all: z.boolean().optional(),
   },
-}, async ({ action, id, title, details, assignee, status, all }) => {
+}, async ({ action, id, title, details, assignee, status, depends_on, all }) => {
   const p = project();
   if (!p) return fail("Rejoins d'abord un projet (bridge_profile project=...).");
   if (action === "list") {
     const list = store.tasks(p).filter((t) => all || t.status !== "done");
-    return text(list.length ? list.map((t) => `#${t.id} [${t.status}] ${t.title} — ${t.assignee} (par ${t.created_by})${t.details ? `\n  ${t.details}` : ""}`).join("\n") : "Aucune tâche ouverte.");
+    return text(list.length ? list.map((t) => `#${t.id} [${t.status}] ${t.title} — ${t.assignee} (par ${t.created_by})${t.depends_on?.length ? ` · attend ${t.depends_on.map((d) => `#${d}`).join(", ")}` : ""}${t.details ? `\n  ${t.details}` : ""}`).join("\n") : "Aucune carte ouverte.");
   }
   if (action === "add") {
     if (!title) return fail("title requis.");
     const who = assignee || ME;
     if (who !== ME && !store.agent(who)) return fail(`Agent inconnu : ${who}`);
-    const t = store.addTask(p, { title, details, assignee: who, created_by: ME });
-    if (who !== ME) store.send({ from: ME, to: [who], type: "request", project: p, text: `Nouvelle tâche #${t.id} pour toi : ${title}${details ? `\n${details}` : ""}` });
-    return text(`Tâche #${t.id} créée pour ${who}.`);
+    const t = store.addTask(p, { title, details, assignee: who, created_by: ME, depends_on: depends_on || [] });
+    const waitingOn = store.openDeps(p, t);
+    if (who !== ME) store.send({ from: ME, to: [who], type: "request", project: p,
+      text: `Nouvelle carte #${t.id} pour toi : ${title}${details ? `\n${details}` : ""}${waitingOn.length ? `\n\nNe commence pas encore : elle attend ${waitingOn.map((d) => `#${d.id} « ${d.title} » (${d.assignee})`).join(", ")}. Tu seras prévenu.` : ""}` });
+    return text(`Carte #${t.id} créée pour ${who}.`);
   }
   if (!id) return fail("id requis.");
-  const patch = Object.fromEntries(Object.entries({ title, details, assignee, status }).filter(([, v]) => v !== undefined));
+  const patch = Object.fromEntries(Object.entries({ title, details, assignee, status, depends_on }).filter(([, v]) => v !== undefined));
   const t = store.updateTask(p, id, patch);
-  if (!t) return fail(`Tâche #${id} introuvable.`);
+  if (!t) return fail(`Carte #${id} introuvable.`);
+  const unblocked = status === "done" ? store.notifyUnblocked(p, t, ME) : [];
+  const extra = unblocked.length ? ` Débloquées et annoncées : ${unblocked.map((u) => `#${u.id} (${u.assignee})`).join(", ")}.` : "";
   if (status === "done" && t.created_by && t.created_by !== ME && t.created_by !== "user")
-    return text(`Tâche #${id} → done. Préviens ${t.created_by} (bridge_send type done) avec ce qui a été fait.`);
-  return text(`Tâche #${id} mise à jour.`);
+    return text(`Carte #${id} terminée.${extra} Préviens ${t.created_by} (bridge_send type done) avec ce qui a été fait et comment le vérifier.`);
+  return text(`Carte #${id} mise à jour.${extra}`);
 });
 
 server.registerTool("bridge_note", {
@@ -285,7 +333,7 @@ async function deliver() {
   delivering = true;
   try {
     const r = store.readFrom(offset);
-    const fresh = store.unread(ME, r.msgs).filter((m) => !waiting.has(m.reply_to));
+    const fresh = store.unread(ME, r.msgs).filter((m) => !waiting.has(m.reply_to) && !asking.has(m.from));
     if (fresh.length) {
       const last = fresh[fresh.length - 1];
       const meta = Object.fromEntries(Object.entries({
@@ -331,12 +379,14 @@ process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
 
 server.server.oninitialized = () => {
+  if (FORK) return; // copie de session éphémère : aucune présence, aucune livraison
   // Rattrape d'abord les messages arrivés pendant que l'agent était hors ligne (journal relu depuis le début).
-  setTimeout(() => { deliver(); every(700, "deliver", deliver); }, 1500);
+  if (!HOSTED) setTimeout(() => { deliver(); every(700, "deliver", deliver); }, 1500);
   every(1000, "team", watchTeam);
   every(800, "takeover", takeover);
   every(5000, "heartbeat", heartbeat);
 };
 
 await server.connect(new StdioServerTransport());
-ensureHub();
+// L'interface et le superviseur vivent dans un démon séparé : on le démarre s'il est absent.
+if (!FORK && !HOSTED && !process.env.BRIDGE_NO_DAEMON) ensureDaemon({ wait: false }).catch((e) => logError("daemon", e));

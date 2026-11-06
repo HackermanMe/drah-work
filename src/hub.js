@@ -1,24 +1,23 @@
-// Hub web local : chat de groupe, tâches, notes, gestion des agents + API. Une seule instance par machine.
+// Hub web du démon : sert l'interface (ui/dist), l'API et le flux temps réel ; relaie /btw et les autorisations.
 import fs from "node:fs";
+import os from "node:os";
 import http from "node:http";
 import path from "node:path";
-import crypto from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as store from "./store.js";
-import { startTelegram, config as telegramConfig } from "./telegram.js";
+import * as runtime from "./runtime.js";
+import * as approvals from "./approvals.js";
+import * as telegram from "./telegram.js";
+import { PORT, HUB_URL, TOKEN, VERSION } from "./client.js";
 
-export const PORT = Number(process.env.BRIDGE_PORT) || 7777;
-export const HUB_URL = `http://localhost:${PORT}`;
-const UI = path.join(path.dirname(fileURLToPath(import.meta.url)), "ui.html");
-
-// Jeton anti-CSRF : une page web tierce ne peut ni le lire ni envoyer d'en-tête personnalisé sans CORS.
-const TOKEN_FILE = path.join(store.DIR, "token");
-const TOKEN = fs.existsSync(TOKEN_FILE) ? fs.readFileSync(TOKEN_FILE, "utf8").trim()
-  : (() => { const t = crypto.randomBytes(24).toString("hex"); fs.writeFileSync(TOKEN_FILE, t); return t; })();
-
+export { PORT, HUB_URL };
+const UI_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ui", "dist");
 const ALLOWED_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
 const isWin = process.platform === "win32";
+const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png",
+  ".woff2": "font/woff2", ".woff": "font/woff", ".json": "application/json", ".ico": "image/x-icon", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+  ".gif": "image/gif", ".webp": "image/webp", ".pdf": "application/pdf" };
 
 function body(req) {
   return new Promise((resolve, reject) => {
@@ -27,22 +26,39 @@ function body(req) {
     req.on("end", () => { try { resolve(data ? JSON.parse(data) : {}); } catch (e) { reject(e); } });
   });
 }
-
 const json = (res, code, v) => { res.writeHead(code, { "content-type": "application/json; charset=utf-8" }); res.end(JSON.stringify(v)); };
+const proj = (v) => v || null;
 
 function state() {
-  const tg = telegramConfig();
+  const tg = telegram.config();
+  const agents = store.agents().map((a) => ({
+    name: a.name, cwd: a.cwd, stack: a.stack, role: a.role, project: a.project, status: a.status, statusText: store.statusText(a),
+    stateSince: a.stateSince, client: a.client, hosted: !!a.hosted, lead: !!a.lead, model: a.model || "", modelUsed: a.modelUsed || "",
+    permissionMode: a.permissionMode || "auto", now: a.status === "busy" || a.status === "starting" ? a.now || "" : "", cost: a.cost || 0, turns: a.turns || 0,
+  })).sort((a, b) => Number(b.lead) - Number(a.lead) || a.name.localeCompare(b.name));
   return {
+    version: VERSION,
     projects: Object.keys(store.projects()).sort(),
-    agents: store.agents().map((a) => ({
-      name: a.name, cwd: a.cwd, stack: a.stack, role: a.role, project: a.project, status: a.status,
-      statusText: store.statusText(a), stateSince: a.stateSince, client: a.client, channels: a.channels,
-    })).sort((a, b) => a.name.localeCompare(b.name)),
+    agents,
+    approvals: approvals.list(),
     telegram: { configured: !!tg.token, paired: !!tg.chatId, bot: tg.bot || null, mirror: !!tg.mirror, pairCode: tg.chatId ? null : tg.pairCode || null },
+    models: runtime.MODELS,
+    permissionModes: runtime.PERMISSION_MODES,
   };
 }
 
-// Signature des tâches et notes : l'interface se rafraîchit quand un agent les modifie.
+// Dossiers proposés pour lancer un agent : ceux où tu as déjà ouvert Claude Code.
+function recentFolders() {
+  const known = new Set(store.agents().map((a) => path.resolve(a.cwd || "").toLowerCase()));
+  let dirs = [];
+  try { dirs = Object.keys(JSON.parse(fs.readFileSync(path.join(os.homedir(), ".claude.json"), "utf8")).projects || {}); } catch { /* pas de config */ }
+  const home = path.resolve(os.homedir()).toLowerCase();
+  return [...new Set(dirs.map((d) => path.resolve(d)))]
+    .filter((d) => fs.existsSync(d) && d.toLowerCase() !== home && !/[\\/](temp|tmp)[\\/]/i.test(d) && !d.toLowerCase().includes(".agent-bridge"))
+    .map((d) => ({ path: d, name: path.basename(d), parent: path.basename(path.dirname(d)), known: known.has(d.toLowerCase()) }))
+    .slice(0, 80);
+}
+
 function boardSig() {
   const sig = [];
   const walk = (p) => {
@@ -52,48 +68,78 @@ function boardSig() {
       else if (!f.name.endsWith(".lock") && !f.name.endsWith(".tmp")) sig.push(`${fp}:${fs.statSync(fp).mtimeMs}`);
     }
   };
-  for (const d of ["tasks", "notes"]) { try { walk(path.join(store.DIR, d)); } catch { /* dossier absent */ } }
+  for (const d of ["tasks", "notes"]) { try { walk(path.join(store.DIR, d)); } catch { /* absent */ } }
   return sig.sort().join("|");
 }
 
 const has = (cmd) => spawnSync(isWin ? "where" : "which", [cmd], { stdio: "ignore" }).status === 0;
 
-// « Réveiller » un agent hors ligne : ouvre un terminal dans son dossier avec `bridge`, ou VS Code.
-function launch(a, how) {
+// Ouvre le dossier d'un agent dans VS Code, l'explorateur ou un terminal (pour reprendre la main soi-même).
+function openFolder(a, how) {
   const opts = { detached: true, stdio: "ignore", cwd: a.cwd };
-  if (how === "vscode") {
-    spawn("code", [`"${a.cwd}"`], { ...opts, shell: true }).unref();
-    return "VS Code s'ouvre. Ouvre le panneau Claude Code pour démarrer l'agent.";
-  }
+  if (how === "vscode") { spawn("code", [`"${a.cwd}"`], { ...opts, shell: true }).unref(); return "VS Code s'ouvre sur le dossier."; }
+  if (how === "explorer") { spawn(isWin ? "explorer" : process.platform === "darwin" ? "open" : "xdg-open", [a.cwd], opts).unref(); return "Dossier ouvert."; }
   if (isWin) {
-    if (has("wt")) spawn("wt", ["-d", a.cwd, "cmd", "/k", "bridge"], opts).unref();
-    else spawn(`start "" /D "${a.cwd}" cmd /k bridge`, { ...opts, shell: true }).unref();
+    if (has("wt")) spawn("wt", ["-d", a.cwd, "cmd", "/k", "bridge", "claude"], opts).unref();
+    else spawn(`start "" /D "${a.cwd}" cmd /k bridge claude`, { ...opts, shell: true }).unref();
   } else if (process.platform === "darwin") {
-    const cmd = `cd ${JSON.stringify(a.cwd)} && bridge`;
-    spawn("osascript", ["-e", `tell application "Terminal" to do script ${JSON.stringify(cmd)}`], opts).unref();
-  } else {
-    spawn("x-terminal-emulator", ["-e", "bash", "-lc", `cd ${JSON.stringify(a.cwd)} && bridge; exec bash`], opts).unref();
-  }
-  return "Un terminal s'ouvre : l'agent démarre.";
+    spawn("osascript", ["-e", `tell application "Terminal" to do script ${JSON.stringify(`cd ${JSON.stringify(a.cwd)} && bridge claude`)}`], opts).unref();
+  } else spawn("x-terminal-emulator", ["-e", "bash", "-lc", `cd ${JSON.stringify(a.cwd)} && bridge claude; exec bash`], opts).unref();
+  return "Un terminal s'ouvre dans le dossier.";
 }
 
-const proj = (v) => v || null;
+// « /btw » : la question arrive en urgence chez l'agent interrogé, même en plein travail (Claude Code l'intègre
+// au tour en cours). Sa réponse est rendue directement à celui qui demande, sans lui être livrée une deuxième fois.
+async function ask({ from, to, question, project }) {
+  const target = store.agent(to);
+  if (!target) return { answer: null, note: `Agent inconnu : ${to}.` };
+  const p = project || target.project || null;
+  const set = runtime.awaiting.get(from) || new Set();
+  set.add(to);
+  runtime.awaiting.set(from, set);
+  try {
+    const q = store.send({ from, to: [to], text: question, type: "question", project: p, btw: true });
+    const end = Date.now() + 150_000;
+    while (Date.now() < end) {
+      await new Promise((r) => setTimeout(r, 800));
+      const reply = store.allMessages().find((m) => m.id > q.id && m.from === to && m.to.includes(from) && (m.reply_to === q.id || m.type === "answer"));
+      if (reply) {
+        store.markRead(from, [reply.id]);
+        return { answer: reply.text };
+      }
+    }
+    return { answer: null, note: target.status === "paused" ? `${to} démarrait : sa réponse t'arrivera comme un message.` : undefined };
+  } finally {
+    set.delete(to);
+    if (!set.size) runtime.awaiting.delete(from);
+  }
+}
+
+function serveStatic(req, res, p) {
+  let file = path.join(UI_DIR, path.normalize(decodeURIComponent(p)).replace(/^([\\/]*\.\.)+/, ""));
+  if (!file.startsWith(UI_DIR) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(UI_DIR, "index.html");
+  if (!fs.existsSync(file)) { res.writeHead(500, { "content-type": "text/plain; charset=utf-8" }); return res.end("Interface non compilée : lance « npm run build » dans le dossier d'agent-bridge."); }
+  const ext = path.extname(file);
+  if (ext === ".html") {
+    res.writeHead(200, { "content-type": MIME[".html"], "cache-control": "no-store" });
+    return res.end(fs.readFileSync(file, "utf8").replace("__BRIDGE_TOKEN__", TOKEN));
+  }
+  res.writeHead(200, { "content-type": MIME[ext] || "application/octet-stream", "cache-control": p.includes("/assets/") ? "public, max-age=31536000, immutable" : "no-cache" });
+  fs.createReadStream(file).pipe(res);
+}
 
 async function handle(req, res) {
   if (!ALLOWED_HOSTS.has(req.headers.host)) return json(res, 403, { error: "host" });
   const url = new URL(req.url, HUB_URL);
   const p = url.pathname;
   const q = (k) => url.searchParams.get(k);
-
-  if (req.method === "GET" && p === "/") {
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-    return res.end(fs.readFileSync(UI, "utf8").replace("__TOKEN__", TOKEN));
-  }
-  const authed = req.headers["x-bridge-token"] === TOKEN || q("t") === TOKEN;
-  if (!authed) return json(res, 401, { error: "token" });
+  if (!p.startsWith("/api/") && !p.startsWith("/internal/")) return serveStatic(req, res, p);
+  if (p === "/api/ping") return json(res, 200, { ok: true, version: VERSION, pid: process.pid });
+  if (req.headers["x-bridge-token"] !== TOKEN && q("t") !== TOKEN) return json(res, 401, { error: "token" });
 
   if (req.method === "GET" && p === "/api/events") {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+    const send = (ev, data) => res.write(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`);
     let offset = store.readFrom(0).offset;
     let sig = "";
     let bsig = boardSig();
@@ -101,31 +147,37 @@ async function handle(req, res) {
       try {
         const r = store.readFrom(offset);
         offset = r.offset;
-        for (const m of r.msgs) res.write(`event: message\ndata: ${JSON.stringify(m)}\n\n`);
+        for (const m of r.msgs) send("message", m);
         const s = JSON.stringify(state());
         if (s !== sig) { sig = s; res.write(`event: state\ndata: ${s}\n\n`); }
         const b = boardSig();
-        if (b !== bsig) { bsig = b; res.write(`event: board\ndata: {}\n\n`); }
+        if (b !== bsig) { bsig = b; send("board", {}); }
       } catch { /* fichier momentanément illisible */ }
     };
+    const onAgent = (e) => { if (e.type === "activity") send("activity", e.event); else tick(); };
+    runtime.events.on("agent", onAgent);
+    approvals.events.on("change", tick);
     tick();
     const iv = setInterval(tick, 700);
     const ka = setInterval(() => res.write(": ka\n\n"), 20_000);
-    req.on("close", () => { clearInterval(iv); clearInterval(ka); });
+    req.on("close", () => { clearInterval(iv); clearInterval(ka); runtime.events.off("agent", onAgent); approvals.events.off("change", tick); });
     return;
   }
 
   if (req.method === "GET") {
     if (p === "/api/state") return json(res, 200, state());
-    if (p === "/api/messages") return json(res, 200, store.allMessages().filter((m) => (m.project || null) === proj(q("project"))).slice(-800));
+    if (p === "/api/messages") return json(res, 200, store.allMessages().filter((m) => (m.project || null) === proj(q("project"))).slice(-1000));
     if (p === "/api/tasks") return json(res, 200, store.tasks(proj(q("project"))));
     if (p === "/api/notes") return json(res, 200, store.noteList(proj(q("project"))).map((n) => ({ ...n, content: store.noteGet(proj(q("project")), n.key) })));
+    if (p === "/api/activity") {
+      const names = q("agent") ? [q("agent")] : store.agents().filter((a) => (a.project || null) === proj(q("project"))).map((a) => a.name);
+      return json(res, 200, names.flatMap((n) => store.activity(n, Number(q("limit")) || 150)).sort((a, b) => a.ts.localeCompare(b.ts)).slice(-400));
+    }
+    if (p === "/api/folders") return json(res, 200, recentFolders());
     if (p === "/api/file") {
-      // Seules les pièces jointes du bridge sont servies, jamais un fichier arbitraire du disque.
       const f = q("path");
       if (!store.isAttachment(f) || !fs.existsSync(f)) return json(res, 404, { error: "Fichier introuvable." });
-      const types = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".pdf": "application/pdf" };
-      res.writeHead(200, { "content-type": types[path.extname(f).toLowerCase()] || "text/plain; charset=utf-8", "cache-control": "max-age=86400" });
+      res.writeHead(200, { "content-type": MIME[path.extname(f).toLowerCase()] || "text/plain; charset=utf-8", "cache-control": "max-age=86400" });
       return fs.createReadStream(f).pipe(res);
     }
     return json(res, 404, { error: "not found" });
@@ -133,6 +185,16 @@ async function handle(req, res) {
 
   const b = await body(req);
   switch (`${req.method} ${p}`) {
+    // ---- interne : appelé par les serveurs MCP des agents ----
+    case "POST /internal/ask": return json(res, 200, await ask(b));
+    case "POST /internal/approval": return json(res, 200, await approvals.request(b.agent, b.tool_name, b.input));
+    case "POST /api/shutdown":
+      json(res, 200, { ok: true });
+      runtime.stopAll();
+      setTimeout(() => process.exit(0), 800);
+      return;
+
+    // ---- projets et agents ----
     case "POST /api/projects":
       if (!b.name?.trim()) return json(res, 400, { error: "Donne un nom au projet." });
       return json(res, 200, { project: store.createProject(b.name) });
@@ -143,61 +205,84 @@ async function handle(req, res) {
       if (b.project) store.joinProject(b.project, a.cwd); else store.leaveProject(a.cwd);
       return json(res, 200, {});
     }
-    case "POST /api/agents/register": {
+    case "POST /api/agents/launch":
       try {
-        const name = store.registerFolder(String(b.cwd || "").trim().replace(/^"|"$/g, ""));
-        if (b.project) store.joinProject(b.project, store.agent(name).cwd);
+        const name = runtime.launch({ cwd: String(b.cwd || "").trim().replace(/^"|"$/g, ""), project: b.project, model: b.model || "", permissionMode: b.permissionMode || "auto", role: b.role || "" });
         return json(res, 200, { name });
       } catch (e) { return json(res, 400, { error: e.message }); }
-    }
-    case "POST /api/agents/launch": {
+    case "POST /api/agents/control": {
       const a = store.agent(b.name);
       if (!a) return json(res, 404, { error: "Agent inconnu." });
-      return json(res, 200, { message: launch(a, b.how) });
+      const h = runtime.get(a.name);
+      if (b.action === "start") { store.upsertAgent(a.name, { hosted: true }); h.start(); }
+      else if (b.action === "stop") h.stop();
+      else if (b.action === "interrupt") h.interrupt();
+      else if (b.action === "restart") { h.stop(); setTimeout(() => h.start(), 1500); }
+      else if (b.action === "settings") {
+        const patch = Object.fromEntries(Object.entries({ model: b.model, permissionMode: b.permissionMode, role: b.role }).filter(([, v]) => v !== undefined));
+        store.upsertAgent(a.name, patch);
+        if (h.proc && (b.model !== undefined || b.permissionMode !== undefined)) { h.stop(); setTimeout(() => h.start(), 1500); }
+      } else if (b.action === "open") return json(res, 200, { message: openFolder(a, b.how) });
+      else if (b.action === "forget") { h.stop(); store.forgetAgent(a.name); }
+      return json(res, 200, { ok: true });
     }
-    case "DELETE /api/agents": store.forgetAgent(b.name); return json(res, 200, {});
+    case "POST /api/approvals":
+      return json(res, approvals.decide(b.id, !!b.allow, b.allow ? undefined : "Refusé par l'utilisateur.") ? 200 : 404, {});
+
+    // ---- conversation ----
     case "POST /api/send": {
       const to = [].concat(b.to || []).filter(Boolean);
-      if (!b.text?.trim() && !(b.files || []).length) return json(res, 400, { error: "Message vide." });
-      b.text = b.text?.trim() || "Capture jointe.";
-      if (!to.length && !store.mentionsIn(b.text, proj(b.project)).length)
-        return json(res, 400, { error: "Choisis un destinataire, ou mentionne-le avec @." });
       const files = [].concat(b.files || []).filter((f) => store.isAttachment(f) && fs.existsSync(f));
-      return json(res, 200, store.send({ from: "user", to, text: b.text.trim(), type: b.type || "request", project: proj(b.project), reply_to: b.reply_to || null, files }));
+      const text = b.text?.trim() || (files.length ? "Capture jointe." : "");
+      if (!text) return json(res, 400, { error: "Message vide." });
+      if (!to.length && !store.mentionsIn(text, proj(b.project)).length) return json(res, 400, { error: "Choisis un destinataire, ou mentionne-le avec @." });
+      return json(res, 200, store.send({ from: "user", to, text, type: b.type || "request", project: proj(b.project), reply_to: b.reply_to || null, files }));
+    }
+    case "POST /api/problem": {
+      if (!b.project) return json(res, 400, { error: "Choisis un projet." });
+      if (!b.text?.trim()) return json(res, 400, { error: "Décris le problème." });
+      const lead = runtime.ensureLead(b.project);
+      const files = [].concat(b.files || []).filter((f) => store.isAttachment(f) && fs.existsSync(f));
+      return json(res, 200, { lead, message: store.send({ from: "user", to: [lead], text: b.text.trim(), type: "request", project: b.project, files }) });
     }
     case "POST /api/upload":
-      try {
-        return json(res, 200, { path: store.saveAttachment(b.name, Buffer.from(String(b.data || ""), "base64")) });
-      } catch (e) { return json(res, 400, { error: e.message }); }
+      try { return json(res, 200, { path: store.saveAttachment(b.name, Buffer.from(String(b.data || ""), "base64")) }); }
+      catch (e) { return json(res, 400, { error: e.message }); }
+
+    // ---- tableau et notes ----
     case "POST /api/tasks": {
       if (!b.title?.trim() || !b.assignee) return json(res, 400, { error: "Titre et agent requis." });
-      const t = store.addTask(proj(b.project), { title: b.title.trim(), details: b.details || "", assignee: b.assignee, created_by: "user" });
-      store.send({ from: "user", to: [b.assignee], type: "request", project: proj(b.project), text: `Nouvelle tâche #${t.id} pour toi : ${t.title}${t.details ? `\n${t.details}` : ""}` });
+      const t = store.addTask(proj(b.project), { title: b.title.trim(), details: b.details || "", assignee: b.assignee, created_by: "user", depends_on: b.depends_on || [] });
+      store.send({ from: "user", to: [b.assignee], type: "request", project: proj(b.project), text: `Nouvelle carte #${t.id} pour toi : ${t.title}${t.details ? `\n${t.details}` : ""}` });
       return json(res, 200, t);
     }
-    case "POST /api/tasks/update": return json(res, 200, store.updateTask(proj(b.project), b.id, b.patch || {}));
+    case "POST /api/tasks/update": {
+      const t = store.updateTask(proj(b.project), b.id, b.patch || {});
+      if (t && b.patch?.status === "done") store.notifyUnblocked(proj(b.project), t, "user");
+      return json(res, 200, t);
+    }
     case "DELETE /api/tasks": store.deleteTask(proj(b.project), b.id); return json(res, 200, {});
     case "POST /api/notes":
       if (!b.key?.trim()) return json(res, 400, { error: "Titre requis." });
       return json(res, 200, { key: store.noteSet(proj(b.project), b.key, b.content || "", "user") });
     case "DELETE /api/notes": store.noteDelete(proj(b.project), b.key); return json(res, 200, {});
+
+    // ---- Telegram, configurable depuis l'interface ----
+    case "POST /api/telegram":
+      try {
+        if (b.action === "off") { telegram.disable(); return json(res, 200, {}); }
+        if (b.action === "mirror") { telegram.setMirror(!!b.on); return json(res, 200, {}); }
+        const r = await telegram.configure(String(b.token || "").trim());
+        return json(res, 200, { ...r, link: `https://t.me/${r.bot}?start=${r.pairCode}` });
+      } catch (e) { return json(res, 400, { error: `Jeton refusé par Telegram : ${e.message}` }); }
     default: return json(res, 404, { error: "not found" });
   }
 }
 
-let started = false;
-// Une seule instance écoute ; les autres réessaient pour prendre le relais si elle s'arrête.
-export function ensureHub({ onReady } = {}) {
-  if (started) return;
-  const srv = http.createServer((req, res) => handle(req, res).catch((e) => json(res, 500, { error: String(e.message || e) })));
-  srv.on("error", (e) => {
-    if (onReady) return onReady(false, e);
-    if (e.code === "EADDRINUSE") setTimeout(() => ensureHub(), 20_000).unref();
+export function startHub() {
+  return new Promise((resolve, reject) => {
+    const srv = http.createServer((req, res) => handle(req, res).catch((e) => { try { json(res, 500, { error: String(e.message || e) }); } catch { /* réponse déjà partie */ } }));
+    srv.on("error", reject);
+    srv.listen(PORT, "127.0.0.1", () => resolve(srv));
   });
-  srv.listen(PORT, "127.0.0.1", () => {
-    started = true;
-    if (!process.env.BRIDGE_NO_TELEGRAM) startTelegram();
-    onReady?.(true);
-  });
-  if (!onReady) srv.unref();
 }

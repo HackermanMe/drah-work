@@ -143,6 +143,6 @@ assert.match(back2.instructions, /agent "shop-api"/, "même nom après redémarr
 await waitFor(() => back2.inbox.find((e) => e.content.includes("Au réveil")));
 
 for (const c of [front, back2, worker]) await c.client.close();
-fs.rmSync(tmp, { recursive: true, force: true });
+try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* dossier encore verrouillé par un processus fils : sans importance */ }
 console.log("✓ e2e OK");
 process.exit(0);

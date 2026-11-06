@@ -78,11 +78,16 @@ export function isAlive(pid) {
 // ---------- Agents : un seul par dossier ----------
 
 // status : idle | busy (serveur vivant) · disconnected (session ouverte, serveur bridge mort) · offline
+// Agents hébergés : starting | idle | busy selon le superviseur, paused quand ils sont arrêtés (relancés au prochain message).
 function withStatus(a, projs) {
   const serverUp = isAlive(a.pid) && Date.now() - (a.lastSeen || 0) < HEARTBEAT_STALE_MS;
   const sessionUp = isAlive(a.claudePid);
-  const status = serverUp ? (a.state === "busy" ? "busy" : "idle") : sessionUp ? "disconnected" : "offline";
-  return { ...a, online: serverUp, status, project: projectOf(a.cwd, projs) };
+  let status = serverUp ? (a.state === "busy" ? "busy" : "idle") : sessionUp ? "disconnected" : "offline";
+  if (a.hosted) {
+    const run = a.runState || "stopped";
+    status = run === "stopped" || (!sessionUp && !serverUp && run !== "starting") ? "paused" : run === "starting" ? "starting" : run === "busy" ? "busy" : "idle";
+  }
+  return { ...a, online: serverUp || (a.hosted && status !== "paused"), status, project: projectOf(a.cwd, projs) };
 }
 
 export function agents() {
@@ -135,12 +140,12 @@ export function setState(name, state) {
 }
 
 // Dossier ajouté depuis l'interface avant d'avoir été lancé : l'agent existe, hors ligne.
-export function registerFolder(cwd) {
+export function registerFolder(cwd, preferredName = null) {
   const dir = path.resolve(cwd);
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`Dossier introuvable : ${dir}`);
   const existing = agentByCwd(dir);
   if (existing) return existing.name;
-  const name = resolveName(dir);
+  const name = preferredName && !agent(slug(preferredName)) ? slug(preferredName) : resolveName(dir);
   upsertAgent(name, { cwd: dir });
   return name;
 }
@@ -240,10 +245,12 @@ export function mentionsIn(text, project) {
   return [...out];
 }
 
-export function send({ from, to, text, type = "request", reply_to = null, skills = [], files = [], project = null }) {
-  const recipients = [...new Set([...[].concat(to || []), ...mentionsIn(text, project)])].filter((t) => t && t !== from);
+// quiet : destinataires déjà servis autrement (réponse /btw rendue directement) — visibles dans le fil, sans réveil.
+export function send({ from, to, text, type = "request", reply_to = null, skills = [], files = [], project = null, quiet = [], btw = false }) {
+  const recipients = [...new Set([...[].concat(to || []), ...(quiet.length ? [] : mentionsIn(text, project))])].filter((t) => t && t !== from);
   const msg = { id: nextId(), ts: new Date().toISOString(), project, from, to: recipients, type, text,
-    ...(reply_to ? { reply_to } : {}), ...(skills.length ? { skills } : {}), ...(files.length ? { files } : {}) };
+    ...(reply_to ? { reply_to } : {}), ...(skills.length ? { skills } : {}), ...(files.length ? { files } : {}),
+    ...(quiet.length ? { quiet } : {}), ...(btw ? { btw } : {}) };
   fs.appendFileSync(LOG, JSON.stringify(msg) + "\n");
   return msg;
 }
@@ -256,7 +263,7 @@ export function loopGuard(project) {
   return recent.slice(lastUser + 1).length >= LOOP_MAX;
 }
 
-export const isFor = (m, name) => m.from !== name && (m.to || []).includes(name);
+export const isFor = (m, name) => m.from !== name && (m.to || []).includes(name) && !(m.quiet || []).includes(name);
 
 // ---------- Curseurs de livraison ----------
 
@@ -316,7 +323,10 @@ export function formatDelivery(name, msgs, all = allMessages()) {
       m.files?.length && `fichiers joints (ouvre-les avec l'outil Read, les images s'affichent) : ${m.files.join(", ")}`,
       m.to.length > 1 && `aussi envoyé à : ${m.to.filter((t) => t !== name).join(", ")}`]
       .filter(Boolean).join(" ; ");
-    return `Message #${m.id} de ${from} (${m.type}${extra ? ` ; ${extra}` : ""}) :\n${m.text}`;
+    const urgent = m.btw && m.type === "question"
+      ? `\n→ Question rapide (/btw) qui bloque ${m.from} : réponds-lui TOUT DE SUITE avec bridge_send(to="${m.from}", type="answer", reply_to=${m.id}), même si tu es en plein travail, puis reprends ta tâche. Si tu ne sais pas, dis-le.`
+      : "";
+    return `Message #${m.id} de ${from} (${m.type}${extra ? ` ; ${extra}` : ""}) :\n${m.text}${urgent}`;
   }).join("\n\n");
   const context = ctx.length
     ? `\n\nEntre-temps dans le groupe (pour info, ne réponds pas sauf si ça te concerne) :\n${ctx.map((m) => `- ${m.from} → ${m.to.join(", ") || "?"} : ${clip(m.text.replace(/\s+/g, " "), 220)}`).join("\n")}`
@@ -327,12 +337,12 @@ export function formatDelivery(name, msgs, all = allMessages()) {
 // ---------- Tâches partagées par projet ----------
 
 const tasksFile = (project) => path.join(TASKS, `${slug(project || "_global")}.json`);
-export const TASK_STATUSES = ["todo", "doing", "blocked", "done"];
+export const TASK_STATUSES = ["todo", "doing", "review", "blocked", "done"];
 
 export const tasks = (project) => readJson(tasksFile(project), []);
 
-export function addTask(project, { title, details = "", assignee, created_by }) {
-  const t = { id: Math.floor(nextId() / 1000) % 1e7, title, details, assignee, created_by, status: "todo",
+export function addTask(project, { title, details = "", assignee, created_by, depends_on = [], status = "todo" }) {
+  const t = { id: Math.floor(nextId() / 1000) % 1e7, title, details, assignee, created_by, status, depends_on,
     created: new Date().toISOString(), updated: new Date().toISOString() };
   mutate(tasksFile(project), [], (all) => { all.push(t); });
   return t;
@@ -345,6 +355,22 @@ export function updateTask(project, id, patch) {
     Object.assign(t, patch, { updated: new Date().toISOString() });
     return { ...t };
   });
+}
+
+// Cartes dont dépend `t` et qui ne sont pas encore terminées.
+export function openDeps(project, t, all = tasks(project)) {
+  return (t.depends_on || []).map((d) => all.find((x) => x.id === Number(d))).filter((d) => d && d.status !== "done");
+}
+
+// Une carte vient d'être terminée : prévient l'agent de chaque carte qui n'attendait plus qu'elle.
+export function notifyUnblocked(project, done, by) {
+  const all = tasks(project);
+  const ready = all.filter((x) => x.status === "todo" && (x.depends_on || []).map(Number).includes(done.id) && !openDeps(project, x, all).length);
+  for (const x of ready) {
+    send({ from: by, to: [x.assignee], type: "request", project,
+      text: `La carte #${done.id} « ${done.title} » est terminée : tu peux commencer ta carte #${x.id} « ${x.title} ».` });
+  }
+  return ready;
 }
 
 export function deleteTask(project, id) {
@@ -383,6 +409,25 @@ export function noteDelete(project, key) {
   fs.rmSync(path.join(notesDir(project), `${slug(key)}.md`), { force: true });
 }
 
+// ---------- Activité des agents hébergés (ce qu'ils font en direct) ----------
+
+const ACTIVITY = path.join(DIR, "activity");
+fs.mkdirSync(ACTIVITY, { recursive: true });
+export const LEADS = path.join(DIR, "leads");
+
+export function logActivity(name, event) {
+  const e = { ts: new Date().toISOString(), agent: name, ...event };
+  fs.appendFileSync(path.join(ACTIVITY, `${name}.jsonl`), JSON.stringify(e) + "\n");
+  return e;
+}
+
+export function activity(name, limit = 200) {
+  try {
+    const lines = fs.readFileSync(path.join(ACTIVITY, `${name}.jsonl`), "utf8").trim().split("\n");
+    return lines.slice(-limit).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  } catch { return []; }
+}
+
 // ---------- Pièces jointes (captures d'écran collées dans l'interface ou envoyées sur Telegram) ----------
 
 export const ATTACHMENTS = path.join(DIR, "attachments");
@@ -412,7 +457,9 @@ export const fmt = (m) => {
 
 export const statusText = (a) => ({
   idle: "disponible",
-  busy: `occupé${a.stateSince ? ` depuis ${Math.max(1, Math.round((Date.now() - a.stateSince) / 60000))} min` : ""}`,
+  starting: "démarre",
+  paused: "en pause (redémarre tout seul au prochain message)",
+  busy: `occupé${a.now ? ` : ${a.now}` : a.stateSince ? ` depuis ${Math.max(1, Math.round((Date.now() - a.stateSince) / 60000))} min` : ""}`,
   disconnected: "session ouverte mais bridge déconnecté (dans sa session : /mcp → bridge → Reconnect)",
   offline: "session fermée",
 }[a.status] || a.status);

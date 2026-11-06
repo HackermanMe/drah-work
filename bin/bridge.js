@@ -87,15 +87,17 @@ function openBrowser(url) {
 }
 
 async function ui() {
-  const { ensureHub, HUB_URL } = await import("../src/hub.js");
-  ensureHub({
-    onReady: (mine, err) => {
-      if (!mine && err?.code !== "EADDRINUSE") { console.error(err); process.exit(1); }
-      console.log(mine ? `Interface : ${HUB_URL}  (Ctrl+C pour arrêter)` : `Interface déjà active : ${HUB_URL}`);
-      openBrowser(HUB_URL);
-      if (!mine) process.exit(0);
-    },
-  });
+  const { ensureDaemon, HUB_URL } = await import("../src/client.js");
+  if (!(await ensureDaemon())) { console.error(`✗ Le démon ne répond pas. Voir ${path.join(store.DIR, "logs", "hub.log")}`); process.exit(1); }
+  console.log(`Interface : ${HUB_URL}  (le démon continue en arrière-plan ; « bridge stop » pour l'arrêter)`);
+  openBrowser(HUB_URL);
+}
+
+async function stop() {
+  const { call, ping } = await import("../src/client.js");
+  if (!(await ping())) return console.log("Le démon n'est pas lancé.");
+  await call("/api/shutdown", {}, 3000).catch(() => {});
+  console.log("✓ Démon arrêté (les agents hébergés sont mis en pause).");
 }
 
 function launch(args) {
@@ -109,7 +111,7 @@ function launch(args) {
 const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 const nameHere = () => store.agents().find((a) => a.cwd && samePath(a.cwd, process.cwd()))?.name;
 
-function doctor() {
+async function doctor() {
   const ok = (b, msg, fix) => console.log(`${b ? "✓" : "✗"} ${msg}${!b && fix ? `\n    → ${fix}` : ""}`);
   const v = claude(["--version"]);
   ok(v.status === 0, `Claude Code : ${(v.stdout || "").trim() || "introuvable"}`, "installe Claude Code : https://claude.com/claude-code");
@@ -121,6 +123,9 @@ function doctor() {
   ok(!shadow.length, "Aucune config locale ne masque la config globale", `bridge setup (concerne : ${shadow.join(", ")})`);
   const tg = telegramConfig();
   console.log(`${tg.chatId ? "✓" : "·"} Telegram : ${tg.chatId ? `relié à @${tg.bot}` : tg.token ? `en attente de /start ${tg.pairCode} sur @${tg.bot}` : "non configuré (bridge telegram <jeton>)"}`);
+  const { ping } = await import("../src/client.js");
+  const d = await ping();
+  console.log(`${d ? "✓" : "·"} Démon : ${d ? `actif (v${d.version})` : "arrêté (« bridge » le lance)"}`);
   const agents = store.agents();
   console.log(`  ${agents.length} agent(s), ${agents.filter((a) => a.online).length} en ligne, ${Object.keys(store.projects()).length} projet(s). Données : ${store.DIR}`);
   const logs = path.join(store.DIR, "logs");
@@ -156,8 +161,9 @@ ou avec « @agent ton message ».  bridge telegram mirror  pour recevoir toute l
 
 const HELP = `Agent Bridge — fais travailler plusieurs sessions Claude Code ensemble.
 
-  bridge [args claude…]     Lance Claude Code dans ce dossier, connecté à l'équipe (remplace « claude »)
-  bridge ui                 Ouvre l'interface web (projets, chat de groupe, notes)
+  bridge                    Ouvre l'interface web : lance et pilote les agents sans terminal
+  bridge stop               Arrête le démon (agents hébergés mis en pause)
+  bridge claude [args…]     Lance Claude Code dans ce dossier, connecté à l'équipe (session terminal)
   bridge join <projet>      Range l'agent de ce dossier dans un projet (créé si besoin)
   bridge leave              Retire l'agent de ce dossier de son projet
   bridge send <agent|all> <message…>   Envoie un message en ton nom
@@ -179,8 +185,10 @@ switch (cmd) {
     setup();
     break;
   case "telegram": await telegram(rest); break;
-  case "ui": await ui(); break;
-  case "doctor": doctor(); break;
+  case undefined: case "ui": await ui(); break;
+  case "stop": await stop(); break;
+  case "claude": launch(rest); break;
+  case "doctor": await doctor(); break;
   case "join": {
     if (!rest[0]) { console.error("Usage : bridge join <projet>"); process.exit(1); }
     const p = store.joinProject(rest[0], process.cwd());
@@ -218,5 +226,5 @@ switch (cmd) {
     store.forgetAgent(rest[0]); console.log(`✓ ${rest[0]} oublié.`);
     break;
   case "help": case "--help": case "-h": console.log(HELP); break;
-  default: launch(cmd ? [cmd, ...rest] : []);
+  default: console.error(`Commande inconnue : ${cmd}\n`); console.log(HELP); process.exit(1);
 }

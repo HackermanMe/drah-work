@@ -1,0 +1,122 @@
+// Client du démon : types, appels HTTP et état temps réel (SSE) partagé par toute l'interface.
+import { useSyncExternalStore } from "react";
+
+export type Status = "idle" | "busy" | "starting" | "paused" | "disconnected" | "offline";
+export interface Agent {
+  name: string; cwd: string; stack?: string; role?: string; project: string | null; status: Status; statusText: string;
+  stateSince?: number; client?: string; hosted: boolean; lead: boolean; model: string; modelUsed: string; permissionMode: string;
+  now: string; cost: number; turns: number;
+}
+export interface Message {
+  id: number; ts: string; project: string | null; from: string; to: string[]; type: string; text: string;
+  reply_to?: number; skills?: string[]; files?: string[]; btw?: boolean;
+}
+export type TaskStatus = "todo" | "doing" | "review" | "blocked" | "done";
+export interface Task { id: number; title: string; details?: string; assignee: string; created_by: string; status: TaskStatus; depends_on?: number[]; created: string; updated: string; }
+export interface Note { key: string; content: string; updated: string; by: string | null; }
+export interface Activity {
+  ts: string; agent: string; kind: "say" | "tool" | "tool_result" | "turn" | "inbox" | "system" | "error";
+  text?: string; summary?: string; tool?: string; input?: Record<string, unknown>; id?: string; ok?: boolean; cost?: number; ms?: number; from?: string[];
+}
+export interface Approval { id: string; agent: string; tool: string; summary: string; detail: string; ts: string; }
+export interface Option { id: string; label: string; hint?: string; }
+export interface Folder { path: string; name: string; parent: string; known: boolean; }
+export interface HubState {
+  version: string; projects: string[]; agents: Agent[]; approvals: Approval[];
+  telegram: { configured: boolean; paired: boolean; bot: string | null; mirror: boolean; pairCode: string | null };
+  models: Option[]; permissionModes: Option[];
+}
+
+const TOKEN = document.querySelector<HTMLMetaElement>('meta[name="bridge-token"]')?.content || "";
+
+export async function api<T = unknown>(path: string, body?: unknown, method?: string): Promise<T> {
+  const r = await fetch(path, {
+    method: method || (body === undefined ? "GET" : "POST"),
+    headers: { "x-bridge-token": TOKEN, "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j as { error?: string }).error || `Erreur ${r.status}`);
+  return j as T;
+}
+export const fileUrl = (p: string) => `/api/file?t=${TOKEN}&path=${encodeURIComponent(p)}`;
+
+// ---------- État global ----------
+interface Store {
+  hub: HubState | null; connected: boolean; project: string | null;
+  messages: Message[]; tasks: Task[]; notes: Note[]; activity: Activity[];
+}
+let S: Store = { hub: null, connected: false, project: null, messages: [], tasks: [], notes: [], activity: [] };
+const listeners = new Set<() => void>();
+const set = (patch: Partial<Store>) => { S = { ...S, ...patch }; listeners.forEach((l) => l()); };
+export const useStore = <T,>(pick: (s: Store) => T): T =>
+  useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, () => pick(S));
+export const getStore = () => S;
+
+const q = (p: string | null) => (p ? encodeURIComponent(p) : "");
+export async function selectProject(project: string | null) {
+  set({ project, messages: [], tasks: [], notes: [], activity: [] });
+  try { localStorage.setItem("bridge.project", project ?? ""); } catch { /* stockage indisponible */ }
+  const [messages, tasks, notes, activity] = await Promise.all([
+    api<Message[]>(`/api/messages?project=${q(project)}`), api<Task[]>(`/api/tasks?project=${q(project)}`),
+    api<Note[]>(`/api/notes?project=${q(project)}`), api<Activity[]>(`/api/activity?project=${q(project)}`),
+  ]);
+  if (S.project === project) set({ messages, tasks, notes, activity });
+}
+export async function reloadBoard() {
+  const p = S.project;
+  const [tasks, notes] = await Promise.all([api<Task[]>(`/api/tasks?project=${q(p)}`), api<Note[]>(`/api/notes?project=${q(p)}`)]);
+  if (S.project === p) set({ tasks, notes });
+}
+
+export function connect() {
+  const es = new EventSource(`/api/events?t=${TOKEN}`);
+  es.onopen = () => set({ connected: true });
+  es.onerror = () => set({ connected: false });
+  es.addEventListener("state", (e) => {
+    const hub = JSON.parse((e as MessageEvent).data) as HubState;
+    const first = !S.hub;
+    set({ hub });
+    if (first) {
+      let saved: string | null = null;
+      try { saved = localStorage.getItem("bridge.project") || null; } catch { /* rien */ }
+      selectProject(saved && hub.projects.includes(saved) ? saved : hub.projects[0] ?? null);
+    } else if (S.project && !hub.projects.includes(S.project)) selectProject(hub.projects[0] ?? null);
+  });
+  es.addEventListener("message", (e) => {
+    const m = JSON.parse((e as MessageEvent).data) as Message;
+    if ((m.project || null) === S.project && !S.messages.some((x) => x.id === m.id)) set({ messages: [...S.messages, m] });
+  });
+  es.addEventListener("board", () => { reloadBoard(); });
+  es.addEventListener("activity", (e) => {
+    const a = JSON.parse((e as MessageEvent).data) as Activity;
+    const ag = S.hub?.agents.find((x) => x.name === a.agent);
+    if ((ag?.project || null) === S.project) set({ activity: [...S.activity.slice(-600), a] });
+  });
+  return () => es.close();
+}
+
+// ---------- Actions ----------
+export const actions = {
+  send: (body: { to: string[]; text: string; reply_to?: number | null; files?: string[] }) => api("/api/send", { ...body, project: S.project }),
+  problem: (text: string, files: string[]) => api<{ lead: string }>("/api/problem", { project: S.project, text, files }),
+  upload: async (file: File) => {
+    const data = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(file); });
+    const ext = file.name.includes(".") ? "" : `.${(file.type.split("/")[1] || "png").replace("jpeg", "jpg")}`;
+    return api<{ path: string }>("/api/upload", { name: (file.name || "capture") + ext, data });
+  },
+  createProject: (name: string) => api<{ project: string }>("/api/projects", { name }),
+  deleteProject: (name: string) => api("/api/projects", { name }, "DELETE"),
+  member: (agent: string, project: string | null) => api("/api/members", { agent, project: project ?? "" }),
+  launch: (body: { cwd: string; model: string; permissionMode: string; role?: string }) => api<{ name: string }>("/api/agents/launch", { ...body, project: S.project }),
+  control: (name: string, action: string, extra: Record<string, unknown> = {}) => api<{ message?: string }>("/api/agents/control", { name, action, ...extra }),
+  approve: (id: string, allow: boolean) => api("/api/approvals", { id, allow }),
+  addTask: (title: string, assignee: string, details = "", depends_on: number[] = []) => api<Task>("/api/tasks", { project: S.project, title, assignee, details, depends_on }).then((t) => { reloadBoard(); return t; }),
+  updateTask: (id: number, patch: Partial<Task>) => api("/api/tasks/update", { project: S.project, id, patch }).then(reloadBoard),
+  deleteTask: (id: number) => api("/api/tasks", { project: S.project, id }, "DELETE").then(reloadBoard),
+  saveNote: (key: string, content: string) => api<{ key: string }>("/api/notes", { project: S.project, key, content }).then((r) => { reloadBoard(); return r; }),
+  deleteNote: (key: string) => api("/api/notes", { project: S.project, key }, "DELETE").then(reloadBoard),
+  telegram: (body: Record<string, unknown>) => api<{ bot?: string; pairCode?: string; link?: string }>("/api/telegram", body),
+  folders: () => api<Folder[]>("/api/folders"),
+  agentActivity: (name: string) => api<Activity[]>(`/api/activity?agent=${encodeURIComponent(name)}&limit=400`),
+};

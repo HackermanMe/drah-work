@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import * as store from "./store.js";
+import * as approvals from "./approvals.js";
 
 const CFG = path.join(store.DIR, "telegram.json");
 const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
@@ -114,6 +115,35 @@ export function startTelegram() {
     await reply(c, `✓ Envoyé à ${states.join(", ")}`);
   }
 
+  // Autorisations : une demande d'agent arrive avec deux boutons ; la réponse débloque l'agent.
+  const approvalMsgs = new Map();
+  approvals.events.on("change", async ({ added, decided }) => {
+    const c = config();
+    if (!c.token || !c.chatId) return;
+    try {
+      if (added) {
+        const sent = await call(c.token, "sendMessage", {
+          chat_id: c.chatId,
+          text: `🔐 ${added.agent} demande l'autorisation\n\n${added.summary}\n\n${clip(added.detail, 900)}`,
+          reply_markup: { inline_keyboard: [[{ text: "✅ Autoriser", callback_data: `ok:${added.id}` }, { text: "⛔ Refuser", callback_data: `no:${added.id}` }]] },
+        });
+        approvalMsgs.set(added.id, sent.message_id);
+      }
+      if (decided && approvalMsgs.has(decided.id)) {
+        await call(c.token, "editMessageText", { chat_id: c.chatId, message_id: approvalMsgs.get(decided.id),
+          text: `${decided.allow ? "✅ Autorisé" : "⛔ Refusé"} : ${decided.agent} — ${decided.summary}` });
+        approvalMsgs.delete(decided.id);
+      }
+    } catch { /* réseau : la demande reste visible dans l'interface */ }
+  });
+
+  async function onCallback(cb, c) {
+    if (!cb || cb.message?.chat?.id !== c.chatId) return;
+    const [verb, id] = String(cb.data || "").split(":");
+    const ok = approvals.decide(id, verb === "ok", verb === "ok" ? undefined : "Refusé depuis Telegram.");
+    try { await call(c.token, "answerCallbackQuery", { callback_query_id: cb.id, text: ok ? "C'est noté." : "Déjà traitée." }); } catch { /* ignoré */ }
+  }
+
   // Entrant : long polling.
   (async function poll() {
     for (;;) {
@@ -121,10 +151,11 @@ export function startTelegram() {
       if (!c.token) { await new Promise((r) => setTimeout(r, 5000)); continue; }
       if (c.token !== token) { token = c.token; updateId = 0; }
       try {
-        const updates = await call(token, "getUpdates", { offset: updateId, timeout: 25, allowed_updates: ["message"] });
+        const updates = await call(token, "getUpdates", { offset: updateId, timeout: 25, allowed_updates: ["message", "callback_query"] });
         for (const u of updates) {
           updateId = u.update_id + 1;
-          await handle(u.message, config());
+          if (u.callback_query) await onCallback(u.callback_query, config());
+          else await handle(u.message, config());
         }
       } catch { await new Promise((r) => setTimeout(r, 5000)); }
     }
