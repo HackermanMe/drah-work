@@ -1,9 +1,8 @@
 {
   "name": "agent-bridge",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Une équipe d'agents Claude Code (un par projet/microservice) pilotée depuis une interface web : chef d'équipe, kanban, questions rapides, Telegram.",
   "type": "module",
-  "private": true,
   "bin": {
     "bridge": "bin/bridge.js"
   },
@@ -16,7 +15,7 @@
     "build": "cd ui && npm install && npm run build",
     "test": "node test/e2e.mjs && node test/stress.mjs",
     "test:live": "node test/live.mjs",
-    "postinstall": "node bin/bridge.js setup --postinstall"
+    "prepare": "node bin/bridge.js setup --postinstall || true"
   },
   "engines": {
     "node": ">=18"
