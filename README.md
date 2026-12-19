@@ -43,6 +43,10 @@ Un agent lancé depuis l'interface peut tourner sur **Claude Code**, **Gemini CL
 - Gemini reçoit le serveur du bridge par un fichier `.gemini/settings.json` écrit dans le dossier de l'agent : pense à l'ignorer dans git.
 - Le coût n'est pas suivi pour ces moteurs.
 
+## Équipe native dans un agent
+
+Un agent Claude hébergé peut lancer sa propre équipe Claude Code (agent teams) pour une grosse carte : case « Peut lancer sa propre équipe » au lancement ou dans son panneau. Ses coéquipiers travaillent dans son dossier sans parler au groupe ; lui seul échange avec les autres agents et tient ses cartes. C'est désactivé par défaut, parce que chaque coéquipier est une session de plus, et ça ne concerne ni le chef d'équipe ni Gemini ou Codex. La fonction est expérimentale dans Claude Code.
+
 ## Plusieurs machines
 
 Deux machines peuvent partager un projet : agents, messages, cartes et contrats. Par exemple, le front sur Gemini chez l'un et le back sur Claude chez l'autre.

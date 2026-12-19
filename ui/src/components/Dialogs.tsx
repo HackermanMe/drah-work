@@ -10,6 +10,7 @@ export function LaunchDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [folders, setFolders] = useState<Folder[]>([]);
   const [cwd, setCwd] = useState("");
   const [engine, setEngine] = useState("claude");
+  const [teams, setTeams] = useState(false);
   const [model, setModel] = useState("claude-sonnet-5-5");
   const [mode, setMode] = useState("auto");
   const [role, setRole] = useState("");
@@ -19,7 +20,7 @@ export function LaunchDialog({ open, onClose }: { open: boolean; onClose: () => 
   const launch = async () => {
     if (!cwd.trim()) return toast("Choisis un dossier ou colle son chemin.", "error");
     setBusy(true);
-    const r = await run(actions.launch({ cwd: cwd.trim(), engine, model, permissionMode: mode, role: role.trim() || undefined }));
+    const r = await run(actions.launch({ cwd: cwd.trim(), engine, teams: engine === "claude" && teams, model, permissionMode: mode, role: role.trim() || undefined }));
     setBusy(false);
     if (r) { toast(`${r.name} démarre.`); setCwd(""); setRole(""); onClose(); }
   };
@@ -57,6 +58,12 @@ export function LaunchDialog({ open, onClose }: { open: boolean; onClose: () => 
         </div>
         {modeHint && <p className="-mt-2 text-[12.5px] text-ink-3">{modeHint}</p>}
         {engine !== "claude" && <p className="-mt-2 text-[12.5px] text-ink-3">Ce moteur ne peut pas demander d'autorisation en cours de tour : le mode fixe d'avance ce qu'il a le droit de faire. En Auto, il peut lancer des commandes.</p>}
+        {engine === "claude" && (
+          <label className="flex items-start gap-2 text-[13px]">
+            <input type="checkbox" className="mt-0.5" checked={teams} onChange={(e) => setTeams(e.target.checked)} />
+            <span>Peut lancer sa propre équipe (agent teams)<span className="block text-[12.5px] text-ink-3">Pour les grosses cartes. Chaque coéquipier est une session de plus : consomme davantage.</span></span>
+          </label>
+        )}
         <label className="block text-[12.5px] font-medium text-ink-2">Rôle (facultatif)
           <input value={role} onChange={(e) => setRole(e.target.value)} placeholder="Détecté automatiquement depuis le dossier" className={cn(inputCls, "mt-1")} />
         </label>

@@ -74,6 +74,12 @@ function Drawer({ name, onClose }: { name: string | null; onClose: () => void })
           </label>
         </div>
       )}
+      {a.hosted && (a.engine || "claude") === "claude" && !a.lead && (
+        <label className="mb-4 flex items-center gap-2 text-[13px] text-ink-2">
+          <input type="checkbox" checked={!!a.teams} onChange={(e) => run(actions.control(a.name, "settings", { teams: e.target.checked }), e.target.checked ? "Équipe native activée (redémarre l'agent)." : "Équipe native désactivée.")} />
+          Peut lancer sa propre équipe (agent teams) : plus de tokens
+        </label>
+      )}
       <div className="mb-3 h-72 overflow-y-auto rounded-xl bg-sunken px-3 py-2">
         {lines.length ? lines.map((l, i) => <ActivityRow key={i} a={l} showAgent={false} />) : <p className="py-6 text-center text-[13px] text-ink-3">Aucune activité enregistrée.</p>}
       </div>

@@ -11,6 +11,7 @@ process.env.BRIDGE_DIR = path.join(tmp, "data");
 process.env.BRIDGE_NO_SCOPE = "1";
 process.env.BRIDGE_GEMINI_BIN = path.join(here, "fake", "gemini.mjs");
 process.env.BRIDGE_CODEX_BIN = path.join(here, "fake", "codex.mjs");
+process.env.BRIDGE_CLAUDE_BIN = path.join(here, "fake", "claude.mjs");
 process.env.FAKE_OUT = path.join(tmp, "calls.jsonl");
 
 const store = await import("../src/store.js");
@@ -85,6 +86,20 @@ runtime.flushQueue(bad);
 await until(() => runtime.get(bad).state === "idle" && calls().length === 1);
 await until(() => store.activity?.(bad)?.some((e) => e.kind === "error" && /no longer supported/.test(e.text)) ?? true);
 assert.equal(runtime.get(bad).state, "idle");
+
+// ---- Agent teams natifs (Claude) : variable d'environnement, mode in-process et consigne, seulement si activé
+delete process.env.FAKE_FAIL;
+fs.rmSync(process.env.FAKE_OUT, { force: true });
+const solo = runtime.launch({ cwd: mk("solo") });
+const team = runtime.launch({ cwd: mk("team"), teams: true });
+await until(() => calls().length === 2);
+const [cs, ct] = [solo, team].map((n) => calls().find((x) => x.args.includes(n)));
+assert.ok(ct.args.includes("--teammate-mode") && ct.args[ct.args.indexOf("--teammate-mode") + 1] === "in-process");
+assert.equal(ct.teams, "1");
+assert.match(fs.readFileSync(ct.args[ct.args.indexOf("--append-system-prompt-file") + 1], "utf8"), /agent teams/);
+assert.ok(!cs.args.includes("--teammate-mode") && !cs.teams, "désactivé par défaut");
+assert.equal(store.agent(runtime.launch({ cwd: mk("gem2"), engine: "gemini", teams: true, start: false })).teams, false, "réservé à Claude");
+runtime.stopAll();
 
 console.log("✓ engines OK");
 process.exit(0);

@@ -41,6 +41,12 @@ const HOSTED_PROMPT = `Tu es un agent hébergé par Agent Bridge : tu tournes en
 - Ne devine jamais le comportement d'un autre service : demande à son agent avec bridge_ask.
 - Tiens tes cartes du tableau à jour (bridge_task) : l'utilisateur te regarde travailler.`;
 
+// Agent teams natifs : l'agent peut se faire aider par des coéquipiers Claude dans son propre dossier.
+const TEAMS_PROMPT = `Tu peux lancer une équipe Claude Code native (agent teams) pour une carte large qui se découpe en parties indépendantes dans ton dossier (ex. : tests, UI, migration).
+- N'en lance pas pour une petite tâche : chaque coéquipier coûte une session complète.
+- Tes coéquipiers restent dans ton dossier et ne parlent pas au groupe Agent Bridge : c'est toi qui écris aux autres agents et qui tiens les cartes à jour.
+- Ferme l'équipe quand la carte est terminée.`;
+
 const LEAD_PROMPT = (project) => `Tu es le chef d'équipe du projet « ${project} » dans Agent Bridge. Tu ne codes pas : tu découpes, une fois.
 Quand l'utilisateur te soumet une feature :
 1. S'il manque une info sur un service, bridge_ask à son agent. Ne devine jamais.
@@ -109,20 +115,24 @@ class Hosted {
     const sessionId = r.sessionId || crypto.randomUUID();
     const promptFile = path.join(store.DIR, "runtime", `${this.name}.prompt.md`);
     fs.mkdirSync(path.dirname(promptFile), { recursive: true });
-    fs.writeFileSync(promptFile, r.lead ? `${HOSTED_PROMPT}\n\n${LEAD_PROMPT(r.project)}` : HOSTED_PROMPT);
+    const teams = !!r.teams && !r.lead;
+    fs.writeFileSync(promptFile, r.lead ? `${HOSTED_PROMPT}\n\n${LEAD_PROMPT(r.project)}` : teams ? `${HOSTED_PROMPT}\n\n${TEAMS_PROMPT}` : HOSTED_PROMPT);
     const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
       "--permission-mode", r.permissionMode || "auto", "--permission-prompt-tool", "mcp__bridge__bridge_permission",
       "--append-system-prompt-file", promptFile, "--name", this.name, "--mcp-config", MCP_CONFIG,
       "--allowedTools", "mcp__bridge", // ses propres outils d'équipe ne demandent jamais d'autorisation
       ...(r.sessionId ? ["--resume", sessionId] : ["--session-id", sessionId]),
       ...(r.model ? ["--model", r.model] : []),
+      ...(teams ? ["--teammate-mode", "in-process"] : []),
       ...(r.lead ? ["--disallowedTools", "Edit", "Write", "NotebookEdit", "MultiEdit"] : [])];
     store.upsertAgent(this.name, { sessionId, hosted: true });
     this.setState("starting", "Démarre…");
     this.log({ kind: "system", text: r.sessionId ? "Reprend sa session" : "Démarre une nouvelle session" });
-    const env = { ...process.env, BRIDGE_HOSTED: "1", BRIDGE_AGENT: this.name };
+    const env = { ...process.env, BRIDGE_HOSTED: "1", BRIDGE_AGENT: this.name, ...(teams ? { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: "1" } : {}) };
     delete env.BRIDGE_CHANNELS;
-    this.proc = spawn("claude", args, { cwd: r.cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    if (!teams) delete env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS;
+    const fake = process.env.BRIDGE_CLAUDE_BIN; // tests : faux Claude Code
+    this.proc = spawn(fake ? process.execPath : "claude", fake ? [fake, ...args] : args, { cwd: r.cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     this.proc.stdout.on("data", (d) => this.onData(d));
     let err = "";
     this.proc.stderr.on("data", (d) => { err = (err + d).slice(-2000); });
@@ -270,11 +280,11 @@ export function liveState(name) {
 }
 
 // Lancer un agent depuis l'interface : un dossier suffit.
-export function launch({ cwd, project, model = "", permissionMode = "auto", role = "", engine = "claude", start = true }) {
+export function launch({ cwd, project, model = "", permissionMode = "auto", role = "", engine = "claude", teams = false, start = true }) {
   const name = store.registerFolder(cwd);
   const r = store.agent(name);
   store.upsertAgent(name, {
-    hosted: true, engine: ENGINES.some((e) => e.id === engine) ? engine : "claude", model, permissionMode, stack: r.stack || detectStack(r.cwd),
+    hosted: true, teams: !!teams && engine === "claude", engine: ENGINES.some((e) => e.id === engine) ? engine : "claude", model, permissionMode, stack: r.stack || detectStack(r.cwd),
     role: role || r.role || detectRole(r.cwd), skills: projectSkills(r.cwd),
   });
   if (project) store.joinProject(project, r.cwd);

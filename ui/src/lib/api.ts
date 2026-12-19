@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 export type Status = "idle" | "busy" | "starting" | "paused" | "disconnected" | "offline";
 export interface Agent {
   name: string; cwd: string; stack?: string; role?: string; project: string | null; status: Status; statusText: string;
-  stateSince?: number; client?: string; hosted: boolean; engine?: string; remote?: string | null; lead: boolean; model: string; modelUsed: string; permissionMode: string;
+  stateSince?: number; client?: string; hosted: boolean; engine?: string; teams?: boolean; remote?: string | null; lead: boolean; model: string; modelUsed: string; permissionMode: string;
   now: string; cost: number; turns: number;
 }
 export interface Message {
@@ -108,7 +108,7 @@ export const actions = {
   createProject: (name: string) => api<{ project: string }>("/api/projects", { name }),
   deleteProject: (name: string) => api("/api/projects", { name }, "DELETE"),
   member: (agent: string, project: string | null) => api("/api/members", { agent, project: project ?? "" }),
-  launch: (body: { cwd: string; engine: string; model: string; permissionMode: string; role?: string }) => api<{ name: string }>("/api/agents/launch", { ...body, project: S.project }),
+  launch: (body: { cwd: string; engine: string; teams?: boolean; model: string; permissionMode: string; role?: string }) => api<{ name: string }>("/api/agents/launch", { ...body, project: S.project }),
   control: (name: string, action: string, extra: Record<string, unknown> = {}) => api<{ message?: string }>("/api/agents/control", { name, action, ...extra }),
   approve: (id: string, allow: boolean) => api("/api/approvals", { id, allow }),
   addTask: (title: string, assignee: string, details = "", depends_on: number[] = [], contract: string | null = null) => api<Task>("/api/tasks", { project: S.project, title, assignee, details, depends_on, contract }).then((t) => { reloadBoard(); return t; }),

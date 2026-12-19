@@ -35,7 +35,7 @@ function state() {
   const agents = store.agents().map((a) => ({
     name: a.name, cwd: a.cwd, stack: a.stack, role: a.role, project: a.project, status: a.status, statusText: store.statusText(a),
     stateSince: a.stateSince, client: a.client, hosted: !!a.hosted, lead: !!a.lead, model: a.model || "", modelUsed: a.modelUsed || "",
-    engine: a.engine || "claude", remote: a.remote || null, permissionMode: a.permissionMode || "auto", now: a.status === "busy" || a.status === "starting" ? a.now || "" : "", cost: a.cost || 0, turns: a.turns || 0,
+    engine: a.engine || "claude", teams: !!a.teams, remote: a.remote || null, permissionMode: a.permissionMode || "auto", now: a.status === "busy" || a.status === "starting" ? a.now || "" : "", cost: a.cost || 0, turns: a.turns || 0,
   })).sort((a, b) => Number(b.lead) - Number(a.lead) || a.name.localeCompare(b.name));
   return {
     version: VERSION,
@@ -213,7 +213,7 @@ async function handle(req, res) {
     }
     case "POST /api/agents/launch":
       try {
-        const name = runtime.launch({ cwd: String(b.cwd || "").trim().replace(/^"|"$/g, ""), project: b.project, model: b.model || "", permissionMode: b.permissionMode || "auto", role: b.role || "", engine: b.engine || "claude" });
+        const name = runtime.launch({ cwd: String(b.cwd || "").trim().replace(/^"|"$/g, ""), project: b.project, model: b.model || "", permissionMode: b.permissionMode || "auto", role: b.role || "", engine: b.engine || "claude", teams: !!b.teams });
         return json(res, 200, { name });
       } catch (e) { return json(res, 400, { error: e.message }); }
     case "POST /api/agents/control": {
@@ -226,9 +226,9 @@ async function handle(req, res) {
       else if (b.action === "interrupt") h.interrupt();
       else if (b.action === "restart") { h.stop(); setTimeout(() => h.start(), 1500); }
       else if (b.action === "settings") {
-        const patch = Object.fromEntries(Object.entries({ model: b.model, permissionMode: b.permissionMode, role: b.role }).filter(([, v]) => v !== undefined));
+        const patch = Object.fromEntries(Object.entries({ model: b.model, permissionMode: b.permissionMode, role: b.role, teams: b.teams === undefined ? undefined : !!b.teams }).filter(([, v]) => v !== undefined));
         store.upsertAgent(a.name, patch);
-        if (h.proc && (b.model !== undefined || b.permissionMode !== undefined)) { h.stop(); setTimeout(() => h.start(), 1500); }
+        if (h.proc && (b.model !== undefined || b.permissionMode !== undefined || b.teams !== undefined)) { h.stop(); setTimeout(() => h.start(), 1500); }
       } else if (b.action === "open") return json(res, 200, { message: openFolder(a, b.how) });
       else if (b.action === "forget") { h.stop(); store.forgetAgent(a.name); }
       return json(res, 200, { ok: true });
