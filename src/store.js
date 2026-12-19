@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import * as scope from "./scope.js";
 
 export const DIR = process.env.BRIDGE_DIR || path.join(os.homedir(), ".agent-bridge");
 const LOG = path.join(DIR, "messages.jsonl");
@@ -177,18 +178,28 @@ export function createProject(name) {
 // Un dossier n'appartient qu'à un projet à la fois.
 export function joinProject(project, cwd) {
   const p = slug(project);
+  let wasMember = false;
   mutate(PROJECTS, {}, (all) => {
-    for (const v of Object.values(all)) v.members = (v.members || []).filter((m) => !samePath(m, cwd));
+    for (const v of Object.values(all)) {
+      wasMember ||= (v.members || []).some((m) => samePath(m, cwd));
+      v.members = (v.members || []).filter((m) => !samePath(m, cwd));
+    }
     all[p] ??= { members: [], created: new Date().toISOString() };
     all[p].members.push(path.resolve(cwd));
   });
+  if (!wasMember) scope.enable(cwd); // le MCP n'existe que dans les dossiers d'un projet
   return p;
 }
 
 export function leaveProject(cwd) {
+  let wasMember = false;
   mutate(PROJECTS, {}, (all) => {
-    for (const v of Object.values(all)) v.members = (v.members || []).filter((m) => !samePath(m, cwd));
+    for (const v of Object.values(all)) {
+      wasMember ||= (v.members || []).some((m) => samePath(m, cwd));
+      v.members = (v.members || []).filter((m) => !samePath(m, cwd));
+    }
   });
+  if (wasMember) scope.disable(cwd);
 }
 
 export function deleteProject(project) {
@@ -410,6 +421,7 @@ export function noteSet(project, key, content, by = null) {
   mutate(path.join(d, "_meta.json"), {}, (meta) => { meta[k] = { by, at: new Date().toISOString() }; });
   return k;
 }
+
 
 export function noteDelete(project, key) {
   fs.rmSync(path.join(notesDir(project), `${slug(key)}.md`), { force: true });

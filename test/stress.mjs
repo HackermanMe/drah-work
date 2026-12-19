@@ -2,6 +2,7 @@
 import { fork } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
+process.env.BRIDGE_NO_SCOPE = "1"; // ne pas toucher au ~/.claude.json réel
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 

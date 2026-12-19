@@ -12,7 +12,7 @@ import { z } from "zod";
 const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-e2e-"));
 const DATA = path.join(tmp, "data");
-const base = { ...process.env, BRIDGE_DIR: DATA, BRIDGE_PORT: "17777", BRIDGE_NO_TELEGRAM: "1" };
+const base = { ...process.env, BRIDGE_DIR: DATA, BRIDGE_PORT: "17777", BRIDGE_NO_TELEGRAM: "1", BRIDGE_NO_SCOPE: "1" };
 delete base.BRIDGE_CHANNELS;
 delete base.BRIDGE_AGENT;
 

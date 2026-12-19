@@ -6,6 +6,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as store from "../src/store.js";
+import * as scope from "../src/scope.js";
 import { config as telegramConfig } from "../src/telegram.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -58,26 +59,15 @@ function hooksInstalled() {
   } catch { return false; }
 }
 
-function isSetUp() {
-  const s = readClaudeJson().mcpServers?.bridge;
-  return !!s && [s.command, ...(s.args || [])].join(" ").replace(/\\/g, "/").includes(SERVER) && hooksInstalled();
-}
+function isSetUp() { return hooksInstalled(); }
 
+// Le MCP est déclaré dossier par dossier (scope local) pour les membres d'un projet, plus jamais pour toutes les sessions.
 function setup() {
-  const cfg = readClaudeJson();
-  // Anciennes déclarations locales "bridge" (par projet) : elles masqueraient la déclaration globale.
-  for (const [dir, p] of Object.entries(cfg.projects || {})) {
-    if (!p?.mcpServers?.bridge || !fs.existsSync(dir)) continue;
-    claude(["mcp", "remove", "bridge", "-s", "local"], { cwd: dir });
-    console.log(`  ancienne config locale retirée : ${dir}`);
-  }
-  claude(["mcp", "remove", "bridge", "-s", "user"]);
-  const r = claude(["mcp", "add", "-s", "user", "bridge", "--", "node", SERVER]);
-  if (r.status !== 0) {
-    console.error("Échec de l'enregistrement du serveur MCP :\n" + (r.stderr || r.stdout));
-    process.exit(1);
-  }
-  console.log("✓ Serveur MCP « bridge » enregistré pour tous les projets.");
+  const r = claude(["mcp", "remove", "bridge", "-s", "user"]);
+  if (r.status === 0) console.log("  ancienne déclaration globale retirée (elle coûtait des tokens à chaque session)");
+  const members = Object.values(store.projects()).flatMap((p) => p.members || []).filter((d) => fs.existsSync(d));
+  for (const d of members) console.log(`${scope.enable(d) ? "✓" : "✗"} MCP « bridge » déclaré dans ${d}`);
+  if (!members.length) console.log("· Aucun dossier dans un projet : « bridge join <projet> » dans chaque dossier à relier.");
   if (installHooks()) console.log("✓ Réveil automatique installé (terminal et VS Code).");
 }
 
@@ -102,6 +92,8 @@ async function stop() {
 
 function launch(args) {
   if (!isSetUp()) { console.log("Première utilisation : configuration…"); setup(); }
+  const p = store.agents().find((a) => a.cwd && samePath(a.cwd, process.cwd()))?.project;
+  if (!p) scope.enable(process.cwd()); // « bridge » lancé ici : on veut le bridge ici, même hors projet
   const child = spawn("claude", ["--dangerously-load-development-channels", "server:bridge", ...args].map(quote), {
     stdio: "inherit", shell: true, env: { ...process.env, BRIDGE_CHANNELS: "1" },
   });
@@ -116,11 +108,12 @@ async function doctor() {
   const v = claude(["--version"]);
   ok(v.status === 0, `Claude Code : ${(v.stdout || "").trim() || "introuvable"}`, "installe Claude Code : https://claude.com/claude-code");
   ok(Number(process.versions.node.split(".")[0]) >= 18, `Node.js ${process.versions.node}`, "Node 18+ requis");
-  const s = readClaudeJson().mcpServers?.bridge;
-  ok(!!s && [s.command, ...(s.args || [])].join(" ").replace(/\\/g, "/").includes(SERVER), "Serveur MCP enregistré (scope user)", "bridge setup");
+  ok(!readClaudeJson().mcpServers?.bridge, "MCP non déclaré globalement (pas de tokens hors projet)", "bridge setup");
+  const local = readClaudeJson().projects || {};
+  const members = Object.values(store.projects()).flatMap((p) => p.members || []);
+  const missing = members.filter((m) => !Object.entries(local).some(([d, c]) => samePath(d, m) && c?.mcpServers?.bridge));
+  ok(!missing.length, `MCP déclaré dans les ${members.length} dossier(s) de projet`, `bridge setup (manque : ${missing.join(", ")})`);
   ok(hooksInstalled(), "Réveil automatique (hooks) installé", "bridge setup");
-  const shadow = Object.entries(readClaudeJson().projects || {}).filter(([, p]) => p?.mcpServers?.bridge).map(([d]) => d);
-  ok(!shadow.length, "Aucune config locale ne masque la config globale", `bridge setup (concerne : ${shadow.join(", ")})`);
   const tg = telegramConfig();
   console.log(`${tg.chatId ? "✓" : "·"} Telegram : ${tg.chatId ? `relié à @${tg.bot}` : tg.token ? `en attente de /start ${tg.pairCode} sur @${tg.bot}` : "non configuré (bridge telegram <jeton>)"}`);
   const { ping } = await import("../src/client.js");

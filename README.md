@@ -15,6 +15,8 @@ bridge
 
 `bridge` démarre le démon en arrière-plan et ouvre l'interface. Aucun dossier ni terminal à ouvrir : tout se lance depuis le navigateur.
 
+Le serveur MCP n'est déclaré que dans les dossiers membres d'un projet (scope local de Claude Code) : tes autres sessions Claude ne paient aucun token pour le bridge. Rejoindre un projet (interface, ou `bridge join <projet>` dans le dossier) le déclare ; le quitter le retire.
+
 ## Utilisation
 
 1. **Projet** : crée un projet dans la colonne de gauche (Ctrl+B pour la replier).

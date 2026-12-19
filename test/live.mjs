@@ -9,6 +9,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-live-"));
 process.env.BRIDGE_DIR = path.join(tmp, "data");
 process.env.BRIDGE_PORT = "17950";
 process.env.BRIDGE_NO_TELEGRAM = "1";
+process.env.BRIDGE_NO_SCOPE = "1";
 
 const store = await import("../src/store.js");
 const runtime = await import("../src/runtime.js");
