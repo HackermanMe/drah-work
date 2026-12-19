@@ -43,6 +43,26 @@ Un agent lancé depuis l'interface peut tourner sur **Claude Code**, **Gemini CL
 - Gemini reçoit le serveur du bridge par un fichier `.gemini/settings.json` écrit dans le dossier de l'agent : pense à l'ignorer dans git.
 - Le coût n'est pas suivi pour ces moteurs.
 
+## Plusieurs machines
+
+Deux machines peuvent partager un projet : agents, messages, cartes et contrats. Par exemple, le front sur Gemini chez l'un et le back sur Claude chez l'autre.
+
+```
+# Machine qui accueille (doit être joignable : réseau local, VPN ou Tailscale)
+bridge link offer shop --url http://100.64.0.12:7778
+
+# Autre machine : colle le code affiché
+bridge link join bridge1.eyJ1Ijoi…
+bridge join shop          # dans le dossier de chaque agent à partager
+```
+
+- Seule la machine qui accueille ouvre un port, 7778 par défaut. L'autre s'y connecte en sortant et peut donc rester derrière un pare-feu.
+- Chaque échange est signé avec le secret du code (HMAC), et le secret ne circule jamais. Le contenu, lui, n'est pas chiffré : passe par un réseau privé (Tailscale, VPN), pas par Internet.
+- Seuls les projets partagés traversent. Les agents de l'autre machine apparaissent avec « sur <machine> » et se pilotent depuis leur machine.
+- L'humain de chaque machine reste distinct : un message de l'autre humain arrive signé `user@<machine>`.
+- Pas encore répliqués : les fichiers joints, qui restent sur leur machine, et les suppressions de cartes ou de notes.
+- `bridge link list` montre l'état des liens ; `bridge link remove <machine>` en coupe un.
+
 ## Telegram
 
 Dans l'interface : bouton « Relier Telegram », colle le jeton de @BotFather, ouvre le lien. Messages, photos et autorisations passent par le bot.
@@ -58,6 +78,8 @@ bridge                 ouvre l'interface (lance le démon)
 bridge stop            arrête le démon
 bridge claude [args]   session terminal connectée à l'équipe
 bridge agents | log | send | join | leave | forget
+bridge link offer | join | list | remove   partage un projet entre machines
+bridge agents-md [--write]                 consignes communes aux trois moteurs
 bridge telegram [jeton|mirror|off]
 bridge setup | doctor
 ```

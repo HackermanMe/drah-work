@@ -1,0 +1,267 @@
+// Relais entre machines : deux hubs partagent un projet (agents, messages, cartes, contrats).
+// L'hôte ouvre un port ; l'invité s'y connecte en sortant et échange dans les deux sens à chaque appel,
+// ce qui laisse l'invité derrière n'importe quel pare-feu. Corps signés HMAC : le secret ne circule jamais.
+import fs from "node:fs";
+import os from "node:os";
+import http from "node:http";
+import path from "node:path";
+import crypto from "node:crypto";
+import * as store from "./store.js";
+
+const FILE = path.join(store.DIR, "peers.json"); // écrit par la CLI (offer, join, remove)
+const STATE = path.join(store.DIR, "peers-state.json"); // écrit par le démon seul (curseurs)
+const MACHINE = path.join(store.DIR, "machine.json");
+const MAX_BODY = 4 * 1024 * 1024;
+const SKEW_MS = 120_000;
+const TICK_MS = Number(process.env.BRIDGE_PEER_TICK) || 1500;
+const TYPES = new Set(["request", "question", "answer", "done", "info", "bug", "help"]);
+
+const readJ = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
+const writeJ = (f, v) => { const t = `${f}.${process.pid}.tmp`; fs.writeFileSync(t, JSON.stringify(v, null, 2)); fs.renameSync(t, f); };
+
+export const config = () => readJ(FILE, { listen: null, peers: [] });
+const saveConfig = (c) => writeJ(FILE, c);
+
+export function machine() {
+  const m = readJ(MACHINE, null);
+  if (m?.id && (!process.env.BRIDGE_MACHINE || m.name === process.env.BRIDGE_MACHINE)) return m;
+  const next = { id: crypto.randomUUID(), name: store.slug(process.env.BRIDGE_MACHINE || os.hostname()) };
+  writeJ(MACHINE, next);
+  return next;
+}
+
+// ---------- Appairage ----------
+
+const encode = (o) => `bridge1.${Buffer.from(JSON.stringify(o)).toString("base64url")}`;
+const decode = (code) => {
+  const m = /^bridge1\.([A-Za-z0-9_-]+)$/.exec(String(code).trim());
+  if (!m) throw new Error("Code d'appairage invalide.");
+  return JSON.parse(Buffer.from(m[1], "base64url").toString("utf8"));
+};
+
+export function guessUrl(port) {
+  for (const list of Object.values(os.networkInterfaces())) for (const i of list || []) if (i.family === "IPv4" && !i.internal) return `http://${i.address}:${port}`;
+  return `http://127.0.0.1:${port}`;
+}
+
+export function offer(project, { url, bind = "0.0.0.0", port = 7778 } = {}) {
+  const p = store.slug(project);
+  if (!store.projects()[p]) store.createProject(p);
+  const c = config();
+  const secret = crypto.randomBytes(32).toString("base64url");
+  c.listen = { host: bind, port: Number(port) };
+  c.peers.push({ role: "host", secret, projects: [p], id: null, name: null, created: new Date().toISOString() });
+  saveConfig(c);
+  return encode({ u: url || guessUrl(port), s: secret, m: machine().name, p: [p] });
+}
+
+export function join(code) {
+  const d = decode(code);
+  if (!/^https?:\/\//.test(d.u || "") || !d.s || !Array.isArray(d.p)) throw new Error("Code d'appairage incomplet.");
+  const c = config();
+  if (c.peers.some((x) => x.secret === d.s)) throw new Error("Ce code est déjà utilisé sur cette machine.");
+  const projects = d.p.map((p) => store.slug(p));
+  for (const p of projects) if (!store.projects()[p]) store.createProject(p);
+  const rec = { role: "guest", url: d.u.replace(/\/+$/, ""), secret: d.s, projects, id: null, name: store.slug(d.m || "hote"), created: new Date().toISOString() };
+  c.peers.push(rec);
+  saveConfig(c);
+  return rec;
+}
+
+export function remove(name) {
+  const c = config();
+  const before = c.peers.length;
+  c.peers = c.peers.filter((p) => p.name !== name && p.secret.slice(0, 8) !== name);
+  if (!c.peers.some((p) => p.role === "host")) c.listen = null;
+  saveConfig(c);
+  return before - c.peers.length;
+}
+
+// ---------- Signature ----------
+
+const sign = (secret, ts, body) => crypto.createHmac("sha256", secret).update(`${ts}.${body}`).digest("base64url");
+const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+const fresh = (ts) => Math.abs(Date.now() - Number(ts)) < SKEW_MS;
+
+// ---------- Ce qu'une machine envoie à l'autre ----------
+
+// Correspondance des ids : un message reçu garde son id d'origine (rid), pour traduire les reply_to dans les deux sens.
+let ridToLocal = null, localToRid = null;
+function seedIds() {
+  if (ridToLocal) return;
+  ridToLocal = new Map(); localToRid = new Map();
+  for (const m of store.allMessages()) if (m.rid) { ridToLocal.set(m.rid, m.id); localToRid.set(m.id, m.rid); }
+}
+
+const clip = (s, n) => String(s ?? "").slice(0, n);
+const name = (s) => clip(s, 80);
+// « user » d'une machine devient « user@machine » chez l'autre ; le sien redevient « user ».
+const outUser = (n, me) => (n === "user" ? `user@${me}` : n);
+const inUser = (n, me, peer) => (n === `user@${me}` ? "user" : n === "user" ? `user@${peer}` : n); // « user » nu = l'humain du pair, jamais le nôtre
+const RESERVED = new Set(["user", "all", "tous", "moi", "bridge"]);
+// Carte reçue : seuls les champs connus, typés, sont gardés.
+const cleanTask = (t) => ({
+  id: t.id, title: clip(t.title, 500), details: clip(t.details, 20_000), assignee: name(t.assignee), created_by: name(t.created_by),
+  status: store.TASK_STATUSES.includes(t.status) ? t.status : "todo", depends_on: [].concat(t.depends_on || []).filter(Number.isInteger).slice(0, 50),
+  contract: t.contract ? store.slug(t.contract) : null, created: clip(t.created, 40), updated: clip(t.updated, 40),
+});
+
+function outbound(projects, { offset, since }) {
+  seedIds();
+  const me = machine().name;
+  const end = store.readFrom(0).offset;
+  const r = offset == null ? { msgs: [], offset: end } : store.readFrom(offset);
+  const msgs = r.msgs.filter((m) => !m.rid && projects.includes(m.project) && m.type !== "team").map((m) => ({
+    rid: m.id, ts: m.ts, project: m.project, from: outUser(m.from, me), to: m.to.map((t) => outUser(t, me)), type: m.type, text: m.text,
+    ...(m.reply_to ? { reply_to: localToRid.get(m.reply_to) || m.reply_to } : {}), ...(m.skills ? { skills: m.skills } : {}),
+    ...(m.btw ? { btw: true } : {}), ...(m.quiet ? { quiet: m.quiet.map((q) => outUser(q, me)) } : {}),
+    ...(m.files?.length ? { text: `${m.text}\n\n(${m.files.length} fichier(s) joint(s) restés sur la machine ${me})` } : {}),
+  }));
+  const agents = store.agents().filter((a) => !a.remote && projects.includes(a.project)).map((a) => ({
+    name: a.name, project: a.project, role: a.role || "", stack: a.stack || "", status: a.status, now: a.now || "", engine: a.engine || "claude", lead: !!a.lead,
+  }));
+  const tasks = [], notes = [];
+  let maxTask = since?.tasks || "", maxNote = since?.notes || "";
+  for (const p of projects) {
+    for (const t of store.tasks(p)) if ((t.updated || "") > (since?.tasks || "")) { tasks.push({ ...t, project: p }); if (t.updated > maxTask) maxTask = t.updated; }
+    for (const [key, m] of Object.entries(store.noteMeta(p))) {
+      if ((m.at || "") <= (since?.notes || "")) continue;
+      const content = store.noteGet(p, key);
+      if (content === null) continue;
+      notes.push({ project: p, key, content, by: m.by, at: m.at, v: m.v });
+      if (m.at > maxNote) maxNote = m.at;
+    }
+  }
+  return { events: { msgs, agents, tasks, notes }, offset: r.offset, since: { tasks: maxTask, notes: maxNote } };
+}
+
+// Applique ce qu'envoie le pair, en ne gardant que les projets partagés avec lui.
+function ingest(peer, projects, ev) {
+  seedIds();
+  const me = machine().name;
+  const ok = (p) => projects.includes(p);
+  let maxTask = "", maxNote = "";
+  for (const a of (ev.agents || []).slice(0, 200)) {
+    const n = store.slug(a.name);
+    if (!ok(a.project) || RESERVED.has(n)) continue;
+    const cur = store.agent(n);
+    if (cur && !cur.remote) continue; // un agent local porte déjà ce nom
+    store.upsertAgent(n, { remote: peer, project: a.project, role: clip(a.role, 300), stack: clip(a.stack, 120), remoteStatus: clip(a.status, 20),
+      now: clip(a.now, 200), engine: clip(a.engine, 20), lead: !!a.lead, hosted: false, remoteSeen: Date.now(), stateSince: Date.now() });
+  }
+  for (const m of (ev.msgs || []).slice(0, 2000)) {
+    if (!ok(m.project) || !m.rid || ridToLocal.has(m.rid)) continue;
+    const msg = store.receive({
+      ts: clip(m.ts, 40), project: m.project, from: inUser(name(m.from), me, peer), to: [].concat(m.to || []).slice(0, 50).map((t) => inUser(name(t), me, peer)),
+      type: TYPES.has(m.type) ? m.type : "info", text: clip(m.text, 50_000), rid: m.rid, origin: peer,
+      ...(m.reply_to ? { reply_to: ridToLocal.get(m.reply_to) || m.reply_to } : {}),
+      ...(Array.isArray(m.skills) ? { skills: m.skills.slice(0, 10).map((s) => clip(s, 80)) } : {}),
+      ...(m.btw ? { btw: true } : {}), ...(Array.isArray(m.quiet) ? { quiet: m.quiet.slice(0, 50).map((q) => inUser(name(q), me, peer)) } : {}),
+    });
+    ridToLocal.set(m.rid, msg.id); localToRid.set(msg.id, m.rid);
+  }
+  const byProject = new Map();
+  for (const t of (ev.tasks || []).slice(0, 2000)) {
+    if (!ok(t.project) || !Number.isInteger(t.id)) continue;
+    if (!byProject.has(t.project)) byProject.set(t.project, []);
+    byProject.get(t.project).push(cleanTask(t));
+    if ((t.updated || "") > maxTask) maxTask = t.updated;
+  }
+  for (const [p, items] of byProject) store.mergeTasks(p, items);
+  for (const n of (ev.notes || []).slice(0, 500)) {
+    if (!ok(n.project) || !n.key) continue;
+    store.noteReplace(n.project, n.key, clip(n.content, 500_000), { by: n.by ? name(n.by) : null, at: clip(n.at, 40), v: Number(n.v) || 1 });
+    if ((n.at || "") > maxNote) maxNote = n.at;
+  }
+  return { tasks: maxTask, notes: maxNote };
+}
+
+// ---------- Côté hôte : le port ouvert ----------
+
+const live = new Map(); // secret → { ok, at, error }
+export const status = () => config().peers.map((p) => ({ name: p.name, role: p.role, projects: p.projects, url: p.url || null, ...live.get(p.secret) }));
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (c) => { size += c.length; if (size > MAX_BODY) { req.destroy(); reject(new Error("trop gros")); } else chunks.push(c); });
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+
+async function handle(req, res) {
+  const deny = (code, msg) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify({ error: msg })); };
+  if (req.method !== "POST" || req.url !== "/peer/sync") return deny(404, "not found");
+  const raw = await readBody(req);
+  const ts = req.headers["x-bridge-ts"], sig = req.headers["x-bridge-sig"];
+  if (!fresh(ts)) return deny(401, "horloge");
+  const c = config();
+  const rec = c.peers.find((p) => p.role === "host" && same(sign(p.secret, ts, raw), sig));
+  if (!rec) return deny(401, "signature");
+  const body = JSON.parse(raw);
+  if (!body.machine?.id) return deny(400, "machine");
+  if (rec.id && rec.id !== body.machine.id) return deny(403, "ce code est lié à une autre machine");
+  if (!rec.id) { rec.id = body.machine.id; rec.name = store.slug(body.machine.name || "invite"); saveConfig(c); }
+  ingest(rec.name, rec.projects, body.events || {});
+  const out = outbound(rec.projects, { offset: body.ack ?? null, since: body.since });
+  live.set(rec.secret, { ok: true, at: Date.now() });
+  const reply = JSON.stringify({ machine: machine(), next: out.offset, since: out.since, events: out.events });
+  const rts = String(Date.now());
+  res.writeHead(200, { "content-type": "application/json", "x-bridge-ts": rts, "x-bridge-sig": sign(rec.secret, rts, reply) });
+  res.end(reply);
+}
+
+let server = null;
+function ensureServer() {
+  const l = config().listen;
+  const key = l ? `${l.host}:${l.port}` : null;
+  if ((server?.key ?? null) === key) return;
+  if (server) { server.close(); server = null; }
+  if (!l) return;
+  const srv = http.createServer((req, res) => handle(req, res).catch(() => { try { res.writeHead(400); res.end(); } catch { /* déjà répondu */ } }));
+  srv.key = key;
+  srv.on("error", (e) => console.log(new Date().toISOString(), `[relais] port ${key} indisponible : ${e.message}`));
+  srv.listen(l.port, l.host);
+  server = srv;
+}
+
+// ---------- Côté invité : l'échange périodique ----------
+
+const busy = new Set();
+async function exchange(rec) {
+  const st = readJ(STATE, {});
+  const cur = st[rec.secret] || { out: store.readFrom(0).offset, ack: null, sent: {}, pulled: {} };
+  const mine = outbound(rec.projects, { offset: cur.out, since: cur.sent });
+  const body = JSON.stringify({ machine: machine(), ack: cur.ack, since: cur.pulled, events: mine.events });
+  const ts = String(Date.now());
+  const r = await fetch(`${rec.url}/peer/sync`, { method: "POST", body, signal: AbortSignal.timeout(10_000),
+    headers: { "content-type": "application/json", "x-bridge-ts": ts, "x-bridge-sig": sign(rec.secret, ts, body) } });
+  const text = await r.text();
+  if (!r.ok) { let e = ""; try { e = JSON.parse(text).error; } catch { /* pas du JSON */ } throw new Error(`${r.status} ${e || ""}`.trim()); }
+  const rts = r.headers.get("x-bridge-ts");
+  if (!fresh(rts) || !same(sign(rec.secret, rts, text), r.headers.get("x-bridge-sig"))) throw new Error("réponse non signée");
+  const reply = JSON.parse(text);
+  const got = ingest(rec.name, rec.projects, reply.events || {});
+  const max = (a, b) => ((a || "") > (b || "") ? a : b);
+  st[rec.secret] = { out: mine.offset, ack: reply.next, sent: mine.since, pulled: { tasks: max(cur.pulled.tasks, got.tasks), notes: max(cur.pulled.notes, got.notes) } };
+  writeJ(STATE, st);
+}
+
+function tick() {
+  try { ensureServer(); } catch (e) { console.log(new Date().toISOString(), "[relais]", e.message); }
+  for (const rec of config().peers.filter((p) => p.role === "guest")) {
+    if (busy.has(rec.secret)) continue;
+    busy.add(rec.secret);
+    exchange(rec)
+      .then(() => live.set(rec.secret, { ok: true, at: Date.now() }))
+      .catch((e) => live.set(rec.secret, { ok: false, at: Date.now(), error: String(e.cause?.code || e.message) }))
+      .finally(() => busy.delete(rec.secret));
+  }
+}
+
+export function start() {
+  tick();
+  setInterval(tick, TICK_MS).unref();
+}

@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 export type Status = "idle" | "busy" | "starting" | "paused" | "disconnected" | "offline";
 export interface Agent {
   name: string; cwd: string; stack?: string; role?: string; project: string | null; status: Status; statusText: string;
-  stateSince?: number; client?: string; hosted: boolean; engine?: string; lead: boolean; model: string; modelUsed: string; permissionMode: string;
+  stateSince?: number; client?: string; hosted: boolean; engine?: string; remote?: string | null; lead: boolean; model: string; modelUsed: string; permissionMode: string;
   now: string; cost: number; turns: number;
 }
 export interface Message {

@@ -9,6 +9,7 @@ import * as store from "./store.js";
 import * as runtime from "./runtime.js";
 import * as approvals from "./approvals.js";
 import * as telegram from "./telegram.js";
+import * as peers from "./peers.js";
 import { PORT, HUB_URL, TOKEN, VERSION } from "./client.js";
 
 export { PORT, HUB_URL };
@@ -34,7 +35,7 @@ function state() {
   const agents = store.agents().map((a) => ({
     name: a.name, cwd: a.cwd, stack: a.stack, role: a.role, project: a.project, status: a.status, statusText: store.statusText(a),
     stateSince: a.stateSince, client: a.client, hosted: !!a.hosted, lead: !!a.lead, model: a.model || "", modelUsed: a.modelUsed || "",
-    permissionMode: a.permissionMode || "auto", now: a.status === "busy" || a.status === "starting" ? a.now || "" : "", cost: a.cost || 0, turns: a.turns || 0,
+    engine: a.engine || "claude", remote: a.remote || null, permissionMode: a.permissionMode || "auto", now: a.status === "busy" || a.status === "starting" ? a.now || "" : "", cost: a.cost || 0, turns: a.turns || 0,
   })).sort((a, b) => Number(b.lead) - Number(a.lead) || a.name.localeCompare(b.name));
   return {
     version: VERSION,
@@ -46,6 +47,8 @@ function state() {
     engines: runtime.ENGINES,
     engineModels: runtime.ENGINE_MODELS,
     permissionModes: runtime.PERMISSION_MODES,
+    machine: peers.machine().name,
+    peers: peers.status(),
   };
 }
 
@@ -190,6 +193,7 @@ async function handle(req, res) {
     // ---- interne : appelé par les serveurs MCP des agents ----
     case "POST /internal/ask": return json(res, 200, await ask(b));
     case "POST /internal/approval": return json(res, 200, await approvals.request(b.agent, b.tool_name, b.input));
+    case "GET /api/peers": return json(res, 200, peers.status());
     case "POST /api/shutdown":
       json(res, 200, { ok: true });
       runtime.stopAll();
@@ -215,6 +219,7 @@ async function handle(req, res) {
     case "POST /api/agents/control": {
       const a = store.agent(b.name);
       if (!a) return json(res, 404, { error: "Agent inconnu." });
+      if (a.remote && b.action !== "forget") return json(res, 400, { error: `Cet agent tourne sur la machine « ${a.remote} » : pilote-le depuis là-bas.` });
       const h = runtime.get(a.name);
       if (b.action === "start") { store.upsertAgent(a.name, { hosted: true }); h.start(); }
       else if (b.action === "stop") h.stop();

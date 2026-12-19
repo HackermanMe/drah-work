@@ -50,7 +50,7 @@ const every = (ms, where, fn) => setInterval(async () => { try { await fn(); } c
 const me = () => store.agent(ME);
 const project = () => me()?.project || null;
 
-const describe = (a) => `- ${a.name} (${store.statusText(a)}) : ${[a.stack, a.role].filter(Boolean).join(" — ") || "profil inconnu"}\n  dossier : ${a.cwd}`;
+const describe = (a) => `- ${a.name} (${store.statusText(a)}) : ${[a.stack, a.role].filter(Boolean).join(" — ") || "profil inconnu"}\n  ${a.remote ? `machine : ${a.remote}` : `dossier : ${a.cwd}`}`;
 
 function rosterText() {
   const p = project();
@@ -217,7 +217,7 @@ server.registerTool("bridge_agent", {
   const a = store.agent(name);
   if (!a) return fail(`Agent inconnu : ${name}`);
   const own = (a.skills || []).map((s) => `- ${s.name} : ${s.description}`).join("\n") || "(aucun)";
-  return text(`${a.name} — ${store.statusText(a)} · projet : ${a.project || "aucun"}\ndossier : ${a.cwd}\nstack : ${a.stack || "?"}\nrôle : ${a.role || "?"}\n\n` +
+  return text(`${a.name} — ${store.statusText(a)} · projet : ${a.project || "aucun"}\n${a.remote ? `machine : ${a.remote}` : `dossier : ${a.cwd}`}\nstack : ${a.stack || "?"}\nrôle : ${a.role || "?"}\n\n` +
     `Skills propres à son projet :\n${own}\n\nSkills communs à tous les agents : ${globalSkills().map((s) => s.name).join(", ")}`);
 });
 

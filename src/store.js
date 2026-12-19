@@ -81,6 +81,11 @@ export function isAlive(pid) {
 // status : idle | busy (serveur vivant) · disconnected (session ouverte, serveur bridge mort) · offline
 // Agents hébergés : starting | idle | busy selon le superviseur, paused quand ils sont arrêtés (relancés au prochain message).
 function withStatus(a, projs) {
+  // Agent d'une autre machine (relais) : son état vient du pair, périmé après 30 s sans nouvelles.
+  if (a.remote) {
+    const up = Date.now() - (a.remoteSeen || 0) < 30_000;
+    return { ...a, online: up, status: up ? a.remoteStatus || "idle" : "offline", project: a.project || null };
+  }
   const serverUp = isAlive(a.pid) && Date.now() - (a.lastSeen || 0) < HEARTBEAT_STALE_MS;
   const sessionUp = isAlive(a.claudePid);
   let status = serverUp ? (a.state === "busy" ? "busy" : "idle") : sessionUp ? "disconnected" : "offline";
@@ -266,6 +271,13 @@ export function send({ from, to, text, type = "request", reply_to = null, skills
   return msg;
 }
 
+// Message reçu d'une autre machine : nouvel id local (les curseurs de livraison avancent par id), rid = id d'origine.
+export function receive(m) {
+  const msg = { ...m, id: nextId() };
+  fs.appendFileSync(LOG, JSON.stringify(msg) + "\n");
+  return msg;
+}
+
 // Garde-fou anti-boucle : trop de messages entre agents sans intervention humaine.
 export function loopGuard(project) {
   const since = Date.now() - LOOP_WINDOW_MS;
@@ -375,6 +387,18 @@ export function updateTask(project, id, patch) {
 }
 
 // Cartes dont dépend `t` et qui ne sont pas encore terminées.
+// Cartes reçues d'une autre machine : la version la plus récente (updated) l'emporte.
+export function mergeTasks(project, items) {
+  return mutate(tasksFile(project), [], (all) => {
+    let n = 0;
+    for (const t of items) {
+      const cur = all.find((x) => x.id === t.id);
+      if (!cur) { all.push(t); n++; } else if ((t.updated || "") > (cur.updated || "")) { Object.assign(cur, t); n++; }
+    }
+    return n;
+  });
+}
+
 export function openDeps(project, t, all = tasks(project)) {
   return (t.depends_on || []).map((d) => all.find((x) => x.id === Number(d))).filter((d) => d && d.status !== "done");
 }
@@ -438,6 +462,20 @@ export function notifyContractChange(project, key, by) {
   const who = [...new Set(tasks(project).filter((t) => t.contract === k && t.status !== "done" && t.assignee !== by).map((t) => t.assignee))];
   if (who.length) send({ from: by || "bridge", to: who, type: "request", project, text: `Le contrat a changé. Adapte ton travail.\n\n${contractText(project, k)}` });
   return who;
+}
+
+export const noteMeta = (project) => readJson(path.join(notesDir(project), "_meta.json"), {});
+
+// Note reçue d'une autre machine : garde la date et la version d'origine, pour ne pas la renvoyer en écho.
+export function noteReplace(project, key, content, { by = null, at, v = 1 }) {
+  const d = notesDir(project);
+  const k = slug(key);
+  const cur = noteMeta(project)[k];
+  if (cur && (cur.at || "") >= (at || "")) return false;
+  fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, `${k}.md`), content);
+  mutate(path.join(d, "_meta.json"), {}, (meta) => { meta[k] = { by, at, v }; });
+  return true;
 }
 
 export function noteDelete(project, key) {

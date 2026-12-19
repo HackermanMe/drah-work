@@ -14,7 +14,7 @@ function AgentCard({ a, onOpen }: { a: Agent; onOpen: () => void }) {
         <Avatar name={a.name} agent={a} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[13.5px] font-semibold">{a.name}</span>
-          <span className="block text-[12px] text-ink-3">{a.lead ? "Chef d'équipe" : STATUS[a.status].label}{a.cost > 0 && ` · ${money(a.cost)}`}</span>
+          <span className="block text-[12px] text-ink-3">{a.lead ? "Chef d'équipe" : STATUS[a.status].label}{a.remote && ` · sur ${a.remote}`}{a.cost > 0 && ` · ${money(a.cost)}`}</span>
         </span>
       </button>
       {active && (
@@ -52,7 +52,7 @@ function Drawer({ name, onClose }: { name: string | null; onClose: () => void })
     setMsg("");
   };
   return (
-    <Dialog open={!!name} onClose={onClose} width="max-w-3xl" title={a.name} description={<span className="font-mono text-[12px]">{shortPath(a.cwd)}</span>}
+    <Dialog open={!!name} onClose={onClose} width="max-w-3xl" title={a.name} description={a.remote ? `Tourne sur la machine « ${a.remote} »` : <span className="font-mono text-[12px]">{shortPath(a.cwd)}</span>}
       footer={a.hosted && (
         <>
           <Button variant="ghost" onClick={() => run(actions.control(a.name, "restart"), "Redémarré.")}><RotateCcw size={13} />Redémarrer</Button>

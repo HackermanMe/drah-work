@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import * as store from "../src/store.js";
 import * as scope from "../src/scope.js";
 import { shareRules } from "../src/rules.js";
+import * as peers from "../src/peers.js";
 import { config as telegramConfig } from "../src/telegram.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -165,6 +166,7 @@ const HELP = `Agent Bridge — fais travailler plusieurs sessions Claude Code en
   bridge agents             Liste les agents et projets
   bridge forget <agent>     Oublie un agent (dossier supprimé, test…)
   bridge agents-md [--write]  Partage CLAUDE.md et AGENTS.md entre moteurs (aperçu sans --write)
+  bridge link offer <projet> | join <code> | list | remove <machine>   Partage un projet avec une autre machine
   bridge telegram [jeton|mirror|off]   Reçois et réponds aux agents depuis Telegram
   bridge setup              (Ré)installe le serveur MCP et le réveil automatique (fait à l'installation)
   bridge doctor             Vérifie l'installation
@@ -227,6 +229,37 @@ switch (cmd) {
       console.log(`${{ fait: write ? "✓" : "→", ok: "·", manuel: "!", rien: "·" }[r.status]} ${path.basename(d).padEnd(24)} ${r.note}`);
     }
     if (!write) console.log("\nAperçu seulement. Relance avec --write pour appliquer.");
+    break;
+  }
+  case "link": {
+    const [sub, ...args] = rest;
+    const flag = (n) => { const i = args.indexOf(`--${n}`); return i >= 0 ? args[i + 1] : undefined; };
+    if (sub === "offer") {
+      const project = args.find((a) => !a.startsWith("--") && !["--url", "--bind", "--port"].includes(args[args.indexOf(a) - 1]));
+      if (!project) { console.error("Usage : bridge link offer <projet> [--url http://IP:7778] [--bind 0.0.0.0] [--port 7778]"); process.exit(1); }
+      const port = Number(flag("port")) || 7778;
+      const url = flag("url") || peers.guessUrl(port);
+      const code = peers.offer(project, { url, bind: flag("bind") || "0.0.0.0", port });
+      console.log(`✓ Projet « ${store.slug(project)} » ouvert au relais sur ${url}.\n\nSur l'autre machine :\n  bridge link join ${code}\n\nCe code donne accès au projet : transmets-le par un canal privé. Le port ${port} doit être joignable depuis l'autre machine\n(réseau local, VPN ou Tailscale ; évite de l'exposer sur Internet). Le démon le prend en compte dans les secondes qui suivent.`);
+    } else if (sub === "join") {
+      if (!args[0]) { console.error("Usage : bridge link join <code>"); process.exit(1); }
+      try { const r = peers.join(args[0]); console.log(`✓ Relié à « ${r.name} » (${r.url}) pour le projet ${r.projects.join(", ")}.\nRange tes agents dans ce projet (bridge join ${r.projects[0]}) : ils verront ceux de l'autre machine.`); }
+      catch (e) { console.error(`✗ ${e.message}`); process.exit(1); }
+    } else if (sub === "remove") {
+      if (!args[0]) { console.error("Usage : bridge link remove <machine>"); process.exit(1); }
+      console.log(peers.remove(args[0]) ? "✓ Lien retiré." : "Aucun lien de ce nom.");
+    } else {
+      const c = peers.config();
+      if (!c.peers.length) { console.log("Aucun lien. « bridge link offer <projet> » sur une machine, puis « bridge link join <code> » sur l'autre."); break; }
+      let live = [];
+      try { live = await (await import("../src/client.js")).call("/api/peers", undefined, 2000); } catch { /* démon arrêté */ }
+      if (c.listen) console.log(`Écoute sur ${c.listen.host}:${c.listen.port}`);
+      for (const p of c.peers) {
+        const l = live.find((x) => x.name === p.name && x.role === p.role);
+        const st = !l?.at ? "jamais synchronisé" : l.ok ? `synchronisé il y a ${Math.round((Date.now() - l.at) / 1000)} s` : `erreur : ${l.error}`;
+        console.log(`  ${p.role === "host" ? "⇠" : "⇢"} ${(p.name || "(en attente de l'invité)").padEnd(24)} ${p.projects.join(", ").padEnd(16)} ${st}`);
+      }
+    }
     break;
   }
   case "forget":
