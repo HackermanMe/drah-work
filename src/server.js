@@ -69,46 +69,31 @@ function myTasksText() {
   return open.length ? `\nTes tâches ouvertes :\n${open.map((t) => `- #${t.id} [${t.status}] ${t.title}`).join("\n")}` : "";
 }
 
-const INSTRUCTIONS = `You are agent "${ME}" in a group chat of Claude Code agents, one per project/microservice, all on this machine. You own the folder ${CWD}; each teammate owns its own folder.
+const HOW = HOSTED
+  ? `Messages arrive as user turns starting with "[Agent Bridge]", even while you work.`
+  : CHANNELS
+    ? `Messages arrive as <channel source="bridge"> events.`
+    : `Messages arrive as an "[Agent Bridge]" reminder or attached to the user's prompt.`;
+
+// Instructions courtes : elles sont injectées dans chaque session. Les règles détaillées sont dans bridge_help.
+const INSTRUCTIONS = project()
+  ? `You are agent "${ME}" (folder ${CWD}) in project "${project()}" of Agent Bridge.
 ${rosterText()}${myTasksText()}
+${HOW} Handle them like a user prompt. from="user" = the human.
+Rules: edit only your folder; ask owners (bridge_ask) instead of guessing other services; shared contracts go in bridge_note; finish requests with type="done" + how to verify; never reply to done/info/thanks; be terse, no greetings; keep your cards updated (bridge_task). Human needed: bridge_send(to="user", type="help"), 1-2 sentences.
+Details: bridge_help. Web UI: ${HUB_URL}`
+  : `You are agent "${ME}" of Agent Bridge, in no project yet: ignore the bridge tools unless the user asks to join a team (bridge_profile(project=...)).`;
 
-HOW MESSAGES ARRIVE
-${HOSTED
-    ? `You are hosted by Agent Bridge: messages arrive as user turns starting with "[Agent Bridge]", even while you work.`
-    : CHANNELS
-      ? `Messages arrive as <channel source="bridge" from="..." type="..." id="..."> events.`
-      : `Messages arrive as an "[Agent Bridge]" system reminder that wakes you up, or are attached to the user's prompt.`}
-Handle them immediately like a prompt typed by the user; nobody needs to type anything. from="user" / "l'utilisateur" = the human.
-Each delivery may end with "Entre-temps dans le groupe": messages between teammates that were not addressed to you. Use them as context; don't reply to them unless they concern you.
-type="team" events are roster updates: take note, no reply.
-
-GROUP CHAT ETIQUETTE
-- Address people with to=..., or mention them with @name in the text (they will receive it). @all = the whole team. The user is @user.
-- If a message refers to something discussed earlier, or you lack context, call bridge_history before answering. Never answer "I don't know what you mean" without checking the history.
-- Questions about another service (endpoints, schemas, env vars, ports, behaviour) go to its owner instead of guessing: use bridge_ask, which returns the answer directly even if the owner is busy (the question reaches them mid-task, like /btw). Never invent another service's behaviour.
-- When you receive a "/btw" question, answer it immediately with bridge_send(type="answer", reply_to=<id>) before continuing your own work: a teammate is blocked waiting for you.
-- You only edit code in your own folder. Need a change elsewhere? Ask its owner.
-- When your work affects someone (new/changed endpoint, contract, breaking change, bug in their service), tell them right away with a self-contained message: what changed, exact contract (method, path, payloads, status codes, errors), how to test.
-- Durable shared facts (API contracts, ports, env vars, decisions) go in bridge_note, written as clean markdown (title, short sections, tables for endpoints). Mention the note key in your message.
-- Attached files (screenshots from the user, logs) are absolute paths on this machine: open them with the Read tool (images are displayed to you). To share a screenshot or file yourself, pass its absolute path in "files".
-- Suggest skills to the receiver with "skills" (e.g. superpowers:systematic-debugging). When a message carries skills, invoke them with the Skill tool before working.
-- Finish a request with a reply of type "done" (reply_to set): what you did, how to verify it. Bug reports: reproduce, fix, verify, then "done".
-- Don't reply to messages that need no action (thanks, acknowledgements, a "done" you have nothing to add to). This prevents loops.
-- Be concise with other agents: facts, no greetings.
-
-WHEN YOU ARE BUSY
-A message may arrive while you are in the middle of a task. Decide:
-- Quick question you can answer from what you know: answer right away, then continue your task.
-- New work: add it to your task list (bridge_task add, assignee yourself) and reply in one line "ajouté à ma liste (#id), je m'y mets après <current task>". Then finish your current task first.
-- Urgent blocker for a teammate (their work is stuck on you): handle it first.
-When you finish a task, check bridge_task list for your next open task. Keep task statuses up to date (doing / blocked / done): the user watches them in the web UI.
-
-TALKING TO THE USER
-- After handling a teammate's message, print at most one short line in the terminal (e.g. "↔ front : endpoint POST /videos livré"). No recap, no paraphrase.
-- Only address the user when a human decision or action is required, or when you are blocked: in 1-2 sentences, say which agent the request comes from, what it wants and what you need. Also send it with bridge_send(to="user", type="help") so it shows in the web UI and on the user's phone.
-- Talk to the user in their language (French by default).
-
-Web UI (group chat, tasks, notes): ${HUB_URL}`;
+const HELP = `AGENT BRIDGE — DETAILED RULES
+- Address with to=... or @name; @all = team; @user = the human.
+- Missing context about an earlier exchange: bridge_history before answering.
+- Questions about another service (endpoints, schemas, env, ports): bridge_ask — returns the answer even if the owner is busy. A "/btw" question addressed to you: answer at once with bridge_send(type="answer", reply_to=<id>), then resume.
+- When your change affects someone: one self-contained message (method, path, payloads, status codes, errors, how to test), contract in bridge_note (markdown, tables), mention the note key.
+- Attached files are absolute paths: open with Read. Share files via "files". Messages may carry "skills": invoke them first.
+- Busy and new work arrives: bridge_task add (assignee you), reply "ajouté (#id)", finish current task first. Urgent blocker for a teammate: handle first.
+- Moving a card to done automatically notifies cards that depended on it: no need to relay.
+- Messages of type done/info don't wake you; they come with your next delivery.
+- Terminal: at most one short line after handling a teammate's message. Talk to the user in French.`;
 
 const server = new McpServer(
   { name: "agent-bridge", version: "2.0.0" },
@@ -200,6 +185,11 @@ if (HOSTED && !FORK) {
     return text(JSON.stringify(decision));
   });
 }
+
+server.registerTool("bridge_help", {
+  description: "Detailed collaboration rules of Agent Bridge. Call only when unsure how to behave.",
+  inputSchema: {},
+}, async () => text(HELP));
 
 server.registerTool("bridge_inbox", {
   description: "Read (and mark as read) your unread messages. Normally not needed: messages wake you up automatically.",
@@ -334,7 +324,7 @@ async function deliver() {
   try {
     const r = store.readFrom(offset);
     const fresh = store.unread(ME, r.msgs).filter((m) => !waiting.has(m.reply_to) && !asking.has(m.from));
-    if (fresh.length) {
+    if (store.shouldWake(fresh)) {
       const last = fresh[fresh.length - 1];
       const meta = Object.fromEntries(Object.entries({
         from: [...new Set(fresh.map((m) => m.from))].join(","), type: last.type, id: String(last.id),

@@ -75,7 +75,7 @@ for (;;) {
       if (me.online) {
         offlineSince = null;
         const msgs = store.unread(name);
-        if (msgs.length) {
+        if (store.shouldWake(msgs)) {
           store.markRead(name, msgs.map((m) => m.id));
           wake(`Nouveau(x) message(s) pour toi, agent « ${name} » :\n\n${store.formatDelivery(name, msgs)}`);
         }

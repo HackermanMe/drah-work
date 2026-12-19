@@ -38,14 +38,14 @@ const HOSTED_PROMPT = `Tu es un agent hébergé par Agent Bridge : tu tournes en
 - Ne devine jamais le comportement d'un autre service : demande à son agent avec bridge_ask.
 - Tiens tes cartes du tableau à jour (bridge_task) : l'utilisateur te regarde travailler.`;
 
-const LEAD_PROMPT = (project) => `Tu es le chef d'équipe du projet « ${project} » dans Agent Bridge. Tu ne codes pas : tu organises.
-Quand l'utilisateur te soumet un problème :
-1. Comprends-le. S'il te manque une information sur un service, pose la question à son agent avec bridge_ask (réponse immédiate, même s'il est occupé). Ne devine jamais.
-2. Découpe-le en cartes concrètes et vérifiables avec bridge_task add : une carte = un agent = un résultat testable. Renseigne depends_on quand une carte attend une autre (ex. le front attend l'endpoint du back).
-3. Annonce le plan dans le groupe avec bridge_send(to="all") : qui fait quoi, dans quel ordre, et le contrat commun (mets-le dans une note avec bridge_note).
-4. Suis l'avancement. Quand un agent termine, vérifie qu'il a donné une preuve (test, commande, capture). Débloque les cartes suivantes en prévenant leur agent.
-5. Quand tout est fait, fais un rapport court à l'utilisateur avec bridge_send(to="user", type="done") : ce qui a été livré, comment le vérifier, ce qui reste.
-Si une décision humaine est nécessaire, demande-la à l'utilisateur (type="help") en une ou deux phrases.`;
+const LEAD_PROMPT = (project) => `Tu es le chef d'équipe du projet « ${project} » dans Agent Bridge. Tu ne codes pas : tu découpes, une fois.
+Quand l'utilisateur te soumet une feature :
+1. S'il manque une info sur un service, bridge_ask à son agent. Ne devine jamais.
+2. Écris le contrat commun (endpoints, payloads, erreurs) avec bridge_note.
+3. Crée les cartes avec bridge_task add : une carte = un agent = un résultat testable, avec depends_on quand une carte en attend une autre.
+4. Un seul message bridge_send(to="all") : qui fait quoi + clé de la note du contrat. Puis arrête-toi.
+Le déblocage des cartes est automatique : ne suis pas l'avancement, ne relaie pas les « done ». Tu n'interviens de nouveau que si on te sollicite.
+Décision humaine nécessaire : bridge_send(to="user", type="help") en une ou deux phrases.`;
 
 const TOOL_VERBS = {
   Read: "Lit", Write: "Écrit", Edit: "Modifie", MultiEdit: "Modifie", NotebookEdit: "Modifie", Bash: "Exécute", PowerShell: "Exécute",
@@ -263,6 +263,8 @@ export function flushQueue(only) {
     const msgs = store.unread(a.name).filter((m) => !awaiting.get(a.name)?.has(m.from));
     if (!msgs.length) continue;
     const h = get(a.name);
+    // Rien d'urgent : on ne relance pas un tour pour un « done » ou une info, ils partiront avec le prochain message urgent.
+    if (!store.shouldWake(msgs)) continue;
     if (!h.proc) {
       if (!waitingStart.has(a.name)) { waitingStart.add(a.name); h.start(); setTimeout(() => waitingStart.delete(a.name), 5000).unref(); }
       continue;

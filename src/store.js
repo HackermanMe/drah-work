@@ -293,6 +293,11 @@ export function unread(name, msgs = allMessages()) {
   return msgs.filter((m) => isFor(m, name) && m.id > c.since && !c.done.has(m.id));
 }
 
+// Messages qui justifient de réveiller un agent (un tour LLM complet). Les autres (done, info) attendent son prochain tour.
+const URGENT = new Set(["request", "question", "answer", "bug", "help"]);
+export const isUrgent = (m) => m.from === "user" || m.btw || URGENT.has(m.type);
+export const shouldWake = (msgs) => msgs.some(isUrgent);
+
 export function markRead(name, ids) {
   if (!ids.length) return;
   const c = cursor(name);
@@ -328,7 +333,8 @@ export function formatDelivery(name, msgs, all = allMessages()) {
       : "";
     return `Message #${m.id} de ${from} (${m.type}${extra ? ` ; ${extra}` : ""}) :\n${m.text}${urgent}`;
   }).join("\n\n");
-  const context = ctx.length
+  // Contexte du groupe : désactivé par défaut (coûteux en tokens), BRIDGE_GROUP_CONTEXT=1 pour le réactiver.
+  const context = ctx.length && process.env.BRIDGE_GROUP_CONTEXT === "1"
     ? `\n\nEntre-temps dans le groupe (pour info, ne réponds pas sauf si ça te concerne) :\n${ctx.map((m) => `- ${m.from} → ${m.to.join(", ") || "?"} : ${clip(m.text.replace(/\s+/g, " "), 220)}`).join("\n")}`
     : "";
   return body + context;

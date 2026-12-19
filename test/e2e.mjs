@@ -110,8 +110,7 @@ await front.call("bridge_send", { to: "shop-api", text: "Merci, @shop-worker peu
 const woke = await waiting;
 assert.equal(woke.code, 2, "le hook doit réveiller Claude (exit 2)");
 assert.match(woke.stderr, /traiter la file des uploads/);
-assert.match(woke.stderr, /Entre-temps dans le groupe/);
-assert.match(woke.stderr, /Contrat publié/);
+assert.doesNotMatch(woke.stderr, /Entre-temps dans le groupe/, "contexte de groupe désactivé par défaut (tokens)");
 
 // Hook prompt : messages arrivés entre deux prompts joints au prompt suivant.
 await front.call("bridge_send", { to: "shop-worker", text: "Pense au retry" });
@@ -132,6 +131,7 @@ assert.match((await front.client.callTool({ name: "bridge_send", arguments: { to
 await back.call("bridge_note", { action: "set", key: "API contract", content: "# Contrat\nPOST /videos" });
 assert.match(await front.call("bridge_note", { action: "get", key: "api-contract" }), /POST \/videos/);
 assert.match(await front.call("bridge_note", { action: "list" }), /par shop-api/);
+
 
 // Livraison différée : message envoyé pendant que le destinataire est hors ligne.
 await back.client.close();
