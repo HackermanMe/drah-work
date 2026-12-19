@@ -1,6 +1,6 @@
 // Colonne des projets : repliable (Ctrl+B), voyants d'équipe, création de projet, Telegram, thème.
 import { useState } from "react";
-import { FolderPlus, Moon, PanelLeftClose, PanelLeftOpen, Search, Send, Sun, WifiOff } from "lucide-react";
+import { FolderPlus, Trash2, Moon, PanelLeftClose, PanelLeftOpen, Search, Send, Sun, WifiOff } from "lucide-react";
 import { actions, selectProject, useStore } from "../lib/api";
 import { cn } from "../lib/util";
 import { IconButton, Kbd, inputCls, run } from "./ui";
@@ -52,8 +52,14 @@ export function Sidebar({ collapsed, onToggle, onTelegram, onPalette, dark, onTh
           const crew = hub.agents.filter((a) => a.project === p);
           const working = crew.filter((a) => a.status === "busy" || a.status === "starting").length;
           const waiting = hub.approvals.filter((x) => crew.some((a) => a.name === x.agent)).length;
+          const remove = () => {
+            if (!confirm(`Supprimer le projet « ${p} » ?\n\nSes cartes, ses contrats et son chef d'équipe sont supprimés. Ses agents et leurs dossiers sont conservés, sans projet.`)) return;
+            run(actions.deleteProject(p), "Projet supprimé.");
+            if (p === current) selectProject(null);
+          };
           return (
-            <button key={p} onClick={() => selectProject(p)} title={p}
+            <div key={p} className="group relative">
+            <button onClick={() => selectProject(p)} title={p}
               className={cn("group mb-0.5 flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors",
                 p === current ? "bg-accent-soft text-ink" : "text-ink-2 hover:bg-sunken hover:text-ink", collapsed && "justify-center")}>
               <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-md text-[12px] font-semibold uppercase",
@@ -68,6 +74,8 @@ export function Sidebar({ collapsed, onToggle, onTelegram, onPalette, dark, onTh
               )}
               {waiting > 0 && <span className="flex size-5 items-center justify-center rounded-full bg-alert text-[11px] font-semibold text-white" title="Autorisations en attente">{waiting}</span>}
             </button>
+            {!collapsed && <IconButton label={`Supprimer le projet ${p}`} onClick={remove} className="absolute right-1.5 top-1/2 -translate-y-1/2 opacity-0 focus-visible:opacity-100 group-hover:opacity-100"><Trash2 size={14} /></IconButton>}
+            </div>
           );
         })}
 

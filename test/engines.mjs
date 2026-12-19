@@ -101,5 +101,18 @@ assert.ok(!cs.args.includes("--teammate-mode") && !cs.teams, "désactivé par d�
 assert.equal(store.agent(runtime.launch({ cwd: mk("gem2"), engine: "gemini", teams: true, start: false })).teams, false, "réservé à Claude");
 runtime.stopAll();
 
+// ---- Suppression d'un projet : agents conservés, chef, cartes et contrats supprimés
+const keep = runtime.launch({ cwd: mk("garde"), project: "jetable", start: false });
+const lead = runtime.ensureLead("jetable");
+store.addTask("jetable", { title: "x", assignee: keep, created_by: "user" });
+store.noteSet("jetable", "contrat", "# c");
+const del = store.deleteProject("jetable");
+assert.deepEqual(del.kept, [keep]);
+assert.deepEqual(del.removed, [lead]);
+assert.ok(!store.projects().jetable && store.agent(keep) && !store.agent(lead));
+assert.equal(store.agent(keep).project, null);
+assert.equal(store.tasks("jetable").length, 0);
+assert.equal(store.noteGet("jetable", "contrat"), null);
+
 console.log("✓ engines OK");
 process.exit(0);

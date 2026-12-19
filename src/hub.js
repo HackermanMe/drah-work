@@ -204,7 +204,10 @@ async function handle(req, res) {
     case "POST /api/projects":
       if (!b.name?.trim()) return json(res, 400, { error: "Donne un nom au projet." });
       return json(res, 200, { project: store.createProject(b.name) });
-    case "DELETE /api/projects": store.deleteProject(b.name); return json(res, 200, {});
+    case "DELETE /api/projects": {
+      for (const a of store.agents().filter((x) => x.project === store.slug(b.name) && x.lead)) runtime.get(a.name).stop();
+      return json(res, 200, store.deleteProject(b.name));
+    }
     case "POST /api/members": {
       const a = store.agent(b.agent);
       if (!a) return json(res, 404, { error: "Agent inconnu." });

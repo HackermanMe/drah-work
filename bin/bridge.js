@@ -172,6 +172,7 @@ const HELP = `Agent Bridge — fais travailler plusieurs sessions Claude Code en
   bridge log [n]            Derniers messages
   bridge agents             Liste les agents et projets
   bridge forget <agent>     Oublie un agent (dossier supprimé, test…)
+  bridge delete-project <projet>   Supprime un projet (cartes, contrats, chef) ; ses agents restent
   bridge agents-md [--write]  Partage CLAUDE.md et AGENTS.md entre moteurs (aperçu sans --write)
   bridge link offer <projet> | join <code> | list | remove <machine>   Partage un projet avec une autre machine
   bridge telegram [jeton|invite|mirror|off]   Reçois et réponds aux agents depuis Telegram
@@ -267,6 +268,12 @@ switch (cmd) {
         console.log(`  ${p.role === "host" ? "⇠" : "⇢"} ${(p.name || "(en attente de l'invité)").padEnd(24)} ${p.projects.join(", ").padEnd(16)} ${st}`);
       }
     }
+    break;
+  }
+  case "delete-project": {
+    if (!rest[0] || !store.projects()[store.slug(rest[0])]) { console.error("Usage : bridge delete-project <projet> (voir « bridge agents »)"); process.exit(1); }
+    const r = store.deleteProject(rest[0]);
+    console.log(`✓ Projet « ${store.slug(rest[0])} » supprimé, avec ses cartes et ses contrats.${r.kept.length ? ` Agents conservés, sans projet : ${r.kept.join(", ")}.` : ""}\n  (Si le démon tourne et qu'un chef d'équipe était actif : bridge stop puis bridge.)`);
     break;
   }
   case "forget":

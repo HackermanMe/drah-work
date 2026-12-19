@@ -207,8 +207,19 @@ export function leaveProject(cwd) {
   if (wasMember) scope.disable(cwd);
 }
 
+// Supprime un projet : ses agents restent, sortis du projet ; son chef d'équipe, ses cartes et ses contrats disparaissent.
 export function deleteProject(project) {
-  mutate(PROJECTS, {}, (all) => { delete all[project]; });
+  const p = slug(project);
+  const before = agents();
+  const members = projects()[p]?.members || [];
+  mutate(PROJECTS, {}, (all) => { delete all[p]; });
+  for (const m of members) scope.disable(m);
+  const gone = before.filter((a) => a.project === p && (a.lead || a.remote)).map((a) => a.name);
+  for (const n of gone) forgetAgent(n);
+  fs.rmSync(tasksFile(p), { force: true });
+  fs.rmSync(notesDir(p), { recursive: true, force: true });
+  if (fs.existsSync(path.join(LEADS, p))) fs.rmSync(path.join(LEADS, p), { recursive: true, force: true });
+  return { kept: before.filter((a) => a.project === p && !a.lead && !a.remote).map((a) => a.name), removed: gone };
 }
 
 export function teammates(name) {

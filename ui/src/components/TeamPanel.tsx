@@ -53,11 +53,11 @@ function Drawer({ name, onClose }: { name: string | null; onClose: () => void })
   };
   return (
     <Dialog open={!!name} onClose={onClose} width="max-w-3xl" title={a.name} description={a.remote ? `Tourne sur la machine « ${a.remote} »` : <span className="font-mono text-[12px]">{shortPath(a.cwd)}</span>}
-      footer={a.hosted && (
+      footer={(
         <>
-          <Button variant="ghost" onClick={() => run(actions.control(a.name, "restart"), "Redémarré.")}><RotateCcw size={13} />Redémarrer</Button>
-          <Button variant="ghost" onClick={() => run(actions.control(a.name, "open", { how: "vscode" }))}><FolderOpen size={13} />Ouvrir dans VS Code</Button>
-          <Button variant="danger" onClick={() => { run(actions.control(a.name, "forget")); onClose(); }}><Square size={13} />Retirer</Button>
+          {a.hosted && <Button variant="ghost" onClick={() => run(actions.control(a.name, "restart"), "Redémarré.")}><RotateCcw size={13} />Redémarrer</Button>}
+          {!a.remote && <Button variant="ghost" onClick={() => run(actions.control(a.name, "open", { how: "vscode" }))}><FolderOpen size={13} />Ouvrir dans VS Code</Button>}
+          <Button variant="danger" onClick={() => { if (confirm(`Retirer l'agent « ${a.name} » ? Son dossier n'est pas touché.`)) { run(actions.control(a.name, "forget"), "Agent retiré."); onClose(); } }}><Square size={13} />Retirer</Button>
         </>
       )}>
       {a.hosted && (
