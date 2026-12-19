@@ -20,9 +20,9 @@ const calls = () => (fs.existsSync(process.env.FAKE_OUT) ? fs.readFileSync(proce
 const until = async (fn, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await new Promise((r) => setTimeout(r, 50)); } throw new Error("délai dépassé"); };
 const answers = (name) => store.readFrom(0).msgs.filter((m) => m.from === name && m.type === "answer");
 
-async function ask(name, text) {
+async function ask(name, text, files = []) {
   const before = answers(name).length;
-  store.send({ from: "user", to: [name], text, type: "request" });
+  store.send({ from: "user", to: [name], text, type: "request", files });
   runtime.flushQueue(name);
   await until(() => answers(name).length > before && runtime.get(name).state === "idle" && !runtime.get(name).proc);
   return answers(name).at(-1);
@@ -72,8 +72,14 @@ assert.ok(cfg.some((v) => v.startsWith("mcp_servers.bridge.env={") && v.includes
 assert.equal(c[0].args.at(-1), "-", "le prompt est lu sur stdin");
 assert.ok(!c[0].args.includes("resume"));
 assert.equal(store.agent(x).sessionId, "codex-thread-1");
-await ask(x, "Merci, ajoute les tests");
+const shot = path.join(tmp, "capture.png"), log = path.join(tmp, "erreur.log");
+fs.writeFileSync(shot, "png"); fs.writeFileSync(log, "trace");
+await ask(x, "Merci, ajoute les tests", [shot, log]);
 c = calls().slice(2);
+assert.ok(c[1].args.includes(`--image=${shot}`), "l'image part comme pièce jointe Codex");
+assert.ok(!c[1].args.some((v) => v.includes("erreur.log") && v.startsWith("--image")), "un document n'est pas une image");
+assert.equal(c[1].args.at(-1), "-", "le prompt reste lu sur stdin");
+assert.match(c[1].prompt, /erreur\.log/, "le chemin du document reste dans le message");
 const i = c[1].args.indexOf("resume");
 assert.ok(i > 0 && c[1].args[i + 1] === "codex-thread-1", "reprise du fil Codex");
 

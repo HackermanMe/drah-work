@@ -50,7 +50,9 @@ const GEMINI_APPROVAL = { bypassPermissions: "yolo", auto: "yolo", plan: "plan",
 const CODEX_SANDBOX = { bypassPermissions: "danger-full-access", plan: "read-only", default: "read-only", acceptEdits: "workspace-write", auto: "workspace-write" };
 
 // Commande d'un tour. Le prompt passe par stdin : pas de limite de longueur ni de guillemets à échapper.
-export function turnCommand(engine, { cwd, server, env, model, mode, resume }) {
+const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
+
+export function turnCommand(engine, { cwd, server, env, model, mode, resume, files = [] }) {
   const { cmd, pre, shell } = resolveBin(engine);
   let args;
   if (engine === "gemini") {
@@ -66,7 +68,9 @@ export function turnCommand(engine, { cwd, server, env, model, mode, resume }) {
       ...c("mcp_servers.bridge.default_tools_approval_mode", '"approve"'),
       ...c("project_doc_fallback_filenames", JSON.stringify(["CLAUDE.md"])),
       ...c("sandbox_mode", JSON.stringify(CODEX_SANDBOX[mode] || "workspace-write")), ...c("approval_policy", '"never"'),
-      ...(model ? ["-m", model] : []), "-"];
+      ...(model ? ["-m", model] : []),
+      // Images jointes : vues par le modèle. Forme « --image=… » : « -i » prend plusieurs valeurs et avalerait le « - » final.
+      ...files.filter((f) => IMAGE.test(f) && fs.existsSync(f)).map((f) => `--image=${f}`), "-"];
   }
   return { cmd, args, shell };
 }

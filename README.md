@@ -41,6 +41,7 @@ Un agent lancé depuis l'interface peut tourner sur **Claude Code**, **Gemini CL
 - Ces moteurs travaillent par tours (un processus par tour) et ne peuvent pas demander d'autorisation en cours de route : le mode choisi fixe ce qu'ils ont le droit de faire. En Auto, Gemini est sans restriction et Codex travaille dans le dossier, sous sandbox.
 - Consignes de projet : Codex lit `AGENTS.md`, ou `CLAUDE.md` s'il n'y en a pas ; Gemini lit `GEMINI.md`, `AGENTS.md` et `CLAUDE.md`. Claude Code ne lit que `CLAUDE.md` : pour partager un seul fichier, lance `bridge agents-md` (aperçu) puis `bridge agents-md --write` : les consignes passent dans `AGENTS.md` et `CLAUDE.md` se limite à `@AGENTS.md`. Les dossiers qui ont déjà les deux fichiers sont signalés, pas modifiés.
 - Gemini reçoit le serveur du bridge par un fichier `.gemini/settings.json` écrit dans le dossier de l'agent : pense à l'ignorer dans git.
+- Fichiers joints : les images partent comme pièces jointes de Codex (`--image`), qui les voit ; Gemini et Codex reçoivent le chemin des autres documents pour les lire.
 - Le coût n'est pas suivi pour ces moteurs.
 
 ## Équipe native dans un agent
