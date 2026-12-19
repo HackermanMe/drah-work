@@ -358,8 +358,8 @@ export const TASK_STATUSES = ["todo", "doing", "review", "blocked", "done"];
 
 export const tasks = (project) => readJson(tasksFile(project), []);
 
-export function addTask(project, { title, details = "", assignee, created_by, depends_on = [], status = "todo" }) {
-  const t = { id: Math.floor(nextId() / 1000) % 1e7, title, details, assignee, created_by, status, depends_on,
+export function addTask(project, { title, details = "", assignee, created_by, depends_on = [], status = "todo", contract = null }) {
+  const t = { id: Math.floor(nextId() / 1000) % 1e7, title, details, assignee, created_by, status, depends_on, contract: contract && slug(contract),
     created: new Date().toISOString(), updated: new Date().toISOString() };
   mutate(tasksFile(project), [], (all) => { all.push(t); });
   return t;
@@ -369,7 +369,7 @@ export function updateTask(project, id, patch) {
   return mutate(tasksFile(project), [], (all) => {
     const t = all.find((x) => x.id === Number(id));
     if (!t) return null;
-    Object.assign(t, patch, { updated: new Date().toISOString() });
+    Object.assign(t, patch, patch.contract ? { contract: slug(patch.contract) } : {}, { updated: new Date().toISOString() });
     return { ...t };
   });
 }
@@ -418,10 +418,27 @@ export function noteSet(project, key, content, by = null) {
   fs.mkdirSync(d, { recursive: true });
   const k = slug(key);
   fs.writeFileSync(path.join(d, `${k}.md`), content);
-  mutate(path.join(d, "_meta.json"), {}, (meta) => { meta[k] = { by, at: new Date().toISOString() }; });
+  mutate(path.join(d, "_meta.json"), {}, (meta) => { meta[k] = { by, at: new Date().toISOString(), v: (meta[k]?.v || 0) + 1 }; });
   return k;
 }
 
+export const noteVersion = (project, key) => readJson(path.join(notesDir(project), "_meta.json"), {})[slug(key)]?.v || 0;
+
+// Contract-first : le contrat est joint tel quel (un appel d'outil de moins), coupé s'il est très long.
+export function contractText(project, key) {
+  const c = noteGet(project, key);
+  if (c === null) return `Contrat « ${key} » : pas encore écrit.`;
+  const v = noteVersion(project, key);
+  return `Contrat « ${slug(key)} » v${v} (fait foi ; s'il ne répond pas à ta question, demande puis fais compléter le contrat) :\n${c.length > 4000 ? `${c.slice(0, 4000)}…\n(suite : bridge_note get ${slug(key)})` : c}`;
+}
+
+// Un contrat a changé : prévient, sans LLM, l'agent de chaque carte ouverte qui en dépend.
+export function notifyContractChange(project, key, by) {
+  const k = slug(key);
+  const who = [...new Set(tasks(project).filter((t) => t.contract === k && t.status !== "done" && t.assignee !== by).map((t) => t.assignee))];
+  if (who.length) send({ from: by || "bridge", to: who, type: "request", project, text: `Le contrat a changé. Adapte ton travail.\n\n${contractText(project, k)}` });
+  return who;
+}
 
 export function noteDelete(project, key) {
   fs.rmSync(path.join(notesDir(project), `${slug(key)}.md`), { force: true });

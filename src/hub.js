@@ -252,8 +252,8 @@ async function handle(req, res) {
     // ---- tableau et notes ----
     case "POST /api/tasks": {
       if (!b.title?.trim() || !b.assignee) return json(res, 400, { error: "Titre et agent requis." });
-      const t = store.addTask(proj(b.project), { title: b.title.trim(), details: b.details || "", assignee: b.assignee, created_by: "user", depends_on: b.depends_on || [] });
-      store.send({ from: "user", to: [b.assignee], type: "request", project: proj(b.project), text: `Nouvelle carte #${t.id} pour toi : ${t.title}${t.details ? `\n${t.details}` : ""}` });
+      const t = store.addTask(proj(b.project), { title: b.title.trim(), details: b.details || "", assignee: b.assignee, created_by: "user", depends_on: b.depends_on || [], contract: b.contract || null });
+      store.send({ from: "user", to: [b.assignee], type: "request", project: proj(b.project), text: `Nouvelle carte #${t.id} pour toi : ${t.title}${t.details ? `\n${t.details}` : ""}${t.contract ? `\n\n${store.contractText(proj(b.project), t.contract)}` : ""}` });
       return json(res, 200, t);
     }
     case "POST /api/tasks/update": {
@@ -264,7 +264,11 @@ async function handle(req, res) {
     case "DELETE /api/tasks": store.deleteTask(proj(b.project), b.id); return json(res, 200, {});
     case "POST /api/notes":
       if (!b.key?.trim()) return json(res, 400, { error: "Titre requis." });
-      return json(res, 200, { key: store.noteSet(proj(b.project), b.key, b.content || "", "user") });
+    {
+      const key = store.noteSet(proj(b.project), b.key, b.content || "", "user");
+      store.notifyContractChange(proj(b.project), key, "user"); // l'utilisateur modifie un contrat : ses implémenteurs sont prévenus
+      return json(res, 200, { key });
+    }
     case "DELETE /api/notes": store.noteDelete(proj(b.project), b.key); return json(res, 200, {});
 
     // ---- Telegram, configurable depuis l'interface ----

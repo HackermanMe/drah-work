@@ -80,7 +80,7 @@ const INSTRUCTIONS = project()
   ? `You are agent "${ME}" (folder ${CWD}) in project "${project()}" of Agent Bridge.
 ${rosterText()}${myTasksText()}
 ${HOW} Handle them like a user prompt. from="user" = the human.
-Rules: edit only your folder; ask owners (bridge_ask) instead of guessing other services; shared contracts go in bridge_note; finish requests with type="done" + how to verify; never reply to done/info/thanks; be terse, no greetings; keep your cards updated (bridge_task). Human needed: bridge_send(to="user", type="help"), 1-2 sentences.
+Rules: edit only your folder; ask owners (bridge_ask) instead of guessing other services; contract-first: a cross-service change starts with its contract in bridge_note (producer writes it before coding), cards reference it (contract=key); code against the contract, ask only what it doesn't say, then get the answer written into it; finish requests with type="done" + how to verify; never reply to done/info/thanks; be terse, no greetings; keep your cards updated (bridge_task). Human needed: bridge_send(to="user", type="help"), 1-2 sentences.
 Details: bridge_help. Web UI: ${HUB_URL}`
   : `You are agent "${ME}" of Agent Bridge, in no project yet: ignore the bridge tools unless the user asks to join a team (bridge_profile(project=...)).`;
 
@@ -91,6 +91,7 @@ const HELP = `AGENT BRIDGE — DETAILED RULES
 - When your change affects someone: one self-contained message (method, path, payloads, status codes, errors, how to test), contract in bridge_note (markdown, tables), mention the note key.
 - Attached files are absolute paths: open with Read. Share files via "files". Messages may carry "skills": invoke them first.
 - Busy and new work arrives: bridge_task add (assignee you), reply "ajouté (#id)", finish current task first. Urgent blocker for a teammate: handle first.
+- Contract-first: the contract note is the single source of truth between services. Changing it (bridge_note set) bumps its version and automatically notifies owners of open cards that reference it: don't send a separate message.
 - Moving a card to done automatically notifies cards that depended on it: no need to relay.
 - Messages of type done/info don't wake you; they come with your next delivery.
 - Terminal: at most one short line after handling a teammate's message. Talk to the user in French.`;
@@ -252,7 +253,7 @@ server.registerTool("bridge_history", {
 });
 
 server.registerTool("bridge_task", {
-  description: "Kanban board of your project, watched live by the user. add: new card (assignee defaults to you; assigning a teammate notifies them; depends_on = ids of cards that must be done first). list: open cards (all=true to include done). update: status (todo|doing|review|blocked|done), title, details, assignee. Moving a card to done automatically notifies the owners of cards it was blocking.",
+  description: "Kanban board of your project, watched live by the user. add: new card (assignee defaults to you; assigning a teammate notifies them; depends_on = ids of cards that must be done first). list: open cards (all=true to include done). update: status (todo|doing|review|blocked|done), title, details, assignee. Moving a card to done automatically notifies the owners of cards it was blocking. contract = key of the bridge_note the card implements: it is sent with the card, and its owner is notified automatically when it changes.",
   inputSchema: {
     action: z.enum(["add", "list", "update"]),
     id: z.number().optional(),
@@ -261,27 +262,28 @@ server.registerTool("bridge_task", {
     assignee: z.string().optional(),
     status: z.enum(["todo", "doing", "review", "blocked", "done"]).optional(),
     depends_on: z.array(z.number()).optional(),
+    contract: z.string().optional().describe("Key of the contract note this card implements"),
     all: z.boolean().optional(),
   },
-}, async ({ action, id, title, details, assignee, status, depends_on, all }) => {
+}, async ({ action, id, title, details, assignee, status, depends_on, contract, all }) => {
   const p = project();
   if (!p) return fail("Rejoins d'abord un projet (bridge_profile project=...).");
   if (action === "list") {
     const list = store.tasks(p).filter((t) => all || t.status !== "done");
-    return text(list.length ? list.map((t) => `#${t.id} [${t.status}] ${t.title} — ${t.assignee} (par ${t.created_by})${t.depends_on?.length ? ` · attend ${t.depends_on.map((d) => `#${d}`).join(", ")}` : ""}${t.details ? `\n  ${t.details}` : ""}`).join("\n") : "Aucune carte ouverte.");
+    return text(list.length ? list.map((t) => `#${t.id} [${t.status}] ${t.title} — ${t.assignee} (par ${t.created_by})${t.depends_on?.length ? ` · attend ${t.depends_on.map((d) => `#${d}`).join(", ")}` : ""}${t.contract ? ` · contrat ${t.contract}` : ""}${t.details ? `\n  ${t.details}` : ""}`).join("\n") : "Aucune carte ouverte.");
   }
   if (action === "add") {
     if (!title) return fail("title requis.");
     const who = assignee || ME;
     if (who !== ME && !store.agent(who)) return fail(`Agent inconnu : ${who}`);
-    const t = store.addTask(p, { title, details, assignee: who, created_by: ME, depends_on: depends_on || [] });
+    const t = store.addTask(p, { title, details, assignee: who, created_by: ME, depends_on: depends_on || [], contract });
     const waitingOn = store.openDeps(p, t);
     if (who !== ME) store.send({ from: ME, to: [who], type: "request", project: p,
-      text: `Nouvelle carte #${t.id} pour toi : ${title}${details ? `\n${details}` : ""}${waitingOn.length ? `\n\nNe commence pas encore : elle attend ${waitingOn.map((d) => `#${d.id} « ${d.title} » (${d.assignee})`).join(", ")}. Tu seras prévenu.` : ""}` });
+      text: `Nouvelle carte #${t.id} pour toi : ${title}${details ? `\n${details}` : ""}${waitingOn.length ? `\n\nNe commence pas encore : elle attend ${waitingOn.map((d) => `#${d.id} « ${d.title} » (${d.assignee})`).join(", ")}. Tu seras prévenu.` : ""}${t.contract ? `\n\n${store.contractText(p, t.contract)}` : ""}` });
     return text(`Carte #${t.id} créée pour ${who}.`);
   }
   if (!id) return fail("id requis.");
-  const patch = Object.fromEntries(Object.entries({ title, details, assignee, status, depends_on }).filter(([, v]) => v !== undefined));
+  const patch = Object.fromEntries(Object.entries({ title, details, assignee, status, depends_on, contract }).filter(([, v]) => v !== undefined));
   const t = store.updateTask(p, id, patch);
   if (!t) return fail(`Carte #${id} introuvable.`);
   const unblocked = status === "done" ? store.notifyUnblocked(p, t, ME) : [];
@@ -308,7 +310,8 @@ server.registerTool("bridge_note", {
   if (action === "get") return text(store.noteGet(p, key) ?? `Note « ${key} » introuvable.`);
   if (content === undefined) return fail("content requis pour set.");
   const k = store.noteSet(p, key, content, ME);
-  return text(`Note « ${k} » enregistrée. Préviens les agents concernés si elle change leur travail.`);
+  const told = store.notifyContractChange(p, k, ME);
+  return text(`Note « ${k} » v${store.noteVersion(p, k)} enregistrée.${told.length ? ` Prévenus automatiquement : ${told.join(", ")}.` : ""}`);
 });
 
 // ---------- Push par channel (sessions lancées avec `bridge`) ----------
