@@ -9,6 +9,7 @@ export function LaunchDialog({ open, onClose }: { open: boolean; onClose: () => 
   const hub = useStore((s) => s.hub);
   const [folders, setFolders] = useState<Folder[]>([]);
   const [cwd, setCwd] = useState("");
+  const [engine, setEngine] = useState("claude");
   const [model, setModel] = useState("claude-sonnet-5-5");
   const [mode, setMode] = useState("auto");
   const [role, setRole] = useState("");
@@ -18,11 +19,13 @@ export function LaunchDialog({ open, onClose }: { open: boolean; onClose: () => 
   const launch = async () => {
     if (!cwd.trim()) return toast("Choisis un dossier ou colle son chemin.", "error");
     setBusy(true);
-    const r = await run(actions.launch({ cwd: cwd.trim(), model, permissionMode: mode, role: role.trim() || undefined }));
+    const r = await run(actions.launch({ cwd: cwd.trim(), engine, model, permissionMode: mode, role: role.trim() || undefined }));
     setBusy(false);
     if (r) { toast(`${r.name} démarre.`); setCwd(""); setRole(""); onClose(); }
   };
   const modeHint = hub?.permissionModes.find((m) => m.id === mode)?.hint;
+  const models = engine === "claude" ? hub?.models : hub?.engineModels?.[engine];
+  const pickEngine = (id: string) => { setEngine(id); setModel(id === "claude" ? "claude-sonnet-5-5" : ""); };
   return (
     <Dialog open={open} onClose={onClose} title="Lancer un agent" description="Un agent travaille dans un dossier de ton projet et rejoint la discussion."
       footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" disabled={busy} onClick={launch}><Rocket size={14} />Lancer</Button></>}>
@@ -41,15 +44,19 @@ export function LaunchDialog({ open, onClose }: { open: boolean; onClose: () => 
             </div>
           )}
         </div>
+        <label className="block text-[12.5px] font-medium text-ink-2">Moteur
+          <select className={cn(inputCls, "mt-1")} value={engine} onChange={(e) => pickEngine(e.target.value)}>{hub?.engines?.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select>
+        </label>
         <div className="grid grid-cols-2 gap-3">
           <label className="text-[12.5px] font-medium text-ink-2">Modèle
-            <select className={cn(inputCls, "mt-1")} value={model} onChange={(e) => setModel(e.target.value)}>{hub?.models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select>
+            <select className={cn(inputCls, "mt-1")} value={model} onChange={(e) => setModel(e.target.value)}>{models?.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select>
           </label>
           <label className="text-[12.5px] font-medium text-ink-2">Autorisations
             <select className={cn(inputCls, "mt-1")} value={mode} onChange={(e) => setMode(e.target.value)}>{hub?.permissionModes.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select>
           </label>
         </div>
         {modeHint && <p className="-mt-2 text-[12.5px] text-ink-3">{modeHint}</p>}
+        {engine !== "claude" && <p className="-mt-2 text-[12.5px] text-ink-3">Ce moteur ne peut pas demander d'autorisation en cours de tour : le mode fixe d'avance ce qu'il a le droit de faire.</p>}
         <label className="block text-[12.5px] font-medium text-ink-2">Rôle (facultatif)
           <input value={role} onChange={(e) => setRole(e.target.value)} placeholder="Détecté automatiquement depuis le dossier" className={cn(inputCls, "mt-1")} />
         </label>

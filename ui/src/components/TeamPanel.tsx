@@ -64,7 +64,7 @@ function Drawer({ name, onClose }: { name: string | null; onClose: () => void })
         <div className="mb-4 grid grid-cols-2 gap-3">
           <label className="text-[12.5px] text-ink-2">Modèle
             <select className={cn(inputCls, "mt-1")} value={a.model} onChange={(e) => run(actions.control(a.name, "settings", { model: e.target.value }), "Modèle changé (au prochain démarrage).")}>
-              {hub?.models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+              {(a.engine && a.engine !== "claude" ? hub?.engineModels?.[a.engine] : hub?.models)?.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
             </select>
           </label>
           <label className="text-[12.5px] text-ink-2">Autorisations

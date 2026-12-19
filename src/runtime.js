@@ -9,6 +9,9 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as store from "./store.js";
 import { detectStack, detectRole, projectSkills } from "./detect.js";
+import { ENGINES, ENGINE_MODELS, turnCommand, createParser } from "./engines.js";
+
+export { ENGINES, ENGINE_MODELS };
 
 export const events = new EventEmitter();
 events.setMaxListeners(100);
@@ -84,6 +87,9 @@ class Hosted {
 
   get record() { return store.agent(this.name); }
 
+  // Gemini et Codex : un processus par tour, sans flux d'entrée permanent.
+  get turnMode() { return (this.record?.engine || "claude") !== "claude"; }
+
   emit(type, data = {}) { events.emit("agent", { type, agent: this.name, state: this.state, now: this.now, ...data }); }
 
   setState(state, now = this.now) {
@@ -97,6 +103,7 @@ class Hosted {
 
   start() {
     if (this.proc) return;
+    if (this.turnMode) { if (this.state !== "busy") this.setState("idle"); return; }
     const r = this.record;
     if (!r?.cwd || !fs.existsSync(r.cwd)) { this.log({ kind: "error", text: `Dossier introuvable : ${r?.cwd}` }); return; }
     const sessionId = r.sessionId || crypto.randomUUID();
@@ -142,7 +149,7 @@ class Hosted {
       if (!line.trim()) continue;
       let e;
       try { e = JSON.parse(line); } catch { continue; }
-      try { this.onEvent(e); } catch (err) { this.log({ kind: "error", text: `Événement illisible : ${err.message}` }); }
+      try { for (const ev of this.parse ? this.parse(e) : [e]) this.onEvent(ev); } catch (err) { this.log({ kind: "error", text: `Événement illisible : ${err.message}` }); }
     }
   }
 
@@ -197,20 +204,57 @@ class Hosted {
     const text = store.formatDelivery(this.name, msgs);
     const files = [...new Set(msgs.flatMap((m) => m.files || []))];
     this.pending.push(...msgs.map((m) => ({ id: m.id, fromUser: m.from === "user" })));
+    if (this.turnMode) return this.runTurn(msgs, text, files);
     this.write({ type: "user", message: { role: "user", content: [{ type: "text", text: `[Agent Bridge] ${text}${files.length ? `\n\nFichiers joints à ouvrir avec Read : ${files.join(", ")}` : ""}` }] } });
     store.markRead(this.name, msgs.map((m) => m.id));
     this.log({ kind: "inbox", from: [...new Set(msgs.map((m) => m.from))], text: short(msgs.map((m) => m.text).join(" · "), 300) });
     this.setState("busy", "Lit ses messages…");
   }
 
+  // Un tour Gemini/Codex : le prompt système n'existe pas côté CLI, il est donc joint au premier message de la session.
+  runTurn(msgs, text, files) {
+    const r = this.record;
+    this.pending.push(...msgs.map((m) => ({ id: m.id, fromUser: m.from === "user" })));
+    store.markRead(this.name, msgs.map((m) => m.id));
+    this.log({ kind: "inbox", from: [...new Set(msgs.map((m) => m.from))], text: short(msgs.map((m) => m.text).join(" · "), 300) });
+    if (!r?.cwd || !fs.existsSync(r.cwd)) { this.log({ kind: "error", text: `Dossier introuvable : ${r?.cwd}` }); this.pending = []; return; }
+    const intro = r.sessionId ? "" : `${r.lead ? `${HOSTED_PROMPT}\n\n${LEAD_PROMPT(r.project)}` : HOSTED_PROMPT}\n\n`;
+    const prompt = `${intro}[Agent Bridge] ${text}${files.length ? `\n\nFichiers joints à lire : ${files.join(", ")}` : ""}`;
+    const env = { BRIDGE_HOSTED: "1", BRIDGE_AGENT: this.name, ...(process.env.BRIDGE_DIR ? { BRIDGE_DIR: process.env.BRIDGE_DIR } : {}), ...(process.env.BRIDGE_PORT ? { BRIDGE_PORT: process.env.BRIDGE_PORT } : {}) };
+    const { cmd, args, shell } = turnCommand(r.engine, { cwd: r.cwd, server: SERVER, env, model: r.model, mode: r.permissionMode || "auto", resume: r.sessionId });
+    this.parse = createParser(r.engine);
+    this.killed = false;
+    this.setState("busy", "Lit ses messages…");
+    const proc = spawn(cmd, args, { cwd: r.cwd, env: { ...process.env, ...env }, shell, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    this.proc = proc;
+    let err = "";
+    proc.stdout.on("data", (d) => this.onData(d));
+    proc.stderr.on("data", (d) => { err = (err + d).slice(-2000); });
+    proc.stdin.on("error", () => { /* processus déjà terminé */ });
+    proc.stdin.end(prompt);
+    proc.on("error", (e) => this.log({ kind: "error", text: `Impossible de lancer ${r.engine} : ${e.message}` }));
+    proc.on("exit", (code) => {
+      this.proc = null;
+      this.buf = "";
+      if (this.state === "busy") { // fin sans résultat : authentification refusée, interruption, plantage…
+        if (!this.killed) this.log({ kind: "error", text: short(err.trim() || `${r.engine} s'est arrêté sans réponse (code ${code})`, 400) });
+        this.pending = [];
+        this.setState("idle");
+      }
+      flushQueue(this.name);
+    });
+  }
+
   interrupt() {
     if (!this.proc) return;
+    if (this.turnMode) { this.killed = true; this.log({ kind: "system", text: "Interrompu par l'utilisateur" }); this.proc.kill(); return; }
     this.write({ type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "interrupt" } });
     this.log({ kind: "system", text: "Interrompu par l'utilisateur" });
   }
 
   stop() {
     if (!this.proc) return;
+    if (this.turnMode) { this.killed = true; this.proc.kill(); return; }
     const p = this.proc;
     p.stdin.end();
     setTimeout(() => { if (p.exitCode === null) p.kill(); }, 4000).unref();
@@ -226,11 +270,11 @@ export function liveState(name) {
 }
 
 // Lancer un agent depuis l'interface : un dossier suffit.
-export function launch({ cwd, project, model = "", permissionMode = "auto", role = "", start = true }) {
+export function launch({ cwd, project, model = "", permissionMode = "auto", role = "", engine = "claude", start = true }) {
   const name = store.registerFolder(cwd);
   const r = store.agent(name);
   store.upsertAgent(name, {
-    hosted: true, model, permissionMode, stack: r.stack || detectStack(r.cwd),
+    hosted: true, engine: ENGINES.some((e) => e.id === engine) ? engine : "claude", model, permissionMode, stack: r.stack || detectStack(r.cwd),
     role: role || r.role || detectRole(r.cwd), skills: projectSkills(r.cwd),
   });
   if (project) store.joinProject(project, r.cwd);
@@ -265,6 +309,7 @@ export function flushQueue(only) {
     const h = get(a.name);
     // Rien d'urgent : on ne relance pas un tour pour un « done » ou une info, ils partiront avec le prochain message urgent.
     if (!store.shouldWake(msgs)) continue;
+    if (h.turnMode) { if (h.state !== "busy" && !h.proc) h.deliver(msgs); continue; }
     if (!h.proc) {
       if (!waitingStart.has(a.name)) { waitingStart.add(a.name); h.start(); setTimeout(() => waitingStart.delete(a.name), 5000).unref(); }
       continue;

@@ -43,6 +43,8 @@ function state() {
     approvals: approvals.list(),
     telegram: { configured: !!tg.token, paired: !!tg.chatId, bot: tg.bot || null, mirror: !!tg.mirror, pairCode: tg.chatId ? null : tg.pairCode || null },
     models: runtime.MODELS,
+    engines: runtime.ENGINES,
+    engineModels: runtime.ENGINE_MODELS,
     permissionModes: runtime.PERMISSION_MODES,
   };
 }
@@ -207,7 +209,7 @@ async function handle(req, res) {
     }
     case "POST /api/agents/launch":
       try {
-        const name = runtime.launch({ cwd: String(b.cwd || "").trim().replace(/^"|"$/g, ""), project: b.project, model: b.model || "", permissionMode: b.permissionMode || "auto", role: b.role || "" });
+        const name = runtime.launch({ cwd: String(b.cwd || "").trim().replace(/^"|"$/g, ""), project: b.project, model: b.model || "", permissionMode: b.permissionMode || "auto", role: b.role || "", engine: b.engine || "claude" });
         return json(res, 200, { name });
       } catch (e) { return json(res, 400, { error: e.message }); }
     case "POST /api/agents/control": {
