@@ -56,7 +56,7 @@ export function LaunchDialog({ open, onClose }: { open: boolean; onClose: () => 
           </label>
         </div>
         {modeHint && <p className="-mt-2 text-[12.5px] text-ink-3">{modeHint}</p>}
-        {engine !== "claude" && <p className="-mt-2 text-[12.5px] text-ink-3">Ce moteur ne peut pas demander d'autorisation en cours de tour : le mode fixe d'avance ce qu'il a le droit de faire.</p>}
+        {engine !== "claude" && <p className="-mt-2 text-[12.5px] text-ink-3">Ce moteur ne peut pas demander d'autorisation en cours de tour : le mode fixe d'avance ce qu'il a le droit de faire. En Auto, il peut lancer des commandes.</p>}
         <label className="block text-[12.5px] font-medium text-ink-2">Rôle (facultatif)
           <input value={role} onChange={(e) => setRole(e.target.value)} placeholder="Détecté automatiquement depuis le dossier" className={cn(inputCls, "mt-1")} />
         </label>

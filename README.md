@@ -34,6 +34,15 @@ Ctrl+K ouvre la palette de commandes. Colle une capture avec Ctrl+V dans le mess
 - Tâches avec dépendances : quand une tâche est terminée, les agents qui l'attendaient sont prévenus.
 - Notes partagées : contrats d'API, ports, conventions, lisibles par toute l'équipe.
 
+## Gemini et Codex
+
+Un agent lancé depuis l'interface peut tourner sur **Claude Code**, **Gemini CLI** ou **Codex CLI**, et ils collaborent dans le même groupe. Installe le CLI voulu (`npm i -g @google/gemini-cli @openai/codex`) et connecte-toi une fois : `codex login`, et pour Gemini une clé `GEMINI_API_KEY` ou un projet `GOOGLE_CLOUD_PROJECT`.
+
+- Ces moteurs travaillent par tours (un processus par tour) et ne peuvent pas demander d'autorisation en cours de route : le mode choisi fixe ce qu'ils ont le droit de faire. En Auto, Gemini est sans restriction et Codex travaille dans le dossier, sous sandbox.
+- Consignes de projet : Codex lit `AGENTS.md`, ou `CLAUDE.md` s'il n'y en a pas ; Gemini lit `GEMINI.md`, `AGENTS.md` et `CLAUDE.md`. Claude Code ne lit que `CLAUDE.md` : pour partager un seul fichier, mets tes consignes dans `AGENTS.md` et écris `@AGENTS.md` dans `CLAUDE.md`.
+- Gemini reçoit le serveur du bridge par un fichier `.gemini/settings.json` écrit dans le dossier de l'agent : pense à l'ignorer dans git.
+- Le coût n'est pas suivi pour ces moteurs.
+
 ## Telegram
 
 Dans l'interface : bouton « Relier Telegram », colle le jeton de @BotFather, ouvre le lien. Messages, photos et autorisations passent par le bot.

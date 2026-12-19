@@ -31,19 +31,22 @@ export function resolveBin(engine) {
 
 const toml = (o) => `{${Object.entries(o).map(([k, v]) => `${k}=${JSON.stringify(String(v))}`).join(",")}}`;
 
-// Gemini lit le serveur MCP dans .gemini/settings.json du dossier de l'agent ; « trust » évite les demandes d'autorisation.
-function writeGeminiMcp(cwd, server, env) {
+// Fichiers de consignes lus par les moteurs : Codex lit AGENTS.md puis, à défaut, CLAUDE.md ; Gemini lit les trois.
+const CONTEXT_FILES = ["GEMINI.md", "AGENTS.md", "CLAUDE.md"];
+
+// Gemini lit le serveur MCP et les fichiers de consignes dans .gemini/settings.json du dossier de l'agent ; « trust » évite les demandes d'autorisation.
+function writeGeminiConfig(cwd, server, env) {
   const file = path.join(cwd, ".gemini", "settings.json");
   let cfg = {};
   try { cfg = JSON.parse(fs.readFileSync(file, "utf8")); } catch { /* absent ou illisible */ }
-  const next = { command: process.execPath, args: [server], env, trust: true };
-  if (JSON.stringify(cfg.mcpServers?.bridge) === JSON.stringify(next)) return;
+  const next = { ...cfg, mcpServers: { ...cfg.mcpServers, bridge: { command: process.execPath, args: [server], env, trust: true } }, context: { ...cfg.context, fileName: CONTEXT_FILES } };
+  if (JSON.stringify(next) === JSON.stringify(cfg)) return;
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ ...cfg, mcpServers: { ...cfg.mcpServers, bridge: next } }, null, 2));
+  fs.writeFileSync(file, JSON.stringify(next, null, 2));
 }
 
 // Les moteurs sans canal d'autorisation ne peuvent pas demander : le mode choisi fixe ce qu'ils ont le droit de faire.
-const GEMINI_APPROVAL = { bypassPermissions: "yolo", plan: "plan", acceptEdits: "auto_edit", auto: "auto_edit", default: "default" };
+const GEMINI_APPROVAL = { bypassPermissions: "yolo", auto: "yolo", plan: "plan", acceptEdits: "auto_edit", default: "default" };
 const CODEX_SANDBOX = { bypassPermissions: "danger-full-access", plan: "read-only", default: "read-only", acceptEdits: "workspace-write", auto: "workspace-write" };
 
 // Commande d'un tour. Le prompt passe par stdin : pas de limite de longueur ni de guillemets à échapper.
@@ -51,7 +54,7 @@ export function turnCommand(engine, { cwd, server, env, model, mode, resume }) {
   const { cmd, pre, shell } = resolveBin(engine);
   let args;
   if (engine === "gemini") {
-    writeGeminiMcp(cwd, server, env);
+    writeGeminiConfig(cwd, server, env);
     args = [...pre, "-o", "stream-json", "--skip-trust", "--approval-mode", GEMINI_APPROVAL[mode] || "auto_edit",
       ...(model ? ["-m", model] : []), ...(resume ? ["--resume", "latest"] : [])];
   } else {
@@ -61,6 +64,7 @@ export function turnCommand(engine, { cwd, server, env, model, mode, resume }) {
       ...c("mcp_servers.bridge.args", JSON.stringify([server])),
       ...c("mcp_servers.bridge.env", toml(env)),
       ...c("mcp_servers.bridge.default_tools_approval_mode", '"approve"'),
+      ...c("project_doc_fallback_filenames", JSON.stringify(["CLAUDE.md"])),
       ...c("sandbox_mode", JSON.stringify(CODEX_SANDBOX[mode] || "workspace-write")), ...c("approval_policy", '"never"'),
       ...(model ? ["-m", model] : []), "-"];
   }
