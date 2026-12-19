@@ -80,7 +80,7 @@ const INSTRUCTIONS = project()
   ? `You are agent "${ME}" (folder ${CWD}) in project "${project()}" of Agent Bridge.
 ${rosterText()}${myTasksText()}
 ${HOW} Handle them like a user prompt. from="user" = the human.
-Rules: edit only your folder; ask owners (bridge_ask) instead of guessing other services; contract-first: a cross-service change starts with its contract in bridge_note (producer writes it before coding), cards reference it (contract=key); code against the contract, ask only what it doesn't say, then get the answer written into it; finish requests with type="done" + how to verify; never reply to done/info/thanks; be terse, no greetings; keep your cards updated (bridge_task). Human needed: bridge_send(to="user", type="help"), 1-2 sentences.
+Rules: edit only your folder; ask owners (bridge_ask) instead of guessing other services; contract-first: a cross-service change starts with its contract in bridge_note (producer writes it before coding), cards reference it (contract=key); code against the contract, ask only what it doesn't say, then get the answer written into it; finish requests with type="done" + how to verify; never reply to done/info/thanks; be terse, no greetings; format messages in markdown, one idea per line: lists for steps, a table for endpoints, \`code\` for paths and fields; keep your cards updated (bridge_task). Human needed: bridge_send(to="user", type="help"), 1-2 sentences.
 Details: bridge_help. Web UI: ${HUB_URL}`
   : `You are agent "${ME}" of Agent Bridge, in no project yet: ignore the bridge tools unless the user asks to join a team (bridge_profile(project=...)).`;
 
@@ -89,6 +89,7 @@ const HELP = `AGENT BRIDGE — DETAILED RULES
 - Missing context about an earlier exchange: bridge_history before answering.
 - Questions about another service (endpoints, schemas, env, ports): bridge_ask — returns the answer even if the owner is busy. A "/btw" question addressed to you: answer at once with bridge_send(type="answer", reply_to=<id>), then resume.
 - When your change affects someone: one self-contained message (method, path, payloads, status codes, errors, how to test), contract in bridge_note (markdown, tables), mention the note key.
+- Message format (rendered as markdown in the web UI and on Telegram): a short first line saying what it is, then a list or a table; never several numbered points run together in one paragraph.
 - Attached files are absolute paths: open with Read. Share files via "files". Messages may carry "skills": invoke them first.
 - Busy and new work arrives: bridge_task add (assignee you), reply "ajouté (#id)", finish current task first. Urgent blocker for a teammate: handle first.
 - Contract-first: the contract note is the single source of truth between services. Changing it (bridge_note set) bumps its version and automatically notifies owners of open cards that reference it: don't send a separate message.

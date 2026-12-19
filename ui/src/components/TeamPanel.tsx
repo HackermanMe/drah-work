@@ -23,6 +23,14 @@ function AgentCard({ a, onOpen }: { a: Agent; onOpen: () => void }) {
           <p className="mt-1.5 truncate font-mono text-[12px] text-ink-2" title={a.now}>{a.now || "Réfléchit…"}</p>
         </div>
       )}
+      {!a.hosted && !a.remote && !a.lead && a.status === "offline" && (
+        <div className="mt-2.5">
+          <Button size="sm" title="Relance l'agent en arrière-plan dans son dossier"
+            onClick={() => confirm(`Démarrer « ${a.name} » en arrière-plan ?\n\nIl repart d'une nouvelle session dans son dossier, avec ses messages en attente, ses cartes et les contrats, mais sans l'historique de sa conversation de terminal. Ne rouvre pas sa session de terminal en même temps.`) && run(actions.control(a.name, "start"), "Agent démarré.")}>
+            <Play size={12} />Démarrer
+          </Button>
+        </div>
+      )}
       {a.hosted && (
         <div className="mt-2.5 flex gap-1">
           {a.status === "paused" || a.status === "offline" || a.status === "disconnected"

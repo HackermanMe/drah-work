@@ -37,6 +37,7 @@ const MCP_CONFIG = JSON.stringify({ mcpServers: { bridge: { command: process.exe
 
 const HOSTED_PROMPT = `Tu es un agent hébergé par Agent Bridge : tu tournes en arrière-plan, sans terminal. Personne ne lit ton texte de sortie directement.
 - Quand tu réponds à un message de l'utilisateur, ta réponse finale lui est transmise automatiquement : reste bref et concret.
+- Tes messages sont affichés en markdown : une première ligne courte, puis une liste ou un tableau, une idée par ligne.
 - Pour parler à un coéquipier, utilise bridge_send. Pour une question dont tu as besoin de la réponse tout de suite, bridge_ask : il répond même s'il est occupé.
 - Ne devine jamais le comportement d'un autre service : demande à son agent avec bridge_ask.
 - Tiens tes cartes du tableau à jour (bridge_task) : l'utilisateur te regarde travailler.`;
