@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { Check, FolderOpen, Hand, Pause, Play, RotateCcw, Square, X, Zap } from "lucide-react";
 import { actions, useStore, type Activity, type Agent } from "../lib/api";
-import { cn, isActive, money, shortPath, STATUS } from "../lib/util";
+import { cn, isActive, money, shortPath, STATUS, ENGINE_LABEL } from "../lib/util";
 import { Avatar, Button, Dialog, inputCls, run, toast } from "./ui";
 import { ActivityRow } from "./ActivityFeed";
 
@@ -14,7 +14,7 @@ function AgentCard({ a, onOpen }: { a: Agent; onOpen: () => void }) {
         <Avatar name={a.name} agent={a} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[13.5px] font-semibold">{a.name}</span>
-          <span className="block text-[12px] text-ink-3">{a.lead ? "Chef d'équipe" : STATUS[a.status].label}{a.remote && ` · sur ${a.remote}`}{a.cost > 0 && ` · ${money(a.cost)}`}</span>
+          <span className="block text-[12px] text-ink-3">{a.lead ? "Chef d'équipe" : STATUS[a.status].label}{a.engine && ENGINE_LABEL[a.engine] && ` · ${ENGINE_LABEL[a.engine]}`}{a.remote && ` · sur ${a.remote}`}{a.cost > 0 && ` · ${money(a.cost)}`}</span>
         </span>
       </button>
       {active && (

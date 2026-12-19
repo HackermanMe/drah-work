@@ -1,5 +1,5 @@
 // Kanban de l'équipe : colonnes todo → done, glisser-déposer, dépendances, ajout rapide.
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FileText, KanbanSquare, Link2, Plus, Trash2 } from "lucide-react";
 import { actions, useStore, type Task, type TaskStatus } from "../lib/api";
 import { cn, tint } from "../lib/util";
@@ -59,6 +59,10 @@ export function Board({ onOpenContract }: { onOpenContract: (k: string) => void 
   const project = useStore((s) => s.project);
   const crew = (hub?.agents || []).filter((a) => (a.project || null) === project);
   const [over, setOver] = useState<TaskStatus | null>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  const measure = useCallback(() => { const el = strip.current; setMore(!!el && el.scrollLeft + el.clientWidth < el.scrollWidth - 8); }, []);
+  useEffect(() => { measure(); window.addEventListener("resize", measure); return () => window.removeEventListener("resize", measure); }, [measure, tasks.length]);
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState("");
   const [assignee, setAssignee] = useState("");
@@ -98,13 +102,14 @@ export function Board({ onOpenContract }: { onOpenContract: (k: string) => void 
           </Empty>
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1 snap-x snap-mandatory scroll-px-4 gap-5 overflow-x-auto px-4 pb-6 sm:scroll-px-8 sm:px-8">
+        <div ref={strip} onScroll={measure} style={more ? { maskImage: "linear-gradient(to right, #000 calc(100% - 56px), transparent)" } : undefined}
+          className="flex min-h-0 flex-1 snap-x snap-mandatory scroll-px-4 gap-5 overflow-x-auto px-4 pb-6 sm:scroll-px-8 sm:px-8">
           {COLS.map((c) => {
             const items = tasks.filter((t) => t.status === c.id);
             return (
               <section key={c.id} onDragOver={(e) => { e.preventDefault(); setOver(c.id); }} onDragLeave={() => setOver(null)}
                 onDrop={(e) => { e.preventDefault(); setOver(null); const id = Number(e.dataTransfer.getData("text/task")); if (id) run(actions.updateTask(id, { status: c.id })); }}
-                className={cn("flex w-[80vw] min-w-[80vw] snap-start flex-col rounded-xl transition-colors sm:w-[264px] sm:min-w-[264px]", over === c.id && "bg-sunken")}>
+                className={cn("flex w-[80vw] min-w-[80vw] snap-start flex-col rounded-xl transition-colors sm:w-[248px] sm:min-w-[232px] sm:flex-1", over === c.id && "bg-sunken")}>
                 <h3 className="flex items-center gap-2 border-b border-line px-1 pb-2.5 pt-1 text-[13px] font-medium text-ink-2">
                   <span className={cn("size-2 rounded-full", c.dot)} />{c.label}<span className="font-normal text-ink-3">{items.length}</span>
                 </h3>

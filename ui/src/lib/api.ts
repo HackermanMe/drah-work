@@ -8,7 +8,7 @@ export interface Agent {
   now: string; cost: number; turns: number;
 }
 export interface Message {
-  id: number; ts: string; project: string | null; from: string; to: string[]; type: string; text: string;
+  id: number; ts: string; project: string | null; from: string; by?: string; to: string[]; type: string; text: string;
   reply_to?: number; skills?: string[]; files?: string[]; btw?: boolean;
 }
 export type TaskStatus = "todo" | "doing" | "review" | "blocked" | "done";

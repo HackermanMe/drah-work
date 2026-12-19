@@ -82,6 +82,11 @@ assert.doesNotMatch(lastSent(), /@bob/);
 store.send({ from: "front", to: ["user"], text: "Quelle couleur pour le bouton ?", type: "help", project: "shop" });
 await until("aide", () => /couleur/.test(lastSent()));
 assert.match(lastSent(), /@bob/);
+store.send({ from: "front", to: ["user"], text: "Contrat **prêt** :\n```ts\nconst a = 1 < 2;\n```", type: "info", project: "shop" });
+await until("markdown", () => /prêt/.test(lastSent()));
+assert.equal(sent.at(-1).parse_mode, "HTML");
+assert.match(lastSent(), /<b>prêt<\/b>/);
+assert.match(lastSent(), /<pre>const a = 1 &lt; 2;<\/pre>/);
 
 // Autorisation : Eve ne peut pas décider, Bob si, et le message dit qui a tranché.
 const decision = approvals.request("front", "Bash", { command: "rm -rf dist" });

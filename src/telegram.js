@@ -51,6 +51,23 @@ export const setMirror = (on) => save({ mirror: on });
 
 const ICON = { bug: "🐞", done: "✅", help: "🙋", question: "❓", answer: "💬", request: "📨", info: "ℹ️" };
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+// Markdown des agents → HTML de Telegram (b, i, code, pre, a). Code et tableaux sont mis à l'abri avant tout le reste.
+export function toHtml(md) {
+  const kept = [];
+  const keep = (html) => `\u0000${kept.push(html) - 1}\u0000`;
+  let s = md.replace(/```[\w-]*\n?([\s\S]*?)```/g, (_, code) => keep(`<pre>${esc(code.replace(/\n$/, ""))}</pre>`));
+  s = s.replace(/(?:^\|.*\|[ \t]*(?:\n|$))+/gm, (t) => keep(`<pre>${esc(t.split("\n").filter((l) => l.trim() && !/^\|?[\s:|-]+\|?$/.test(l)).join("\n"))}</pre>\n`));
+  s = s.replace(/`([^`\n]+)`/g, (_, c) => keep(`<code>${esc(c)}</code>`));
+  s = esc(s)
+    .replace(/^#{1,6}\s+(.+)$/gm, "<b>$1</b>")
+    .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
+    .replace(/(^|[\s(])[*_]([^*_\n]+)[*_](?=[\s).,!?:;]|$)/gm, "$1<i>$2</i>")
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2">$1</a>')
+    .replace(/^(\s*)[-*+]\s+/gm, "$1• ");
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => kept[i]);
+}
 
 function helpText() {
   const list = store.agents().filter((a) => a.status !== "offline" || a.project)
@@ -86,7 +103,10 @@ export function startTelegram() {
         const ping = m.to.includes("user") ? [...new Set([...(asked ? (c.humans || []).filter((h) => h.name === asked.by) : []), ...(asked ? [] : followers(c, m.from))].map(tag))] : [];
         const head = `${ICON[m.type] || "📨"} ${m.from} → ${m.to.map((t) => (t === "user" ? "toi" : t)).join(", ")}${m.project ? ` (${m.project})` : ""}${ping.length ? ` · ${ping.join(" ")}` : ""}`;
         try {
-          const sent = await call(c.token, "sendMessage", { chat_id: c.chatId, text: `${head}\n\n${clip(m.text, 3800)}` });
+          const body = clip(m.text, 3500);
+          // Formatage refusé (balise coupée par la limite de longueur…) : on renvoie le texte brut.
+          const sent = await call(c.token, "sendMessage", { chat_id: c.chatId, parse_mode: "HTML", text: `<b>${esc(head)}</b>\n\n${toHtml(body)}` })
+            .catch(() => call(c.token, "sendMessage", { chat_id: c.chatId, text: `${head}\n\n${body}` }));
           msgMap.set(sent.message_id, m);
           if (msgMap.size > 500) msgMap.delete(msgMap.keys().next().value);
         } catch { /* réseau : le message reste visible dans l'interface web */ }

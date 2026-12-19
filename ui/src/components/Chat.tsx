@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Copy, CornerUpLeft, FileText, Loader2, MessagesSquare, Paperclip, X, Zap } from "lucide-react";
 import { actions, fileUrl, useStore, type Agent, type Message } from "../lib/api";
-import { cn, dayOf, displayName, STATUS, timeOf, tint } from "../lib/util";
+import { cn, dayOf, displayName, recipient, STATUS, timeOf, tint } from "../lib/util";
 import { Avatar, Empty, toast } from "./ui";
 import { Markdown } from "./Markdown";
 
@@ -36,7 +36,7 @@ function MessageRow({ m, prev, byId, agents, names, onReply }: {
 }) {
   const ref = m.reply_to ? byId.get(m.reply_to) : undefined;
   const grouped = !!prev && prev.from === m.from && prev.type === m.type && !m.reply_to && Date.parse(m.ts) - Date.parse(prev.ts) < 180_000;
-  const to = m.to.map((t) => (t === "user" ? "toi" : t)).join(", ");
+  const to = m.to.map(recipient).join(", ");
   const copy = () => navigator.clipboard.writeText(m.text).then(() => toast("Message copié."));
   const refLine = ref && (
     <button onClick={() => document.getElementById(`m${ref.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}
@@ -49,7 +49,7 @@ function MessageRow({ m, prev, byId, agents, names, onReply }: {
     return (
       <div id={`m${m.id}`} className="group flex justify-end py-1.5">
         <div className="max-w-[min(680px,82%)]">
-          <div className="mb-1 text-right text-[12px] text-ink-3">à {to} · {timeOf(m.ts)}</div>
+          <div className="mb-1 text-right text-[12px] text-ink-3">{m.by && <span className="font-medium text-ink-2">{m.by} · </span>}à {to} · {timeOf(m.ts)}</div>
           <div className="rounded-2xl rounded-br-md bg-sunken px-4 py-2.5 text-ink">
             {refLine}
             <Markdown text={m.text} names={names} />
@@ -81,7 +81,7 @@ function MessageRow({ m, prev, byId, agents, names, onReply }: {
         <Attachments files={m.files || []} />
         {!!m.skills?.length && <div className="mt-1.5 flex flex-wrap gap-1">{m.skills.map((s) => <span key={s} className="rounded-md bg-sunken px-1.5 py-px font-mono text-[11.5px] text-ink-2">skill {s}</span>)}</div>}
       </div>
-      <div className="absolute -top-3 right-3 hidden items-center rounded-lg border border-line bg-panel shadow-sm group-hover:flex">
+      <div className="absolute -top-3 right-3 hidden items-center rounded-lg border border-line bg-panel shadow-sm group-hover:flex group-focus-within:flex">
         <button onClick={() => onReply(m)} className="flex items-center gap-1 px-2 py-1 text-[12px] text-ink-2 hover:text-ink"><CornerUpLeft size={13} />Répondre</button>
         <button onClick={copy} className="border-l border-line px-2 py-1 text-ink-3 hover:text-ink" aria-label="Copier"><Copy size={13} /></button>
       </div>
