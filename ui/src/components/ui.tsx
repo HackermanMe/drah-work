@@ -6,8 +6,8 @@ import { cn, monogram, STATUS, tint } from "../lib/util";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 const VARIANTS: Record<Variant, string> = {
-  primary: "bg-accent text-accent-ink hover:brightness-110 shadow-sm",
-  secondary: "bg-panel text-ink border border-line hover:border-line-strong hover:bg-raised",
+  primary: "bg-accent text-accent-ink hover:opacity-85",
+  secondary: "text-ink border border-line hover:border-line-strong hover:bg-raised",
   ghost: "text-ink-2 hover:text-ink hover:bg-sunken",
   danger: "text-alert hover:bg-alert-soft",
 };
@@ -18,7 +18,7 @@ export function Button({ variant = "secondary", size = "md", className, ...p }: 
 export function IconButton({ label, className, children, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
   return <button {...p} aria-label={label} title={label} className={cn("inline-flex size-8 items-center justify-center rounded-lg text-ink-3 hover:text-ink hover:bg-sunken transition-colors disabled:opacity-40", className)}>{children}</button>;
 }
-export const inputCls = "w-full rounded-lg border border-line bg-panel px-3 py-2 text-[13.5px] text-ink placeholder:text-ink-3 outline-none transition-colors focus:border-accent focus:ring-3 focus:ring-accent/15";
+export const inputCls = "w-full rounded-lg border border-line bg-panel px-3 py-2 text-[13.5px] text-ink placeholder:text-ink-3 outline-none transition-colors focus:border-link focus:ring-3 focus:ring-link/15";
 export const Kbd = ({ children }: { children: ReactNode }) => <kbd className="rounded border border-line bg-sunken px-1.5 py-px font-mono text-[11px] text-ink-3">{children}</kbd>;
 
 // Dialogue modal natif : Échap ferme, le focus reste dedans, l'arrière-plan est inerte.

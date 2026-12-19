@@ -405,7 +405,7 @@ export function noteList(project) {
   return fs.readdirSync(d).filter((f) => f.endsWith(".md")).map((f) => {
     const key = f.slice(0, -3);
     const st = fs.statSync(path.join(d, f));
-    return { key, size: st.size, updated: st.mtime.toISOString(), by: meta[key]?.by || null };
+    return { key, size: st.size, updated: st.mtime.toISOString(), by: meta[key]?.by || null, v: meta[key]?.v || 1 };
   }).sort((a, b) => b.updated.localeCompare(a.updated));
 }
 

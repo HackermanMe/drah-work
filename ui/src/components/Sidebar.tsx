@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { FolderPlus, Moon, PanelLeftClose, PanelLeftOpen, Search, Send, Sun, WifiOff } from "lucide-react";
 import { actions, selectProject, useStore } from "../lib/api";
-import { cn, STATUS } from "../lib/util";
+import { cn } from "../lib/util";
 import { IconButton, Kbd, inputCls, run } from "./ui";
 
 export function Logo({ size = 22 }: { size?: number }) {
@@ -10,13 +10,13 @@ export function Logo({ size = 22 }: { size?: number }) {
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
       <rect width="32" height="32" rx="8" className="fill-ink" />
       <path d="M10.5 16 21 9.5M10.5 16 21 22.5" stroke="#8a93a8" strokeWidth="2" strokeLinecap="round" />
-      <circle cx="9" cy="16" r="4" fill="#4f7cff" /><circle cx="22.5" cy="9" r="3.4" fill="#34c38f" /><circle cx="22.5" cy="23" r="3.4" fill="#f2b33d" />
+      <circle cx="9" cy="16" r="4" fill="#f7f7f5" /><circle cx="22.5" cy="9" r="3.4" fill="#9db0ea" /><circle cx="22.5" cy="23" r="3.4" fill="#e0b25a" />
     </svg>
   );
 }
 
-export function Sidebar({ collapsed, onToggle, onTelegram, onPalette, dark, onTheme }: {
-  collapsed: boolean; onToggle: () => void; onTelegram: () => void; onPalette: () => void; dark: boolean; onTheme: () => void;
+export function Sidebar({ collapsed, onToggle, onTelegram, onPalette, dark, onTheme, className }: {
+  className?: string; collapsed: boolean; onToggle: () => void; onTelegram: () => void; onPalette: () => void; dark: boolean; onTheme: () => void;
 }) {
   const hub = useStore((s) => s.hub);
   const current = useStore((s) => s.project);
@@ -32,7 +32,7 @@ export function Sidebar({ collapsed, onToggle, onTelegram, onPalette, dark, onTh
   };
 
   return (
-    <nav className={cn("flex h-full flex-col border-r border-line bg-panel transition-[width] duration-200", collapsed ? "w-[60px]" : "w-[248px]")} aria-label="Projets">
+    <nav className={cn("flex h-full shrink-0 flex-col border-r border-line bg-panel transition-[width] duration-200", collapsed ? "w-[60px]" : "w-[248px]", className)} aria-label="Projets">
       <div className={cn("flex h-14 shrink-0 items-center gap-2.5 px-4", collapsed && "justify-center px-0")}>
         {!collapsed && <><Logo /><span className="flex-1 text-[14.5px] font-semibold tracking-tight">Agent Bridge</span></>}
         <IconButton label={collapsed ? "Déplier (Ctrl+B)" : "Replier (Ctrl+B)"} onClick={onToggle}>
@@ -62,8 +62,7 @@ export function Sidebar({ collapsed, onToggle, onTelegram, onPalette, dark, onTh
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13.5px] font-medium">{p}</span>
                   <span className="mt-0.5 flex items-center gap-1">
-                    {crew.slice(0, 8).map((a) => <span key={a.name} className={cn("size-1.5 rounded-full", STATUS[a.status].dot)} title={a.name} />)}
-                    <span className="ml-1 text-[11.5px] text-ink-3">{working ? `${working} au travail` : crew.length ? `${crew.length} agent${crew.length > 1 ? "s" : ""}` : "vide"}</span>
+                    <span className="text-[11.5px] text-ink-3">{working ? `${working} au travail` : crew.length ? `${crew.length} agent${crew.length > 1 ? "s" : ""}` : "vide"}</span>
                   </span>
                 </span>
               )}
@@ -87,7 +86,7 @@ export function Sidebar({ collapsed, onToggle, onTelegram, onPalette, dark, onTh
 
       <div className={cn("flex shrink-0 items-center gap-1 border-t border-line p-2", collapsed && "flex-col")}>
         <button onClick={onTelegram} title="Telegram" className={cn("flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px] text-ink-2 hover:bg-sunken", collapsed && "flex-none justify-center")}>
-          <Send size={15} className={hub?.telegram.paired ? "text-accent" : ""} />
+          <Send size={15} className={hub?.telegram.paired ? "text-link" : ""} />
           {!collapsed && <span className="truncate">{hub?.telegram.paired ? `@${hub.telegram.bot}` : "Relier Telegram"}</span>}
         </button>
         {!connected && <span title="Démon injoignable : relance « bridge »" className="text-alert"><WifiOff size={15} /></span>}

@@ -12,8 +12,8 @@ export interface Message {
   reply_to?: number; skills?: string[]; files?: string[]; btw?: boolean;
 }
 export type TaskStatus = "todo" | "doing" | "review" | "blocked" | "done";
-export interface Task { id: number; title: string; details?: string; assignee: string; created_by: string; status: TaskStatus; depends_on?: number[]; created: string; updated: string; }
-export interface Note { key: string; content: string; updated: string; by: string | null; }
+export interface Task { id: number; title: string; details?: string; assignee: string; created_by: string; status: TaskStatus; depends_on?: number[]; contract?: string | null; created: string; updated: string; }
+export interface Note { key: string; content: string; updated: string; by: string | null; v: number; }
 export interface Activity {
   ts: string; agent: string; kind: "say" | "tool" | "tool_result" | "turn" | "inbox" | "system" | "error";
   text?: string; summary?: string; tool?: string; input?: Record<string, unknown>; id?: string; ok?: boolean; cost?: number; ms?: number; from?: string[];
@@ -111,7 +111,7 @@ export const actions = {
   launch: (body: { cwd: string; model: string; permissionMode: string; role?: string }) => api<{ name: string }>("/api/agents/launch", { ...body, project: S.project }),
   control: (name: string, action: string, extra: Record<string, unknown> = {}) => api<{ message?: string }>("/api/agents/control", { name, action, ...extra }),
   approve: (id: string, allow: boolean) => api("/api/approvals", { id, allow }),
-  addTask: (title: string, assignee: string, details = "", depends_on: number[] = []) => api<Task>("/api/tasks", { project: S.project, title, assignee, details, depends_on }).then((t) => { reloadBoard(); return t; }),
+  addTask: (title: string, assignee: string, details = "", depends_on: number[] = [], contract: string | null = null) => api<Task>("/api/tasks", { project: S.project, title, assignee, details, depends_on, contract }).then((t) => { reloadBoard(); return t; }),
   updateTask: (id: number, patch: Partial<Task>) => api("/api/tasks/update", { project: S.project, id, patch }).then(reloadBoard),
   deleteTask: (id: number) => api("/api/tasks", { project: S.project, id }, "DELETE").then(reloadBoard),
   saveNote: (key: string, content: string) => api<{ key: string }>("/api/notes", { project: S.project, key, content }).then((r) => { reloadBoard(); return r; }),

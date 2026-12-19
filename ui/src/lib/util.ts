@@ -4,8 +4,9 @@ import type { Agent, Status } from "./api";
 export const cn = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
 const hue = (s: string) => [...s].reduce((h, c) => (h * 37 + c.charCodeAt(0)) % 360, 11);
-export const tint = (name: string) => (name === "user" ? "var(--accent)" : `oklch(0.62 0.13 ${hue(name)})`);
-export const tintSoft = (name: string) => (name === "user" ? "var(--accent-soft)" : `oklch(0.62 0.13 ${hue(name)} / 0.14)`);
+// Teintes d'agents désaturées : on les distingue sans transformer l'écran en arc-en-ciel.
+export const tint = (name: string) => (name === "user" ? "var(--ink)" : `oklch(0.55 0.07 ${hue(name)})`);
+export const tintSoft = (name: string) => (name === "user" ? "var(--accent-soft)" : `oklch(0.55 0.07 ${hue(name)} / 0.12)`);
 // Monogramme : début du dernier segment du nom (boutique-backend → BA), distinct entre agents d'un même projet.
 export const monogram = (name: string) => (name === "user" ? "Toi" : (name.split(/[-_]/).filter(Boolean).pop() || name).slice(0, 2).toUpperCase());
 export const displayName = (name: string) => (name === "user" ? "Toi" : name);

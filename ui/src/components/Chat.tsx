@@ -9,8 +9,8 @@ import { Markdown } from "./Markdown";
 const KIND: Record<string, { label: string; cls: string }> = {
   bug: { label: "Bug", cls: "bg-alert-soft text-alert" },
   done: { label: "Terminé", cls: "bg-ok-soft text-ok" },
-  help: { label: "Attend ta décision", cls: "bg-busy-soft text-busy" },
-  question: { label: "Question", cls: "bg-accent-soft text-accent" },
+  help: { label: "Attend ta décision", cls: "bg-signal-soft text-signal" },
+  question: { label: "Question", cls: "bg-sunken text-ink-2" },
 };
 const isImage = (f: string) => /\.(png|jpe?g|gif|webp)$/i.test(f);
 
@@ -50,7 +50,7 @@ function MessageRow({ m, prev, byId, agents, names, onReply }: {
       <div id={`m${m.id}`} className="group flex justify-end py-1.5">
         <div className="max-w-[min(680px,82%)]">
           <div className="mb-1 text-right text-[12px] text-ink-3">à {to} · {timeOf(m.ts)}</div>
-          <div className="rounded-2xl rounded-br-md bg-accent px-3.5 py-2.5 text-accent-ink [&_.md_a]:!text-accent-ink [&_.md_code]:!border-white/25 [&_.md_code]:!bg-white/15">
+          <div className="rounded-2xl rounded-br-md bg-sunken px-4 py-2.5 text-ink">
             {refLine}
             <Markdown text={m.text} names={names} />
           </div>
@@ -75,7 +75,7 @@ function MessageRow({ m, prev, byId, agents, names, onReply }: {
           </div>
         )}
         <div className="text-ink-3">{refLine}</div>
-        <div className={cn("text-[14px] leading-relaxed", m.type === "help" && "rounded-lg border-l-3 border-busy bg-busy-soft px-3 py-2", m.type === "bug" && "border-l-3 border-alert pl-3")}>
+        <div className={cn("text-[14px] leading-relaxed", m.type === "help" && "mt-1 rounded-xl bg-signal-soft px-3.5 py-2.5", m.type === "bug" && "mt-1 rounded-xl bg-alert-soft px-3.5 py-2.5")}>
           <Markdown text={m.text} names={names} />
         </div>
         <Attachments files={m.files || []} />
@@ -117,8 +117,8 @@ export function MessageList({ onReply }: { onReply: (m: Message) => void }) {
   let day = "";
   return (
     <div ref={scroller} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120; }}
-      className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-      <div className="mx-auto max-w-[920px]">
+      className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8">
+      <div className="mx-auto max-w-[760px]">
         {messages.map((m, i) => {
           const d = dayOf(m.ts);
           const sep = d !== day;
@@ -216,13 +216,13 @@ export function Composer({ replyTo, onClearReply, prefill }: { replyTo: Message 
   const notIdle = recipients.map((r) => crew.find((a) => a.name === r)).filter((a): a is Agent => !!a && a.status !== "idle");
 
   return (
-    <div className="relative shrink-0 px-6 pb-5 pt-2">
-      <div className="relative mx-auto max-w-[920px]">
+    <div className="relative shrink-0 px-3 pb-4 pt-2 sm:px-8 sm:pb-6">
+      <div className="relative mx-auto max-w-[760px]">
         {suggest && options.length > 0 && (
           <div className="pop absolute bottom-[calc(100%+4px)] z-20 w-80 rounded-xl border border-line bg-panel p-1 shadow-float" role="listbox">
             {options.map((o, i) => (
               <button key={o.name} role="option" aria-selected={i === suggest.idx} onMouseDown={(e) => { e.preventDefault(); complete(o.name); }}
-                className={cn("flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left", i === suggest.idx && "bg-accent-soft")}>
+                className={cn("flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left", i === suggest.idx && "bg-sunken")}>
                 {o.agent ? <Avatar name={o.name} agent={o.agent} size={24} /> : <span className="flex size-6 items-center justify-center rounded-md bg-sunken text-[11px] font-semibold">@</span>}
                 <span className="font-medium">@{o.name}</span><span className="ml-auto text-[12px] text-ink-3">{o.hint}</span>
               </button>
@@ -231,7 +231,7 @@ export function Composer({ replyTo, onClearReply, prefill }: { replyTo: Message 
         )}
         <div onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
           onDrop={(e) => { e.preventDefault(); setDrag(false); addFiles([...e.dataTransfer.files]); }}
-          className={cn("rounded-2xl border bg-panel shadow-sm transition-colors focus-within:border-accent focus-within:ring-3 focus-within:ring-accent/12", drag ? "border-accent bg-accent-soft" : "border-line")}>
+          className={cn("rounded-2xl border bg-raised shadow-float transition-colors focus-within:border-line-strong", drag ? "border-link bg-sunken" : "border-line")}>
           {(recipients.length > 0 || replyTo) && (
             <div className="flex flex-wrap items-center gap-1.5 px-3.5 pt-2.5 text-[12.5px] text-ink-3">
               {replyTo && (
@@ -277,18 +277,18 @@ export function Composer({ replyTo, onClearReply, prefill }: { replyTo: Message 
                 }
                 if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
               }}
-              placeholder={crew.length ? "Écris à l'équipe : @ pour mentionner, Ctrl+V pour coller une capture" : "Lance un agent dans l'onglet Équipe pour commencer"}
+              placeholder={crew.length ? "Écris à l'équipe, @ pour mentionner" : "Lance un agent dans l'onglet Équipe pour commencer"}
               className="max-h-[260px] min-h-8 flex-1 resize-none bg-transparent px-1 py-1.5 text-[14px] leading-relaxed outline-none placeholder:text-ink-3" aria-label="Message" />
             <button onClick={send} disabled={sending || (!text.trim() && !files.length)} aria-label="Envoyer (Entrée)"
-              className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-ink transition hover:brightness-110 disabled:bg-sunken disabled:text-ink-3">
+              className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-ink transition hover:opacity-85 disabled:bg-sunken disabled:text-ink-3">
               {sending ? <Loader2 size={16} className="animate-spin" /> : <ArrowUp size={17} />}
             </button>
           </div>
         </div>
-        <div className="mt-1.5 min-h-[18px] px-1 text-[12px] text-ink-3">
+        <div className="mt-1.5 min-h-[18px] px-1 text-[12px] text-ink-3 max-sm:[&:not(:has(*))]:hidden">
           {notIdle.length
             ? notIdle.map((a) => `${a.name} : ${a.status === "busy" ? "au travail, il lira ton message dans sa tâche en cours" : a.status === "paused" ? "en pause, il redémarre pour te lire" : STATUS[a.status].label.toLowerCase()}`).join(" · ")
-            : "Entrée pour envoyer · Maj+Entrée pour une nouvelle ligne"}
+            : <span className="max-sm:hidden">Entrée pour envoyer · Maj+Entrée pour une nouvelle ligne</span>}
         </div>
       </div>
     </div>

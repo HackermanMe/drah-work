@@ -6,8 +6,9 @@ import { ago, cn } from "../lib/util";
 import { Button, Empty, inputCls, run } from "./ui";
 import { Markdown } from "./Markdown";
 
-export function Notes() {
+export function Notes({ focus }: { focus?: { key: string; nonce: number } | null }) {
   const notes = useStore((s) => s.notes);
+  const tasks = useStore((s) => s.tasks);
   const project = useStore((s) => s.project);
   const [sel, setSel] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -15,6 +16,7 @@ export function Notes() {
   const [content, setContent] = useState("");
 
   useEffect(() => { setSel(null); setEditing(false); }, [project]);
+  useEffect(() => { if (focus) { setSel(focus.key); setEditing(false); } }, [focus]);
   const note = notes.find((n) => n.key === sel) ?? (editing ? undefined : notes[0]);
   const current = note?.key ?? null;
 
@@ -36,18 +38,18 @@ export function Notes() {
     );
   }
   return (
-    <div className="flex min-h-0 flex-1">
-      <aside className="w-60 shrink-0 overflow-y-auto border-r border-line p-3">
-        <Button className="mb-2 w-full" onClick={startNew}><Plus size={15} />Nouvelle note</Button>
+    <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+      <aside className="flex max-h-40 shrink-0 gap-1 overflow-auto border-b border-line p-3 md:max-h-none md:w-64 md:flex-col md:border-b-0 md:border-r">
+        <Button className="mb-2 shrink-0 md:w-full" onClick={startNew}><Plus size={15} />Nouvelle note</Button>
         {notes.map((n) => (
           <button key={n.key} onClick={() => { setSel(n.key); setEditing(false); }}
-            className={cn("mb-0.5 block w-full rounded-lg px-2.5 py-2 text-left", n.key === current && !editing ? "bg-accent-soft" : "hover:bg-sunken")}>
-            <span className="block truncate text-[13.5px] font-medium">{n.key}</span>
-            <span className="text-[12px] text-ink-3">{n.by || "toi"} · {ago(n.updated)}</span>
+            className={cn("block shrink-0 rounded-lg px-2.5 py-2 text-left md:w-full", n.key === current && !editing ? "bg-accent-soft" : "hover:bg-sunken")}>
+            <span className="block truncate font-mono text-[13px]">{n.key}</span>
+            <span className="text-[12px] text-ink-3">v{n.v} · {n.by || "toi"} · {ago(n.updated)}</span>
           </button>
         ))}
       </aside>
-      <div className="min-w-0 flex-1 overflow-y-auto px-8 py-6">
+      <div className="min-w-0 flex-1 overflow-y-auto px-5 py-8 sm:px-12">
         {editing ? (
           <div className="mx-auto flex max-w-3xl flex-col gap-3">
             <input value={key} onChange={(e) => setKey(e.target.value)} placeholder="Titre (ex. contrat-api-paiement)" className={inputCls} aria-label="Titre de la note" />
@@ -56,13 +58,19 @@ export function Notes() {
             <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setEditing(false)}>Annuler</Button><Button variant="primary" onClick={save}>Enregistrer</Button></div>
           </div>
         ) : note && (
-          <article className="mx-auto max-w-3xl">
-            <div className="mb-4 flex items-center gap-2">
-              <h2 className="flex-1 text-[20px] font-semibold tracking-tight">{note.key}</h2>
-              <Button size="sm" onClick={startEdit}>Modifier</Button>
-              <Button size="sm" variant="danger" onClick={() => run(actions.deleteNote(note.key))}><Trash2 size={13} />Supprimer</Button>
+          <article className="mx-auto max-w-[68ch]">
+            <div className="mb-8 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line pb-4 text-[12.5px] text-ink-3">
+              <span className="font-mono text-ink-2">{note.key}</span>
+              <span>version {note.v}</span>
+              <span>par {note.by || "toi"}, {ago(note.updated)}</span>
+              {(() => { const n = tasks.filter((t) => t.contract === note.key && t.status !== "done").length;
+                return n > 0 && <span>{n} carte{n > 1 ? "s" : ""} en cours l'implémente{n > 1 ? "nt" : ""}</span>; })()}
+              <span className="ml-auto flex gap-1.5">
+                <Button size="sm" onClick={startEdit}>Modifier</Button>
+                <Button size="sm" variant="danger" onClick={() => run(actions.deleteNote(note.key))}><Trash2 size={13} />Supprimer</Button>
+              </span>
             </div>
-            <Markdown text={note.content} />
+            <div className="page"><Markdown text={note.content} /></div>
           </article>
         )}
       </div>

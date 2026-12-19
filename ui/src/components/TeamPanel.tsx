@@ -9,7 +9,7 @@ import { ActivityRow } from "./ActivityFeed";
 function AgentCard({ a, onOpen }: { a: Agent; onOpen: () => void }) {
   const active = isActive(a);
   return (
-    <div className="rounded-xl border border-line bg-panel p-3 transition-colors hover:border-line-strong">
+    <div className="rounded-xl p-3 transition-colors hover:bg-sunken">
       <button onClick={onOpen} className="flex w-full items-center gap-2.5 text-left">
         <Avatar name={a.name} agent={a} />
         <span className="min-w-0 flex-1">
@@ -85,7 +85,7 @@ function Drawer({ name, onClose }: { name: string | null; onClose: () => void })
   );
 }
 
-export function TeamPanel({ collapsed }: { collapsed: boolean }) {
+export function TeamPanel({ collapsed, className }: { collapsed: boolean; className?: string }) {
   const hub = useStore((s) => s.hub);
   const project = useStore((s) => s.project);
   const [open, setOpen] = useState<string | null>(null);
@@ -94,11 +94,11 @@ export function TeamPanel({ collapsed }: { collapsed: boolean }) {
   const approvals = (hub?.approvals || []).filter((x) => crew.some((a) => a.name === x.agent));
   const decide = (id: string, allow: boolean) => run(actions.approve(id, allow)).then(() => allow || toast("Refusé."));
   return (
-    <aside className="flex h-full w-[300px] shrink-0 flex-col border-l border-line bg-panel" aria-label="Équipe">
+    <aside className={cn("flex h-full w-[300px] shrink-0 flex-col border-l border-line bg-panel", className)} aria-label="Équipe">
       <div className="flex h-14 shrink-0 items-center border-b border-line px-4 text-[14px] font-semibold">Équipe<span className="ml-2 font-normal text-ink-3">{crew.length}</span></div>
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
+      <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
         {approvals.map((x) => (
-          <div key={x.id} className="pop rounded-xl border border-busy/50 bg-busy-soft p-3">
+          <div key={x.id} className="pop rounded-xl bg-signal-soft p-3.5">
             <p className="text-[12.5px] font-semibold"><span>{x.agent}</span> demande l'autorisation</p>
             <p className="mt-1 break-words font-mono text-[12px] text-ink-2">{x.summary}</p>
             <div className="mt-2 flex gap-1.5">
