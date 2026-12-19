@@ -7,6 +7,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as store from "../src/store.js";
 import * as scope from "../src/scope.js";
+import { shareRules } from "../src/rules.js";
 import { config as telegramConfig } from "../src/telegram.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -163,6 +164,7 @@ const HELP = `Agent Bridge — fais travailler plusieurs sessions Claude Code en
   bridge log [n]            Derniers messages
   bridge agents             Liste les agents et projets
   bridge forget <agent>     Oublie un agent (dossier supprimé, test…)
+  bridge agents-md [--write]  Partage CLAUDE.md et AGENTS.md entre moteurs (aperçu sans --write)
   bridge telegram [jeton|mirror|off]   Reçois et réponds aux agents depuis Telegram
   bridge setup              (Ré)installe le serveur MCP et le réveil automatique (fait à l'installation)
   bridge doctor             Vérifie l'installation
@@ -212,6 +214,19 @@ switch (cmd) {
       console.log(p ? `\n▸ ${p}` : "\n▸ sans projet");
       for (const a of m) console.log(`  ${{ idle: "●", busy: "◐", disconnected: "✗", offline: "○" }[a.status]} ${a.name.padEnd(24)} ${store.statusText(a).slice(0, 30).padEnd(30)} ${a.cwd}`);
     }
+    break;
+  }
+  case "agents-md": {
+    const write = rest.includes("--write");
+    const dirs = rest.filter((a) => a !== "--write").map((d) => path.resolve(d));
+    const here = nameHere();
+    const proj = here && store.agent(here)?.project;
+    const targets = dirs.length ? dirs : proj ? store.agents().filter((a) => a.project === proj && !a.lead).map((a) => a.cwd) : [process.cwd()];
+    for (const d of [...new Set(targets)]) {
+      const r = shareRules(d, write);
+      console.log(`${{ fait: write ? "✓" : "→", ok: "·", manuel: "!", rien: "·" }[r.status]} ${path.basename(d).padEnd(24)} ${r.note}`);
+    }
+    if (!write) console.log("\nAperçu seulement. Relance avec --write pour appliquer.");
     break;
   }
   case "forget":
