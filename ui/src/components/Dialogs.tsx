@@ -89,16 +89,25 @@ export function TelegramDialog({ open, onClose }: { open: boolean; onClose: () =
   const tg = useStore((s) => s.hub?.telegram);
   const [token, setToken] = useState("");
   const [link, setLink] = useState<string | null>(null);
+  const [invite, setInvite] = useState<string | null>(null);
   const connect = async () => {
     const r = await run(actions.telegram({ token: token.trim() }));
     if (r) { setToken(""); setLink(r.link ?? null); }
   };
   const url = link ?? (tg?.bot && tg.pairCode ? `https://t.me/${tg.bot}?start=${tg.pairCode}` : null);
+  const groupUrl = tg?.bot && tg.pairCode ? `https://t.me/${tg.bot}?startgroup=${tg.pairCode}` : null;
+  const makeInvite = async () => { const r = await run(actions.telegram({ action: "invite" })); if (r?.code) setInvite(`/start ${r.code}`); };
   return (
     <Dialog open={open} onClose={onClose} title="Telegram" description="Pilote ton équipe depuis ton téléphone : messages, photos et autorisations.">
       {tg?.paired ? (
         <div className="space-y-3">
-          <p className="text-[13.5px]">Relié à <strong>@{tg.bot}</strong>.</p>
+          <p className="text-[13.5px]">Relié à <strong>@{tg.bot}</strong>{tg.humans && tg.humans.length > 0 && <> · {tg.humans.map((h) => h.name).join(", ")}</>}.</p>
+          <div className="rounded-xl border border-line p-3 text-[13px]">
+            <p className="text-ink-2">Plusieurs humains dans un groupe : chaque personne envoie un code d'invitation dans le groupe, puis <span className="font-mono">/suivre @agent</span> pour être mentionnée quand cet agent a besoin d'elle.</p>
+            {invite
+              ? <div className="mt-2 flex items-center gap-2"><code className="font-mono">{invite}</code><Button size="sm" onClick={() => navigator.clipboard.writeText(invite).then(() => toast("Code copié."))}><Copy size={12} />Copier</Button></div>
+              : <Button size="sm" className="mt-2" onClick={makeInvite}>Inviter quelqu'un</Button>}
+          </div>
           <label className="flex items-center gap-2 text-[13.5px]">
             <input type="checkbox" checked={tg.mirror} onChange={(e) => run(actions.telegram({ action: "mirror", value: e.target.checked }))} />
             Recevoir aussi les échanges entre agents
@@ -107,9 +116,10 @@ export function TelegramDialog({ open, onClose }: { open: boolean; onClose: () =
         </div>
       ) : url ? (
         <div className="space-y-3">
-          <p className="text-[13.5px]">Ouvre le lien, puis appuie sur Démarrer dans Telegram.</p>
-          <div className="flex gap-2">
+          <p className="text-[13.5px]">Ouvre le lien, puis appuie sur Démarrer dans Telegram. À plusieurs, choisis plutôt un groupe.</p>
+          <div className="flex flex-wrap gap-2">
             <a href={url} target="_blank" rel="noopener"><Button variant="primary"><ExternalLink size={14} />Ouvrir Telegram</Button></a>
+            {groupUrl && <a href={groupUrl} target="_blank" rel="noopener"><Button><ExternalLink size={14} />Dans un groupe</Button></a>}
             <Button onClick={() => navigator.clipboard.writeText(url).then(() => toast("Lien copié."))}><Copy size={14} />Copier</Button>
           </div>
         </div>

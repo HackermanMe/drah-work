@@ -262,11 +262,11 @@ export function mentionsIn(text, project) {
 }
 
 // quiet : destinataires déjà servis autrement (réponse /btw rendue directement) — visibles dans le fil, sans réveil.
-export function send({ from, to, text, type = "request", reply_to = null, skills = [], files = [], project = null, quiet = [], btw = false }) {
+export function send({ from, to, text, type = "request", reply_to = null, skills = [], files = [], project = null, quiet = [], btw = false, by = null }) {
   const recipients = [...new Set([...[].concat(to || []), ...(quiet.length ? [] : mentionsIn(text, project))])].filter((t) => t && t !== from);
   const msg = { id: nextId(), ts: new Date().toISOString(), project, from, to: recipients, type, text,
     ...(reply_to ? { reply_to } : {}), ...(skills.length ? { skills } : {}), ...(files.length ? { files } : {}),
-    ...(quiet.length ? { quiet } : {}), ...(btw ? { btw } : {}) };
+    ...(quiet.length ? { quiet } : {}), ...(btw ? { btw } : {}), ...(by ? { by } : {}) };
   fs.appendFileSync(LOG, JSON.stringify(msg) + "\n");
   return msg;
 }
@@ -346,7 +346,7 @@ const clip = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
 export function formatDelivery(name, msgs, all = allMessages()) {
   const ctx = groupContext(name, Math.max(...msgs.map((m) => m.id)), all);
   const body = msgs.map((m) => {
-    const from = m.from === "user" ? "l'utilisateur (humain)" : m.from;
+    const from = m.from === "user" ? (m.by ? `l'humain ${m.by}` : "l'utilisateur (humain)") : m.from;
     const extra = [m.reply_to && `réponse à ton message #${m.reply_to}`, m.skills?.length && `skills à utiliser : ${m.skills.join(", ")}`,
       m.files?.length && `fichiers joints (ouvre-les avec l'outil Read, les images s'affichent) : ${m.files.join(", ")}`,
       m.to.length > 1 && `aussi envoyé à : ${m.to.filter((t) => t !== name).join(", ")}`]
@@ -525,7 +525,7 @@ export const isAttachment = (p) => !!p && path.resolve(p).toLowerCase().startsWi
 export const fmt = (m) => {
   const extra = [m.reply_to && `réponse à #${m.reply_to}`, m.skills?.length && `skills: ${m.skills.join(", ")}`,
     m.files?.length && `fichiers: ${m.files.join(", ")}`].filter(Boolean).join(", ");
-  return `[#${m.id}] ${m.from} → ${(m.to || []).join(", ")} (${m.type}${extra ? `, ${extra}` : ""})\n${m.text}`;
+  return `[#${m.id}] ${m.from}${m.by ? ` (${m.by})` : ""} → ${(m.to || []).join(", ")} (${m.type}${extra ? `, ${extra}` : ""})\n${m.text}`;
 };
 
 export const statusText = (a) => ({

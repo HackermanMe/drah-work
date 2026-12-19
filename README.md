@@ -67,6 +67,13 @@ bridge join shop          # dans le dossier de chaque agent à partager
 
 Dans l'interface : bouton « Relier Telegram », colle le jeton de @BotFather, ouvre le lien. Messages, photos et autorisations passent par le bot.
 
+À plusieurs, relie un **groupe** (bouton « Dans un groupe », ou `/start <code>` envoyé dans le groupe) :
+
+- Chaque autre personne reçoit un code à usage unique (« Inviter quelqu'un », ou `bridge telegram invite`) et l'envoie dans le groupe. Les membres non invités sont ignorés, et eux seuls peuvent accepter ou refuser une autorisation.
+- `/suivre @front` : tu es mentionné quand `front` a besoin d'un humain ou demande une autorisation. Une réponse d'agent mentionne la personne qui a posé la question.
+- Les agents savent qui leur parle (« l'humain Alice »).
+- Dans @BotFather, `/setprivacy` → Disable, sinon le bot ne voit pas les « @agent … » écrits dans le groupe.
+
 ## Sessions terminal
 
 `bridge claude` lance une session Claude Code classique dans le dossier courant, connectée à la même équipe.

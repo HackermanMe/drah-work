@@ -1,4 +1,5 @@
-// Pont Telegram : les messages adressés à l'utilisateur arrivent sur son téléphone ; il répond depuis Telegram.
+// Pont Telegram : les messages adressés à l'utilisateur arrivent sur Telegram ; on répond depuis Telegram.
+// Le chat relié peut être un groupe à plusieurs humains : chacun est invité par un code et peut suivre des agents.
 // Tourne dans le processus qui héberge le hub (une seule instance sur la machine).
 import fs from "node:fs";
 import path from "node:path";
@@ -7,7 +8,8 @@ import * as store from "./store.js";
 import * as approvals from "./approvals.js";
 
 const CFG = path.join(store.DIR, "telegram.json");
-const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
+const BASE = process.env.BRIDGE_TELEGRAM_API || "https://api.telegram.org";
+const API = (token, method) => `${BASE}/bot${token}/${method}`;
 
 export const config = () => { try { return JSON.parse(fs.readFileSync(CFG, "utf8")); } catch { return {}; } };
 const save = (patch) => { const c = { ...config(), ...patch }; fs.writeFileSync(CFG, JSON.stringify(c, null, 2)); return c; };
@@ -25,9 +27,24 @@ async function call(token, method, body, timeoutMs = 35_000) {
 export async function configure(token) {
   const me = await call(token, "getMe", {}, 15_000);
   const pairCode = crypto.randomBytes(3).toString("hex");
-  save({ token, bot: me.username, pairCode, chatId: null, mirror: config().mirror ?? false });
-  return { bot: me.username, pairCode };
+  save({ token, bot: me.username, pairCode, chatId: null, humans: [], invites: [], mirror: config().mirror ?? false });
+  return { bot: me.username, pairCode, readsGroups: !!me.can_read_all_group_messages };
 }
+
+// Code d'invitation à usage unique : la personne l'envoie dans le chat relié (« /start <code> ») pour parler aux agents.
+export function invite() {
+  const c = config();
+  if (!c.chatId) throw new Error("Relie d'abord Telegram (bridge telegram <jeton>).");
+  const code = crypto.randomBytes(3).toString("hex");
+  save({ invites: [...(c.invites || []), code].slice(-10) });
+  return { bot: c.bot, code };
+}
+
+const who = (u) => ({ id: u.id, name: [u.first_name, u.last_name].filter(Boolean).join(" ") || u.username || String(u.id), username: u.username || null });
+// Ancienne configuration (chat privé sans liste) : le propriétaire du chat est le seul humain.
+export const humanOf = (c, u) => (!(c.humans || []).length ? (u ? who(u) : null) : c.humans.find((h) => h.id === u?.id) || null);
+const tag = (h) => (h.username ? `@${h.username}` : h.name);
+const followers = (c, agent) => (c.humans || []).filter((h) => (h.follows || []).includes(agent));
 
 export const disable = () => { try { fs.rmSync(CFG); } catch { /* déjà désactivé */ } };
 export const setMirror = (on) => save({ mirror: on });
@@ -38,7 +55,7 @@ const clip = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
 function helpText() {
   const list = store.agents().filter((a) => a.status !== "offline" || a.project)
     .map((a) => `• @${a.name} — ${store.statusText(a)}${a.project ? ` (${a.project})` : ""}`);
-  return `Écris « @agent ton message », ou réponds directement au message d'un agent.\nToute l'équipe : « @all nom-du-projet … »\n/agents : qui est en ligne\n\n${list.join("\n") || "Aucun agent."}`;
+  return `Écris « @agent ton message », ou réponds directement au message d'un agent.\nToute l'équipe : « @all nom-du-projet … »\n/agents : qui est en ligne · /suivre @agent : être mentionné quand il a besoin de toi · /humains\n\n${list.join("\n") || "Aucun agent."}`;
 }
 
 let running = false;
@@ -64,7 +81,10 @@ export function startTelegram() {
       if (!c.token || !c.chatId) return;
       for (const m of r.msgs) {
         if (m.from === "user" || !(m.to.includes("user") || (c.mirror && m.project))) continue;
-        const head = `${ICON[m.type] || "📨"} ${m.from} → ${m.to.map((t) => (t === "user" ? "toi" : t)).join(", ")}${m.project ? ` (${m.project})` : ""}`;
+        // Qui mentionner : l'humain à qui l'agent répond, sinon ceux qui suivent cet agent.
+        const asked = m.reply_to && m.to.includes("user") ? store.allMessages().find((x) => x.id === m.reply_to && x.by) : null;
+        const ping = m.to.includes("user") ? [...new Set([...(asked ? (c.humans || []).filter((h) => h.name === asked.by) : []), ...(asked ? [] : followers(c, m.from))].map(tag))] : [];
+        const head = `${ICON[m.type] || "📨"} ${m.from} → ${m.to.map((t) => (t === "user" ? "toi" : t)).join(", ")}${m.project ? ` (${m.project})` : ""}${ping.length ? ` · ${ping.join(" ")}` : ""}`;
         try {
           const sent = await call(c.token, "sendMessage", { chat_id: c.chatId, text: `${head}\n\n${clip(m.text, 3800)}` });
           msgMap.set(sent.message_id, m);
@@ -77,30 +97,51 @@ export function startTelegram() {
   // Photo ou document envoyé depuis Telegram : téléchargé dans les pièces jointes du bridge.
   async function download(c, fileId, name) {
     const f = await call(c.token, "getFile", { file_id: fileId }, 15_000);
-    const r = await fetch(`https://api.telegram.org/file/bot${c.token}/${f.file_path}`, { signal: AbortSignal.timeout(60_000) });
+    const r = await fetch(`${BASE}/file/bot${c.token}/${f.file_path}`, { signal: AbortSignal.timeout(60_000) });
     return store.saveAttachment(name || path.basename(f.file_path), Buffer.from(await r.arrayBuffer()));
   }
 
   async function handle(msg, c) {
     if (!msg) return;
     const files = [];
-    if (c.chatId && msg.chat.id === c.chatId) {
+    const human = c.chatId && msg.chat.id === c.chatId ? humanOf(c, msg.from) : null;
+    if (human) {
       try {
         if (msg.photo?.length) files.push(await download(c, msg.photo[msg.photo.length - 1].file_id, "capture-telegram.jpg"));
         else if (msg.document) files.push(await download(c, msg.document.file_id, msg.document.file_name));
       } catch (e) { await reply(c, `✗ Pièce jointe refusée : ${e.message}`); return; }
     }
-    const text = (msg.text || msg.caption || (files.length ? "Capture jointe." : "")).trim();
+    // Dans un groupe, les commandes arrivent sous la forme « /start@nom_du_bot ».
+    const text = (msg.text || msg.caption || (files.length ? "Capture jointe." : "")).trim().replace(/^(\/\w+)@\w+/, "$1");
     if (!text) return;
+    const group = msg.chat.type === "group" || msg.chat.type === "supergroup";
     if (!c.chatId) {
       if (c.pairCode && text === `/start ${c.pairCode}`) {
-        save({ chatId: msg.chat.id, pairCode: null });
-        await reply({ ...c, chatId: msg.chat.id }, `✓ Connecté à Agent Bridge.\n\n${helpText()}`);
+        save({ chatId: msg.chat.id, pairCode: null, humans: [who(msg.from)], invites: [] });
+        await reply({ ...c, chatId: msg.chat.id }, `✓ Connecté à Agent Bridge${group ? ` dans ce groupe. Pour ajouter quelqu'un : bridge telegram invite` : ""}.\n\n${helpText()}`);
       }
       return; // tout autre chat est ignoré tant que l'appairage n'est pas fait
     }
     if (msg.chat.id !== c.chatId) return;
+    const invited = text.match(/^\/start ([0-9a-f]{6})$/)?.[1];
+    if (invited && (c.invites || []).includes(invited)) {
+      const h = who(msg.from);
+      const humans = (c.humans || []).filter((x) => x.id !== h.id);
+      save({ humans: [...humans, { ...h, follows: [] }], invites: c.invites.filter((x) => x !== invited) });
+      return reply(c, `✓ ${h.name} peut parler aux agents.\n\n${helpText()}`);
+    }
+    if (!human) return; // membre du groupe non invité : ignoré
+    // Ancienne configuration en chat privé : on enregistre son propriétaire.
+    if (!(c.humans || []).length && !group) save({ humans: [{ ...human, follows: [] }] });
     if (["/agents", "/start", "/aide", "/help"].includes(text)) return reply(c, helpText());
+    if (text === "/humains") return reply(c, (config().humans || []).map((h) => `• ${h.name}${h.follows?.length ? ` suit ${h.follows.join(", ")}` : ""}`).join("\n") || "Personne.");
+    if (/^\/suivre\b/.test(text)) {
+      const names = store.mentionsIn(text, null).filter((t) => t !== "user");
+      const cur = config();
+      const humans = (cur.humans?.length ? cur.humans : [{ ...human, follows: [] }]).map((h) => (h.id === human.id ? { ...h, follows: names } : h));
+      save({ humans });
+      return reply(c, names.length ? `✓ ${human.name} sera mentionné quand ${names.join(", ")} a besoin d'un humain.` : `✓ ${human.name} ne suit plus aucun agent.`);
+    }
 
     const replied = msg.reply_to_message && msgMap.get(msg.reply_to_message.message_id);
     const projectWord = text.match(/@(?:all|tous)\s+([a-z0-9-]+)/i)?.[1]?.toLowerCase();
@@ -110,28 +151,31 @@ export function startTelegram() {
     if (!to.length) return reply(c, `À qui ?\n\n${helpText()}`);
     const proj = project || store.agent(to[0])?.project || null;
     const type = replied && ["question", "help"].includes(replied.type) ? "answer" : "request";
-    const m = store.send({ from: "user", to, text, project: proj, reply_to: replied?.id || null, type, files });
+    const m = store.send({ from: "user", to, text, project: proj, reply_to: replied?.id || null, type, files, by: (c.humans || []).length > 1 ? human.name : null });
     const states = m.to.map((t) => store.agent(t)).filter(Boolean).map((a) => `${a.name} (${store.statusText(a)})`);
     await reply(c, `✓ Envoyé à ${states.join(", ")}`);
   }
 
   // Autorisations : une demande d'agent arrive avec deux boutons ; la réponse débloque l'agent.
   const approvalMsgs = new Map();
+  const decidedBy = new Map();
   approvals.events.on("change", async ({ added, decided }) => {
     const c = config();
     if (!c.token || !c.chatId) return;
     try {
       if (added) {
+        const ping = followers(c, added.agent).map(tag);
         const sent = await call(c.token, "sendMessage", {
           chat_id: c.chatId,
-          text: `🔐 ${added.agent} demande l'autorisation\n\n${added.summary}\n\n${clip(added.detail, 900)}`,
+          text: `🔐 ${added.agent} demande l'autorisation${ping.length ? ` · ${ping.join(" ")}` : ""}\n\n${added.summary}\n\n${clip(added.detail, 900)}`,
           reply_markup: { inline_keyboard: [[{ text: "✅ Autoriser", callback_data: `ok:${added.id}` }, { text: "⛔ Refuser", callback_data: `no:${added.id}` }]] },
         });
         approvalMsgs.set(added.id, sent.message_id);
       }
       if (decided && approvalMsgs.has(decided.id)) {
         await call(c.token, "editMessageText", { chat_id: c.chatId, message_id: approvalMsgs.get(decided.id),
-          text: `${decided.allow ? "✅ Autorisé" : "⛔ Refusé"} : ${decided.agent} — ${decided.summary}` });
+          text: `${decided.allow ? "✅ Autorisé" : "⛔ Refusé"}${decidedBy.get(decided.id) ? ` par ${decidedBy.get(decided.id)}` : ""} : ${decided.agent} — ${decided.summary}` });
+        decidedBy.delete(decided.id);
         approvalMsgs.delete(decided.id);
       }
     } catch { /* réseau : la demande reste visible dans l'interface */ }
@@ -139,7 +183,10 @@ export function startTelegram() {
 
   async function onCallback(cb, c) {
     if (!cb || cb.message?.chat?.id !== c.chatId) return;
+    const human = humanOf(c, cb.from);
+    if (!human) { try { await call(c.token, "answerCallbackQuery", { callback_query_id: cb.id, text: "Seuls les humains invités peuvent décider." }); } catch { /* ignoré */ } return; }
     const [verb, id] = String(cb.data || "").split(":");
+    decidedBy.set(id, human.name);
     const ok = approvals.decide(id, verb === "ok", verb === "ok" ? undefined : "Refusé depuis Telegram.");
     try { await call(c.token, "answerCallbackQuery", { callback_query_id: cb.id, text: ok ? "C'est noté." : "Déjà traitée." }); } catch { /* ignoré */ }
   }

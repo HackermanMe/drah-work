@@ -23,7 +23,7 @@ export interface Option { id: string; label: string; hint?: string; }
 export interface Folder { path: string; name: string; parent: string; known: boolean; }
 export interface HubState {
   version: string; projects: string[]; agents: Agent[]; approvals: Approval[];
-  telegram: { configured: boolean; paired: boolean; bot: string | null; mirror: boolean; pairCode: string | null };
+  telegram: { configured: boolean; paired: boolean; bot: string | null; mirror: boolean; pairCode: string | null; humans?: { name: string; follows: string[] }[] };
   models: Option[]; engines: Option[]; engineModels: Record<string, Option[]>; permissionModes: Option[];
 }
 
@@ -116,7 +116,7 @@ export const actions = {
   deleteTask: (id: number) => api("/api/tasks", { project: S.project, id }, "DELETE").then(reloadBoard),
   saveNote: (key: string, content: string) => api<{ key: string }>("/api/notes", { project: S.project, key, content }).then((r) => { reloadBoard(); return r; }),
   deleteNote: (key: string) => api("/api/notes", { project: S.project, key }, "DELETE").then(reloadBoard),
-  telegram: (body: Record<string, unknown>) => api<{ bot?: string; pairCode?: string; link?: string }>("/api/telegram", body),
+  telegram: (body: Record<string, unknown>) => api<{ bot?: string; pairCode?: string; link?: string; code?: string }>("/api/telegram", body),
   folders: () => api<Folder[]>("/api/folders"),
   agentActivity: (name: string) => api<Activity[]>(`/api/activity?agent=${encodeURIComponent(name)}&limit=400`),
 };

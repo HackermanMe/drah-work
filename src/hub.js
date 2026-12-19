@@ -42,7 +42,7 @@ function state() {
     projects: Object.keys(store.projects()).sort(),
     agents,
     approvals: approvals.list(),
-    telegram: { configured: !!tg.token, paired: !!tg.chatId, bot: tg.bot || null, mirror: !!tg.mirror, pairCode: tg.chatId ? null : tg.pairCode || null },
+    telegram: { configured: !!tg.token, paired: !!tg.chatId, bot: tg.bot || null, mirror: !!tg.mirror, pairCode: tg.chatId ? null : tg.pairCode || null, humans: (tg.humans || []).map((h) => ({ name: h.name, follows: h.follows || [] })) },
     models: runtime.MODELS,
     engines: runtime.ENGINES,
     engineModels: runtime.ENGINE_MODELS,
@@ -282,7 +282,8 @@ async function handle(req, res) {
     case "POST /api/telegram":
       try {
         if (b.action === "off") { telegram.disable(); return json(res, 200, {}); }
-        if (b.action === "mirror") { telegram.setMirror(!!b.on); return json(res, 200, {}); }
+        if (b.action === "mirror") { telegram.setMirror(!!(b.on ?? b.value)); return json(res, 200, {}); }
+        if (b.action === "invite") return json(res, 200, telegram.invite());
         const r = await telegram.configure(String(b.token || "").trim());
         return json(res, 200, { ...r, link: `https://t.me/${r.bot}?start=${r.pairCode}` });
       } catch (e) { return json(res, 400, { error: `Jeton refusé par Telegram : ${e.message}` }); }

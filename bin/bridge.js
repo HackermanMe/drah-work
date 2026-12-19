@@ -131,6 +131,10 @@ async function telegram(args) {
   const tg = await import("../src/telegram.js");
   const [sub] = args;
   if (sub === "off") { tg.disable(); return console.log("✓ Telegram déconnecté."); }
+  if (sub === "invite") {
+    try { const { code } = tg.invite(); return console.log(`✓ Code d'invitation (usage unique) : la personne envoie dans le chat relié :\n  /start ${code}`); }
+    catch (e) { console.error(`✗ ${e.message}`); process.exit(1); }
+  }
   if (sub === "mirror") {
     const on = args[1] !== "off";
     tg.setMirror(on);
@@ -143,11 +147,14 @@ async function telegram(args) {
   3. Envoie au bot le code /start affiché.
 
 Ensuite : les agents qui ont besoin de toi t'écrivent sur Telegram. Tu réponds en répondant à leur message,
-ou avec « @agent ton message ».  bridge telegram mirror  pour recevoir toute la conversation.  bridge telegram off  pour couper.`);
+ou avec « @agent ton message ».  bridge telegram mirror  pour recevoir toute la conversation.  bridge telegram off  pour couper.
+À plusieurs : relie un groupe, puis  bridge telegram invite  donne un code à chaque personne. /suivre @agent dans le groupe
+pour être mentionné quand cet agent a besoin d'un humain.`);
   }
   try {
-    const { bot, pairCode } = await tg.configure(sub);
-    console.log(`✓ Bot @${bot} reconnu.\n  Ouvre https://t.me/${bot} et envoie :  /start ${pairCode}\n  (l'interface web ou une session bridge doit être ouverte pour que le bot réponde)`);
+    const { bot, pairCode, readsGroups } = await tg.configure(sub);
+    console.log(`✓ Bot @${bot} reconnu.\n  Seul : ouvre https://t.me/${bot} et envoie :  /start ${pairCode}\n  À plusieurs : ajoute le bot à un groupe et envoie-y :  /start ${pairCode}  puis  bridge telegram invite  pour chaque autre personne.\n  (l'interface web ou une session bridge doit être ouverte pour que le bot réponde)`);
+    if (!readsGroups) console.log("\n  Pour un groupe : dans @BotFather, /setprivacy → Disable, sinon le bot ne voit pas les « @agent … » du groupe.");
   } catch (e) {
     console.error(`✗ Jeton refusé par Telegram : ${e.message}`);
     process.exit(1);
@@ -167,7 +174,7 @@ const HELP = `Agent Bridge — fais travailler plusieurs sessions Claude Code en
   bridge forget <agent>     Oublie un agent (dossier supprimé, test…)
   bridge agents-md [--write]  Partage CLAUDE.md et AGENTS.md entre moteurs (aperçu sans --write)
   bridge link offer <projet> | join <code> | list | remove <machine>   Partage un projet avec une autre machine
-  bridge telegram [jeton|mirror|off]   Reçois et réponds aux agents depuis Telegram
+  bridge telegram [jeton|invite|mirror|off]   Reçois et réponds aux agents depuis Telegram
   bridge setup              (Ré)installe le serveur MCP et le réveil automatique (fait à l'installation)
   bridge doctor             Vérifie l'installation
 
