@@ -1,5 +1,5 @@
 // Le fil de la discussion : collé en bas, il remonte sans à-coup, dit ce que tu as manqué et se parcourt au clavier.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { startTransition, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "cn";
 import { ArrowDown, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,7 @@ import { Draft, Row } from "./Row";
 import { copy, IconAction, toast } from "./shared";
 import { Welcome } from "./Welcome";
 
-const PAGE = 120;
+const FIRST = 30, PAGE = 60; // les derniers messages tout de suite, la suite en remontant
 
 // ---------- Fond : les objets de l'étage, à peine visibles ----------
 const SCATTER: Record<MoodId, string[]> = { atelier: ["feuille", "tasse", "cactus", "livres", "plante"], serre: ["plante", "cactus", "bouilloire", "haute", "tasse"], nuit: ["lampe", "chat2", "tasse", "livres", "feuille"], littoral: ["plante", "tasse", "chat", "livres", "cactus"], chalet: ["bouilloire", "chat2", "livres", "tasse", "lampe"], station: ["robot", "lampe", "feuille", "cactus", "tasse"] };
@@ -26,7 +26,7 @@ const tiles = new Map<MoodId, string>();
 function wallpaper(mood: MoodId) {
   let url = tiles.get(mood);
   if (!url) {
-    const c = document.createElement("canvas"), x = c.getContext("2d")!, all = objects();
+    const c = document.createElement("canvas"), x = c.getContext("2d", { willReadFrequently: true })!, all = objects();
     c.width = c.height = 192;
     x.imageSmoothingEnabled = false;
     x.filter = "grayscale(1)";
@@ -59,7 +59,7 @@ function ThreadOf({ project }: { project: string | null }) {
   const talk = useStore((s) => s.talk), older = useStore((s) => s.older), ready = useStore((s) => s.ready), cast = useStore((s) => s.cast), questions = useStore((s) => s.hub?.questions), mood = useStore(() => moodOf(project));
   const searching = useUi((u) => u.search), jump = useUi((u) => u.jump);
   const box = useRef<HTMLDivElement>(null), top = useRef<HTMLDivElement>(null), since = useRef(0);
-  const [count, setCount] = useState(PAGE), [away, setAway] = useState(false), [filter, setFilter] = useState<Filter>("all"), [q, setQ] = useState(""), [mark, setMark] = useState(() => readMark(project));
+  const [count, setCount] = useState(FIRST), [away, setAway] = useState(false), [filter, setFilter] = useState<Filter>("all"), [q, setQ] = useState(""), [mark, setMark] = useState(() => readMark(project));
 
   const waits = useMemo(() => new Set(questions?.map((x) => x.id)), [questions]);
   const list = useMemo(() => {
@@ -82,7 +82,7 @@ function ThreadOf({ project }: { project: string | null }) {
   // On remonte : d'abord ce qui est déjà en mémoire, ensuite la page précédente.
   useEffect(() => {
     if (!top.current) return;
-    const io = new IntersectionObserver(([e]) => { if (!e.isIntersecting) return; if (from > 0) setCount((c) => c + PAGE); else if (older && !searching) loadOlder().catch(() => {}); }, { root: box.current, rootMargin: "900px 0px 0px" });
+    const io = new IntersectionObserver(([e]) => { if (!e.isIntersecting) return; if (from > 0) startTransition(() => setCount((c) => c + PAGE)); else if (older && !searching) loadOlder().catch(() => {}); }, { root: box.current, rootMargin: "1800px 0px 0px" });
     io.observe(top.current);
     return () => io.disconnect();
   }, [from, older, searching, shown.length]);
@@ -118,7 +118,7 @@ function ThreadOf({ project }: { project: string | null }) {
   const rows: ReactNode[] = [];
   shown.forEach((m, i) => {
     const d = dayOf(m.ts), prev = d === day ? shown[i - 1] : undefined;
-    if (d !== day) rows.push(<p key={`d${m.id}`} className="pt-5 pb-1 text-center text-[12.5px] font-medium text-muted-foreground first-letter:uppercase">{(day = d)}</p>);
+    if (d !== day) rows.push(<p key={`d${m.id}`} className="pt-5 pb-1 text-center text-[12.5px] font-medium text-muted-foreground [overflow-anchor:none] first-letter:uppercase">{(day = d)}</p>);
     if (m.id === firstNew) rows.push(<Missed key="new" mark={mark} />);
     rows.push(<Row key={m.id} m={m} x={extraOf(talk, m.id)} joined={joins(m, m.id === firstNew ? undefined : prev)} last={m.id === lastMine} waits={waits.has(m.id)} to={m.reply_to ? talk.byId.get(m.reply_to) : undefined} cast={cast} />);
   });
@@ -130,7 +130,7 @@ function ThreadOf({ project }: { project: string | null }) {
       {empty ? <div className="flex min-h-0 flex-1 overflow-y-auto"><Welcome /></div> : (
         <div ref={box} onScroll={onScroll} onKeyDown={onKey} className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto px-3 sm:px-6" role="log" aria-label="Messages">
           <div className="mx-auto w-full max-w-[820px] shrink-0 pb-3">
-            <div ref={top} className="h-px" />
+            <div ref={top} className="h-px [overflow-anchor:none]" />{/* jamais une ancre : le navigateur le suivrait, et la page sauterait à chaque ajout */}
             {rows}
             {ready && searching && !list.length && <p className="py-16 text-center text-muted-foreground">Rien ne correspond{q && ` à « ${q} »`}.</p>}
             {!searching && <Writing project={project} />}

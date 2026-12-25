@@ -10,7 +10,7 @@ export function faceUrl(name: string, hue: number, look?: string, role?: Role) {
   const key = `${name}|${hue}|${look}|${role}`;
   let url = made.get(key);
   if (!url) {
-    const c = document.createElement("canvas"), x = c.getContext("2d")!;
+    const c = document.createElement("canvas"), x = c.getContext("2d", { willReadFrequently: true })!;
     c.width = c.height = 108;
     x.imageSmoothingEnabled = false;
     x.drawImage(person(name, hue, parseLook(look), role).portrait(), 0, 0, 108, 108);

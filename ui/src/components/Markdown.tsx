@@ -40,9 +40,10 @@ function Pre({ children }: ComponentProps<"pre">) {
   const ref = useRef<HTMLPreElement>(null);
   return <div className="group/code relative"><pre ref={ref}>{children}</pre><IconAction label="Copier le code" className="absolute top-1 right-1 size-7 bg-muted text-muted-foreground opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100" onClick={() => copy(ref.current?.textContent ?? "", "Code copié.")}><Copy /></IconAction></div>;
 }
+const paint = rehypeHighlight(), PAINT = [() => paint]; // le colorateur prépare 37 langages : une fois pour toutes, pas à chaque message
 const COMPONENTS = { code: Code, pre: Pre, a: ({ href, children }: ComponentProps<"a">) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> };
 
 export const Markdown = memo(function Markdown({ text, cwd = "", className = "" }: { text: string; cwd?: string; className?: string }) {
   const cast = useStore((s) => s.cast), plugins = useMemo(() => [remarkGfm, chatText(new Set(cast.keys()))], [cast]);
-  return <Base.Provider value={cwd}><div className={`md ${className}`}><ReactMarkdown remarkPlugins={plugins} rehypePlugins={[rehypeHighlight]} components={COMPONENTS} urlTransform={(u) => (/^(https?:|mailto:|vscode:|#|\/)/i.test(u) ? u : "")}>{text}</ReactMarkdown></div></Base.Provider>;
+  return <Base.Provider value={cwd}><div className={`md ${className}`}><ReactMarkdown remarkPlugins={plugins} rehypePlugins={PAINT} components={COMPONENTS} urlTransform={(u) => (/^(https?:|mailto:|vscode:|#|\/)/i.test(u) ? u : "")}>{text}</ReactMarkdown></div></Base.Provider>;
 });

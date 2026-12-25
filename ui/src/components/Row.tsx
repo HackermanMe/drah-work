@@ -40,12 +40,13 @@ export function Reactions({ m, x }: { m: Message; x: Extra }) {
   );
 }
 
-const Tools = ({ m }: { m: Message }) => (
-  <div className="flex h-fit shrink-0 items-center self-center rounded-full bg-card p-0.5 text-muted-foreground opacity-0 shadow-lift transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 max-sm:hidden [&_button]:size-7 [&_button]:rounded-full">
-    {EMOJIS.slice(0, 2).map((e) => <button key={e} tabIndex={-1} aria-label={`Réagir ${e}`} onClick={() => react(m.id, e)} className="text-[15px] transition-transform hover:scale-120">{e}</button>)}
+// Préparés au premier survol : des centaines de messages n'ont pas à porter chacun leurs boutons. La place reste réservée.
+const Tools = ({ m, near }: { m: Message; near: boolean }) => (
+  <div className="flex h-fit w-36 shrink-0 items-center self-center rounded-full bg-card p-0.5 text-muted-foreground opacity-0 shadow-lift transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 max-sm:hidden [&_button]:size-7 [&_button]:rounded-full">
+    {near && <>{EMOJIS.slice(0, 2).map((e) => <button key={e} tabIndex={-1} aria-label={`Réagir ${e}`} onClick={() => react(m.id, e)} className="text-[15px] transition-transform hover:scale-120">{e}</button>)}
     <IconAction tabIndex={-1} label="Autre réaction" onClick={(e) => openMenuAt(e.currentTarget, [{ emojis: EMOJIS, pick: (x) => react(m.id, x) }])}><SmilePlus /></IconAction>
     <IconAction tabIndex={-1} label="Répondre" keys="R" onClick={() => ui.reply(m)}><CornerUpLeft /></IconAction>
-    <MoreButton label="Autres actions" items={() => messageItems(m.id)} />
+    <MoreButton label="Autres actions" items={() => messageItems(m.id)} /></>}
   </div>
 );
 
@@ -78,6 +79,7 @@ function Notice({ m }: { m: Message }) {
 
 // cast : l'annuaire de l'équipe, pour redessiner la ligne quand un nom ou une couleur change.
 export const Row = memo(function Row({ m, x, joined, last, waits, to: target }: { m: Message; x: Extra; joined: boolean; last: boolean; waits: boolean; to?: Message; cast: Map<string, Agent> }) {
+  const [near, setNear] = useState(false), come = () => setNear(true);
   if (m.about) return <Notice m={m} />;
   const mine = isMine(m), aside = !mine && !m.to.includes("user"), tag = m.type === "help" && !m.to.includes("user") ? undefined : TAG[m.down ? "down" : m.type];
   const to = mine || aside || m.to.length > 1 ? listOf(m.to.map(recipient)) : "", cwd = agentOf(m.from)?.remote ? "" : agentOf(m.from)?.cwd ?? agentOf(m.to[0])?.cwd ?? "";
@@ -85,7 +87,7 @@ export const Row = memo(function Row({ m, x, joined, last, waits, to: target }: 
     <button id={`m${m.id}`} data-menu={`message:${m.id}`} onClick={() => dispatchEvent(new CustomEvent("bridge:due", { detail: m.id }))} className="row flex w-full items-center gap-2.5 py-2 text-left text-[13px] text-signal-ink"><Face name={m.from} size={32} /><span className="font-medium">{displayName(m.from)} attend ta réponse</span><span className="min-w-0 truncate opacity-80">{plain(m.text)}</span></button>
   );
   return (
-    <article id={`m${m.id}`} data-row={m.id} data-menu={`message:${m.id}`} tabIndex={-1} aria-label={`${displayName(m.from)}, ${timeOf(m.ts)}`} className={cn("row group flex gap-2.5 rounded-xl focus-visible:outline-offset-0", mine && "flex-row-reverse", joined ? "pt-1" : "pt-3")}>
+    <article id={`m${m.id}`} data-row={m.id} data-menu={`message:${m.id}`} onPointerEnter={come} onFocus={come} tabIndex={-1} aria-label={`${displayName(m.from)}, ${timeOf(m.ts)}`} className={cn("row group flex gap-2.5 rounded-xl focus-visible:outline-offset-0", mine && "flex-row-reverse", joined ? "pt-1" : "pt-3")}>
       {!mine && <div className="w-8 shrink-0">{joined ? <time className="block pt-2 text-center text-[10.5px] text-muted-foreground opacity-0 group-hover:opacity-100">{timeOf(m.ts)}</time> : <button onClick={() => ui.openAgent(m.from)} tabIndex={-1} aria-label={`Fiche de ${displayName(m.from)}`} disabled={!agentOf(m.from)} className="block rounded-[29%]"><Face name={m.from} size={32} /></button>}</div>}
       <div className={cn("flex min-w-0 max-w-[min(630px,100%)] flex-col sm:max-w-[min(630px,86%)]", mine ? "items-end" : "items-start")}>
         {!joined && <p className="mb-1 flex max-w-full items-baseline gap-1.5 px-0.5 text-[12.5px] text-muted-foreground">
@@ -102,7 +104,7 @@ export const Row = memo(function Row({ m, x, joined, last, waits, to: target }: 
         <Reactions m={m} x={x} />
         {mine && <Read m={m} last={last} />}
       </div>
-      <Tools m={m} />
+      <Tools m={m} near={near} />
     </article>
   );
 });

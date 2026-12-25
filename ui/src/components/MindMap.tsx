@@ -92,7 +92,7 @@ function Graph() {
             {a && <IconAction label={`Confier une tâche à ${displayName(b.name)}`} className="nodrag" onClick={() => newTask(b.name)}><Plus /></IconAction>}
           </div>
         ));
-        links.push({ id, source: "project", sourceHandle: side === 1 ? "r" : "l", target: id, targetHandle: "in", animated: active, style: { stroke: tint(b.name), strokeWidth: 2.5 } });
+        links.push({ id, source: "project", sourceHandle: side === 1 ? "r" : "l", target: id, targetHandle: "in", style: { stroke: tint(b.name), strokeWidth: active ? 4 : 2, opacity: active ? 1 : 0.5 } }); // au travail : un trait franc, sans animation (elle redessinait la carte en continu)
         let ty = y + (b.height - (b.mine.length * TASK + (b.done ? 40 : 0))) / 2;
         for (const t of b.mine) {
           const col = COLS.find((c) => c.id === t.status)!, waits = waitingFor(t, tasks), tid = `t:${t.id}`;

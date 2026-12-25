@@ -76,22 +76,24 @@ export const DOT: Record<Tone, string> = { calm: "bg-ok", active: "bg-primary", 
 export const crewIn = (project: string | null) => crewOf(getStore().hub, project);
 
 // ---------- Dates, montants ----------
-export const timeOf = (ts: string | number) => new Date(ts).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+const format = (o: Intl.DateTimeFormatOptions) => { const f = new Intl.DateTimeFormat("fr-FR", o); return (ts: string | number | Date) => f.format(new Date(ts)); }; // créer un format coûte cher : chacun sert à tous les messages
+export const timeOf = format({ hour: "2-digit", minute: "2-digit" });
+const longDay = format({ weekday: "long", day: "numeric", month: "long" }), nearDay = format({ weekday: "long", day: "numeric", month: "short" }), shortDay = format({ day: "numeric", month: "short" });
 const daysFromNow = (d: Date) => { const a = new Date(d), b = new Date(); a.setHours(0, 0, 0, 0); b.setHours(0, 0, 0, 0); return Math.round((a.getTime() - b.getTime()) / 86_400_000); };
 export const dayOf = (ts: string) => {
   const d = new Date(ts), n = daysFromNow(d);
-  return n === 0 ? "Aujourd'hui" : n === -1 ? "Hier" : d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+  return n === 0 ? "Aujourd'hui" : n === -1 ? "Hier" : longDay(d);
 };
 export function when(ts: string | number) {
   const d = new Date(ts), n = daysFromNow(d);
-  return `${n === 0 ? "à" : n === 1 ? "demain à" : `${d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "short" })} à`} ${timeOf(ts)}`;
+  return `${n === 0 ? "à" : n === 1 ? "demain à" : `${nearDay(d)} à`} ${timeOf(ts)}`;
 }
 export function ago(ts: string | number) {
   const m = Math.round((Date.now() - new Date(ts).getTime()) / 60000);
   if (m < 1) return "à l'instant";
   if (m < 60) return `il y a ${m} min`;
   if (m < 1440) return `il y a ${Math.round(m / 60)} h`;
-  return new Date(ts).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  return shortDay(ts);
 }
 export const lasting = (ms: number) => (ms < 1000 ? "moins d'une seconde" : ms < 60_000 ? `${Math.round(ms / 1000)} s` : ms < 3_600_000 ? `${Math.floor(ms / 60_000)} min${ms % 60_000 >= 1000 && ms < 600_000 ? ` ${Math.round((ms % 60_000) / 1000)} s` : ""}` : `${Math.floor(ms / 3_600_000)} h ${Math.round((ms % 3_600_000) / 60_000)}`);
 export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
