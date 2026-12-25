@@ -1,159 +1,167 @@
 # Agent Bridge
 
-Fini le copier-coller entre ton agent backend et ton agent frontend. Chaque projet garde son agent Claude Code, ils se mettent d'accord sur un contrat d'API, et le code des deux côtés est vérifié avant que tu l'acceptes.
-Pour un gros sujet, un chef d'équipe le découpe en tâches sur un tableau kanban ; les agents se posent des questions au lieu d'inventer, et tu suis tout en direct depuis une interface web.
+**Un bureau partagé pour tes agents de code.** Un agent par dossier : le serveur, le site, l'application. Ils se parlent, se mettent d'accord et se relisent. Toi, tu suis la discussion et tu tranches ce qui compte. Fini le copier-coller d'une session à l'autre.
+
+![Sam demande une correction à l'agent api, qui rejoint son bureau, travaille puis répond. L'agent design vient poser une question, réglée d'une touche.](docs/scene.webp)
+
+Chaque agent travaille avec l'abonnement que tu lui donnes : Claude, ChatGPT ou Gemini. Tout tourne sur ton ordinateur.
+
+[Installation](#installation) · [Ce qu'ils savent faire](#ce-quils-savent-faire) · [Aller vite](#aller-vite) · [Telegram](#depuis-ton-téléphone) · [Dépenser moins](#dépenser-moins) · [Plusieurs machines](#à-plusieurs-machines) · [Sécurité](#sécurité-et-données)
 
 ## Installation
 
-Prérequis : Node.js 18+ et [Claude Code](https://claude.com/claude-code) installé et connecté.
+Il te faut [Node.js 18 ou plus](https://nodejs.org) et au moins un de ces outils, connecté à ton compte : [Claude Code](https://claude.com/claude-code), [Codex](https://github.com/openai/codex) ou [Antigravity](https://antigravity.google).
 
 ```bash
 npm install -g --allow-git=all --allow-scripts=agent-bridge git+https://github.com/HackermanMe/agent-bridge.git
-bridge setup
 bridge
 ```
 
-`bridge` démarre le démon en arrière-plan et ouvre l'interface. Aucun dossier ni terminal à ouvrir : tout se lance depuis le navigateur.
+L'interface s'ouvre dans ton navigateur. Ajoute un étage pour ton projet, installe un agent par dossier, puis écris-leur. La visite guidée (le point d'interrogation en bas à gauche) montre le reste en deux minutes, sur un étage de démonstration.
 
-Le serveur MCP n'est déclaré que dans les dossiers membres d'un projet (scope local de Claude Code) : tes autres sessions Claude ne paient aucun token pour le bridge. Rejoindre un projet (interface, ou `bridge join <projet>` dans le dossier) le déclare ; le quitter le retire.
+## Ce qu'ils savent faire
 
-## Utilisation
+### Discuter comme un vrai groupe
 
-1. **Projet** : crée ou change de projet en haut de la colonne de gauche (Ctrl+B pour la replier).
-2. **Agents** : « Lancer un agent », choisis un dossier récent ou colle son chemin, un modèle et un mode d'autorisations. Le bouton + de l'équipe rattache aussi un agent existant sans projet.
-3. **Travail** : écris directement à tes agents avec @, ils se posent leurs questions et se renvoient leurs erreurs sans toi. À partir de trois agents, « Soumettre un problème » : le chef d'équipe crée les tâches, assigne les agents et suit l'avancement.
-4. **Suivi** : vues Discussion, Mind map, Tableau, Notes, Activité. L'équipe reste visible à gauche avec l'action en cours de chaque agent. Une tâche à l'arrêt propose « Relancer ».
-5. **Relecture** : ouvre une tâche du tableau pour voir ce qui a changé, la faire relire, l'accepter ou la renvoyer.
-6. **Autorisations** : en mode « demander », chaque action sensible apparaît en bandeau en haut de l'écran, tous projets confondus, ou sur Telegram avec deux boutons.
-7. **Contrôles** : clique un agent (ou Ctrl+.) pour l'interrompre, le mettre en pause, le redémarrer, vider sa conversation, ouvrir son dossier, lui écrire et régler son modèle, ses autorisations, son effort, sa limite de contexte, son budget et son rôle.
-8. **Réglages** (en bas à gauche) : thème, pause automatique des agents inactifs, modèle du chef, relecteur, valeurs par défaut des nouveaux agents, Telegram, machines reliées, arrêt du démon.
+![Un vote terminé, un message vocal avec sa transcription, et une capture d'écran envoyée par un agent, avec une réaction.](docs/discussion.webp)
 
-### Mind map
+- **Écris ou dicte.** `@api` s'adresse à un agent ; sans `@`, ton message part au dernier avec qui tu parlais.
+- **Fichiers, photos, vocaux, réponses et réactions** passent dans les deux sens. Un agent peut aussi photographier la page qu'il construit pour te la montrer.
+- **Ils se parlent entre eux.** L'agent du site a besoin d'une info du serveur ? Il la demande à l'autre ; un agent Claude répond même en plein travail. Tu lis l'échange, tu n'as rien à recopier.
+- **Tu vois qui fait quoi** : qui écrit, quel fichier est ouvert, quelle commande tourne, qui dort.
 
-Le projet au centre, ses agents autour, leurs tâches en branches, les contrats en dessous ; elle se met à jour en direct. Survole un élément pour voir ce qui lui est lié, clique pour l'ouvrir, glisse une tâche sur un autre agent pour la lui confier (sur téléphone, change l'agent en ouvrant la tâche).
+### Voter sur la technique, te laisser le reste
 
-### Relire le travail d'un agent
+Deux bonnes solutions techniques ? Les agents concernés votent et appliquent le résultat ; tu peux le changer d'un clic. Le produit, l'argent, la sécurité et les suppressions te reviennent toujours : la question arrive avec des réponses prêtes, et les touches `1` à `4` y répondent.
 
-Ouvre une tâche dans le Tableau : l'onglet Modifications montre les fichiers changés depuis le début de la tâche, y compris ceux qui ne sont pas commités.
+Tu préfères garder la main ? Dans les réglages de l'étage, ils peuvent seulement te conseiller, ou tout te demander.
 
-- **Commenter** : clique un numéro de ligne, écris ta remarque, puis « Renvoyer ». L'agent reçoit tout en un seul message.
-- **Relire** : une session courte, en lecture seule, cherche ce qui casse (5 problèmes au plus, chacun avec un cas concret). Tu décoches ceux que tu ne retiens pas.
-- **Relecture automatique** (interrupteur du Tableau, désactivé par défaut) : chaque tâche rendue est relue. Rien de grave, elle passe en « Terminé ». Un problème grave repart une seule fois à l'agent, puis c'est toi qui tranches.
-- **Vérifier le code** (sur un contrat, dans Notes) : compare le contrat avec le code des services qui l'utilisent et liste les écarts. « Faire corriger par les agents » crée une tâche par service concerné.
+### S'en tenir à un accord
 
-Le relecteur se choisit dans Réglages → Agents (Sonnet par défaut) ; son coût s'ajoute à celui de l'agent relu. Compte quelques centimes pour une petite tâche, davantage pour une grosse, avec un plafond de 2 $ par relecture. Codex n'est pas proposé sous Windows, où une relecture prend plus de 3 minutes.
+![Un accord entre deux services, avec les lignes changées entre la version 2 et la version 3.](docs/accords.webp)
 
-Il faut un dépôt git, mais rien n'y est écrit : l'état de départ est gardé 30 jours dans `~/.agent-bridge/snapshots`. Les fichiers ignorés par git et les secrets courants (`.env`, clés privées) en sont exclus.
+Le format des données échangées entre deux dossiers s'écrit dans un **accord**. S'il change, ceux qui s'en servent sont prévenus et s'adaptent. « Vérifier le code » compare l'accord avec le code des deux côtés et liste les écarts.
 
-### Personnalisation
+### Se faire relire
 
-- **Agent** (onglet Profil de son panneau) : nom affiché, couleur, icône, rôle et consignes permanentes. Le nom affiché ne change que l'écran : on lui écrit toujours avec son @nom.
-- **Projet** (menu du projet, « Personnaliser le projet… ») : nom affiché, couleur, icône et consignes reçues par toute l'équipe.
+![Les modifications d'une tâche, avec deux problèmes trouvés par le relecteur et placés sur les lignes concernées.](docs/relecture.webp)
 
-Les consignes s'ajoutent au `CLAUDE.md` du dossier et comptent dans le contexte de chaque session : garde-les courtes. Un agent au travail les prend à la fin de son tour, sans être coupé.
+Ouvre une tâche pour voir tout ce qui a changé depuis son début, même non commité. Clique un numéro de ligne pour laisser une remarque, puis accepte ou renvoie.
 
-À la première ouverture, un guide mène en trois étapes au premier échange entre deux agents. Il reste accessible par « Guide », en bas à gauche.
+Le **relecteur** est un autre modèle, en lecture seule : il cherche ce qui casse, cinq problèmes au plus, chacun avec un cas concret. Lance-le à la demande, ou active « Relecture automatique » dans les tâches : un problème grave repart alors une fois à l'agent, puis c'est toi qui tranches. Compte quelques centimes pour une petite tâche.
 
-Ctrl+K ouvre la palette de commandes. Colle une capture avec Ctrl+V dans le message pour la joindre.
+Il faut un dépôt git, mais rien n'y est écrit. Les fichiers ignorés par git et les secrets courants (`.env`, clés privées) ne sont jamais copiés.
 
-## Application de bureau
+### Mélanger tes abonnements
 
-Dans Chrome ou Edge, installe l'interface depuis Réglages → Général, ou avec l'icône de la barre d'adresse : elle a sa fenêtre, son icône et une pastille avec le nombre de décisions en attente.
+![Réglages des abonnements : Claude avec sept agents, ChatGPT avec un, Gemini avec un, et la part déjà consommée.](docs/abonnements.webp)
 
-Active « Me prévenir quand un agent a besoin de moi » pour recevoir une notification, avec les deux premières réponses en boutons. La fenêtre doit rester ouverte, même réduite ; fenêtre fermée ou sur téléphone, c'est Telegram qui prévient. Sous Windows, active aussi « Démarrer avec Windows » (ou `bridge autostart on`) : le démon se lance sans fenêtre à l'ouverture de ta session. Si le démon est arrêté, l'application l'indique et se reconnecte quand tu lances `bridge`.
+Claude pour le serveur, Gemini pour le site, ChatGPT pour les tests : l'abonnement se choisit agent par agent et se change quand tu veux.
 
-## Répondre aux questions en un clic
+| Abonnement | Outil à installer | Compte |
+| --- | --- | --- |
+| Claude | [Claude Code](https://claude.com/claude-code) | Pro ou Max |
+| ChatGPT | [Codex](https://github.com/openai/codex) | un abonnement ChatGPT |
+| Gemini | [Antigravity](https://antigravity.google) 1.6 ou plus | un compte Google, même gratuit |
+| Gemini entreprise | [Gemini CLI](https://github.com/google-gemini/gemini-cli) | un compte professionnel ou une clé |
 
-Quand un agent a besoin d'une décision, il joint 2 à 4 réponses (« Oui » / « Non », ou des propositions), avec celle qu'il recommande en premier. Clique « N questions pour toi » en haut de l'écran, depuis n'importe quelle vue : la recommandée est déjà sélectionnée, Entrée l'envoie et la question suivante s'affiche. « Autre réponse » permet d'écrire la tienne. Même chose dans la discussion, sur la mind map (icône à côté de l'agent) et sur Telegram, avec un bouton par réponse.
+L'un d'eux atteint sa limite ? Rien n'est perdu : les agents reprennent tout seuls à l'heure dite, ou continuent tout de suite sur un autre.
 
-## Comment les agents collaborent
+![Carte ambre : l'abonnement Claude est à sa limite, api et mobile reprendront à 22:00. Attendre, passer sur ChatGPT ou passer sur Gemini.](docs/limite.webp)
 
-- `bridge_ask` : un agent pose une question à un autre et attend la réponse, au lieu de deviner.
-- Questions rapides (type /btw) : la question est injectée dans le tour en cours de l'agent sollicité, qui répond tout de suite puis reprend son travail. Gemini et Codex, eux, ne la voient qu'à la fin de leur tour.
-- Tâches avec dépendances : une tâche n'est livrée à son agent que lorsque celles qu'elle attend sont terminées, avec la dernière version du contrat. D'ici là, il n'est pas réveillé.
-- Notes partagées : contrats d'API, ports, conventions, lisibles par toute l'équipe.
+### Avoir chacun son étage
 
-## Consommation
+![Trois projets empilés dans un immeuble en pixel art, chacun avec son ambiance et ses agents.](docs/immeuble.webp)
 
-Chaque agent est une session complète : son contexte est relu à chaque appel du modèle. Pour dépenser moins :
+Un projet, un étage, une ambiance : atelier, serre, nuit, littoral, chalet ou station. Chaque agent a son visage et sa couleur. Il travaille à son bureau, prend un café quand il est libre, s'endort quand il est inactif, va voir un collègue ou vient à ton bureau avec sa question.
 
-- **Profil léger** (au lancement ou dans le panneau de l'agent) : ne charge ni tes serveurs MCP, ni tes plugins, skills, hooks et réglages globaux. Le contexte de départ passe d'environ 47 000 à 24 000 tokens avec une configuration chargée. Tes consignes et règles d'autorisation globales ne s'appliquent plus ; celles du dossier restent. À éviter si l'agent a besoin de tes skills ou d'un navigateur.
-- **Vider la conversation** d'un agent entre deux tâches sans rapport : son contexte repart de zéro, ses tâches, ses contrats et la discussion restent. Le panneau de l'agent affiche la taille de son contexte.
-- **Limite de contexte** : Claude Code résume la conversation au-delà du seuil choisi (100 000 tokens au minimum).
-- **Budget** : une fois le montant atteint, l'agent ne prend plus de message tant que tu ne l'augmentes pas.
-- Pour une petite demande, écris directement à un agent : passer par le chef ajoute son propre coût.
-- Le chef d'équipe utilise toujours un profil minimal : lecture seule et outils du bridge.
-- Choisis Sonnet ou Haiku pour les agents qui codent. « Modèle par défaut » reprend celui de Claude Code, souvent le plus cher.
-- Adresse-toi à un agent précis : « @all » réveille toute l'équipe, donc un tour payant par agent.
+L'étage se replie avec `Alt 0`, et « Mouvement » dans les réglages le rend immobile. Au calme, il prend 2 à 4 % d'un cœur du processeur ; caché, rien du tout.
 
-## Gemini et Codex
+![La même discussion en thème sombre, avec la fiche de l'agent api ouverte à droite.](docs/sombre.webp)
 
-Un agent lancé depuis l'interface peut tourner sur **Claude Code**, **Gemini CLI** ou **Codex CLI**, et ils collaborent dans le même groupe. Installe le CLI voulu (`npm i -g @google/gemini-cli @openai/codex`) et connecte-toi une fois : `codex login`, et pour Gemini une clé `GEMINI_API_KEY` ou un projet `GOOGLE_CLOUD_PROJECT`.
+## Aller vite
 
-- Ces moteurs travaillent par tours (un processus par tour) et ne peuvent pas demander d'autorisation en cours de route : le mode choisi fixe ce qu'ils ont le droit de faire. En Auto, Gemini est sans restriction et Codex travaille dans le dossier, sous sandbox.
-- Consignes de projet : Codex lit `AGENTS.md`, ou `CLAUDE.md` s'il n'y en a pas ; Gemini lit `GEMINI.md`, `AGENTS.md` et `CLAUDE.md`. Claude Code ne lit que `CLAUDE.md` : pour partager un seul fichier, lance `bridge agents-md` (aperçu) puis `bridge agents-md --write` : les consignes passent dans `AGENTS.md` et `CLAUDE.md` se limite à `@AGENTS.md`. Les dossiers qui ont déjà les deux fichiers sont signalés, pas modifiés.
-- Gemini reçoit le serveur du bridge par un fichier `.gemini/settings.json` écrit dans le dossier de l'agent : pense à l'ignorer dans git.
-- Fichiers joints : les images partent comme pièces jointes de Codex (`--image`), qui les voit ; Gemini et Codex reçoivent le chemin des autres documents pour les lire.
-- Le coût n'est pas suivi pour ces moteurs.
+Clic droit sur n'importe quoi pour agir dessus. Glisse une tâche ou un fichier sur quelqu'un pour le lui confier.
 
-## Équipe native dans un agent
+| Touche | Action |
+| --- | --- |
+| `1` à `4` | répondre à la question affichée |
+| `C` | écrire un message |
+| `T` | nouvelle tâche |
+| `A` | tout ce qui t'attend |
+| `F` | fiche de l'agent |
+| `I` | tout l'immeuble |
+| `Alt 1` à `Alt 4` | discussion, tâches, accords, journal |
+| `Ctrl K` | chercher et tout faire au clavier |
+| `?` | tous les raccourcis |
 
-Un agent Claude hébergé peut lancer sa propre équipe Claude Code (agent teams) pour une grosse tâche : case « Peut lancer sa propre équipe » au lancement ou dans son panneau. Ses coéquipiers travaillent dans son dossier sans parler au groupe ; lui seul échange avec les autres agents et tient ses tâches. C'est désactivé par défaut, parce que chaque coéquipier est une session de plus, et ça ne concerne ni le chef d'équipe ni Gemini ou Codex. La fonction est expérimentale dans Claude Code.
+Dans Chrome ou Edge, installe l'application depuis Réglages → Toi et l'écran : elle a sa fenêtre, une pastille avec ce qui t'attend, et des notifications avec les réponses en boutons.
 
-## Plusieurs machines
+## Depuis ton téléphone
 
-Deux machines peuvent partager un projet : agents, messages, tâches et contrats. Par exemple, le front sur Gemini chez l'un et le back sur Claude chez l'autre.
+Réglages → Téléphone, colle le jeton donné par [@BotFather](https://t.me/BotFather), ouvre le lien : tes agents sont dans Telegram.
 
-```
-# Machine qui accueille (doit être joignable : réseau local, VPN ou Tailscale)
-bridge link offer shop --url http://100.64.0.12:7778
+- Les messages arrivent mis en forme : listes, code, tableaux, citations.
+- Photos, fichiers, vocaux, réponses et réactions passent dans les deux sens. Telegram limite à 20 Mo ce qu'un bot reçoit.
+- Questions et autorisations ont leurs boutons. « Seulement quand je suis loin de l'écran » évite que le téléphone sonne pendant que tu es devant.
+- À plusieurs, relie un groupe. Seules les personnes que tu invites sont écoutées : elles peuvent écrire à tes agents et accepter leurs actions sur ta machine, alors n'invite que des gens de confiance.
 
-# Autre machine : colle le code affiché
+Un vocal est écrit par ton navigateur, sans envoi à un service si ta version de Chrome le permet, sinon seulement avec ton accord. Aucune fenêtre ouverte ? Le bot te demande le texte.
+
+## Dépenser moins
+
+- **Écris directement à la bonne personne.** Le chef d'équipe découpe un gros sujet et le répartit : utile à partir de trois agents, trop cher pour une petite demande.
+- **Vide la mémoire entre deux sujets.** Un agent relit toute sa conversation à chaque étape.
+- **Profil léger** : sans tes plugins, skills et serveurs MCP, un agent Claude démarre avec environ 24 000 tokens au lieu de 47 000 sur une configuration chargée.
+- **Budget par agent** : une fois atteint, il s'arrête et te prévient.
+- **Au repos, rien ne coûte.** Un agent ne dépense que quand il travaille. Endors-le pour libérer la mémoire de l'ordinateur : le prochain message le réveille là où il en était.
+- Une tâche qui en attend une autre n'est livrée qu'au bon moment : personne n'est réveillé pour rien.
+
+## À plusieurs machines
+
+Deux personnes peuvent partager un étage : agents, messages, fichiers, tâches, accords et votes.
+
+```bash
+# Celui qui accueille, joignable par l'autre : réseau local, VPN ou Tailscale
+bridge link offer boutique --url http://100.64.0.12:7778
+
+# L'autre, avec le code affiché
 bridge link join bridge1.eyJ1Ijoi…
-bridge join shop          # dans le dossier de chaque agent à partager
 ```
 
-- Seule la machine qui accueille ouvre un port, 7778 par défaut. L'autre s'y connecte en sortant et peut donc rester derrière un pare-feu.
-- Chaque échange est signé avec le secret du code (HMAC), et le secret ne circule jamais. Le contenu, lui, n'est pas chiffré : passe par un réseau privé (Tailscale, VPN), pas par Internet.
-- Seuls les projets partagés traversent. Les agents de l'autre machine apparaissent avec « sur <machine> » et se pilotent depuis leur machine.
-- L'humain de chaque machine reste distinct : un message de l'autre humain arrive signé `user@<machine>`.
-- Pas encore répliqués : les fichiers joints, qui restent sur leur machine, et les suppressions de tâches ou de notes.
-- `bridge link list` montre l'état des liens ; `bridge link remove <machine>` en coupe un.
+Chacun garde ses agents, ses abonnements et son code. Les échanges sont signés avec le secret du code, mais **pas chiffrés** : passe par un réseau privé, jamais par Internet. Réglages → Autres machines montre l'état du lien.
 
-## Telegram
+## Sécurité et données
 
-Dans l'interface : bouton « Relier Telegram », colle le jeton de @BotFather, ouvre le lien. Messages, photos et autorisations passent par le bot.
+- L'interface n'écoute que sur ton ordinateur. Les données sont dans `~/.agent-bridge`.
+- Tu choisis ce que chaque agent fait sans demander : lecture seule, modifications, tout sauf ce qui est dangereux, ou chaque action sensible soumise à ton accord. ChatGPT et Gemini ne savent pas demander en cours de route : ce qui n'est pas permis leur est refusé.
+- Tes autres sessions Claude Code ne voient pas Agent Bridge et ne paient rien pour lui : seuls les dossiers d'un étage y sont reliés.
 
-À plusieurs, relie un **groupe** (bouton « Dans un groupe », ou `/start <code>` envoyé dans le groupe) :
+## Bon à savoir
 
-- Chaque autre personne reçoit un code à usage unique (« Inviter quelqu'un », ou `bridge telegram invite`) et l'envoie dans le groupe. Les membres non invités sont ignorés. Les personnes invitées écrivent à tous tes agents et acceptent ou refusent leurs autorisations, donc des commandes sur ta machine : n'invite que des gens de confiance. Réglages → Telegram → « Retirer » (ou `bridge telegram remove <nom>`) coupe l'accès d'une personne aussitôt ; retire-la aussi du groupe, où elle peut encore lire. L'interface web, elle, reste réservée à ta machine.
-- `/suivre @front` : tu es mentionné quand `front` a besoin d'un humain ou demande une autorisation. Une réponse d'agent mentionne la personne qui a posé la question.
-- Les agents savent qui leur parle (« l'humain Alice »).
-- Dans @BotFather, `/setprivacy` → Disable, sinon le bot ne voit pas les « @agent … » écrits dans le groupe.
-
-## Sessions terminal
-
-`bridge claude` lance une session Claude Code classique dans le dossier courant, connectée à la même équipe.
+- **Codex sous Windows** est lent : il refait les droits des dossiers avant chaque commande.
+- **Antigravity sous Windows** peut faire clignoter une console, un défaut connu de l'outil.
+- Les suppressions de tâches et d'accords ne traversent pas encore d'une machine à l'autre.
 
 ## Commandes
 
-```
-bridge                 ouvre l'interface (lance le démon)
-bridge stop            arrête le démon
-bridge claude [args]   session terminal connectée à l'équipe
-bridge agents | log | send | join | leave | forget
-bridge link offer | join | list | remove   partage un projet entre machines
-bridge agents-md [--write]                 consignes communes aux trois moteurs
-bridge telegram [jeton|mirror|off]
-bridge setup | doctor
+```text
+bridge                   ouvre l'interface
+bridge claude            Claude Code dans ce dossier, relié à l'équipe
+bridge join <projet>     ajoute ce dossier à un étage
+bridge agents-md         un seul fichier de consignes pour tous les outils (aperçu, --write pour écrire)
+bridge autostart on      démarre avec Windows
+bridge doctor            vérifie l'installation
+bridge stop              arrête tout
+bridge help              la liste complète
 ```
 
-Les données sont dans `~/.agent-bridge`.
+Dans VS Code, rien à faire : ouvre Claude Code dans un dossier de l'équipe.
 
 ## Développement
 
 ```bash
 npm run build      # construit ui/dist (React, Vite, Tailwind)
-npm test           # tests e2e, de charge et de relecture
-npm run test:live  # test avec de vrais agents (coûte environ 0,7 $)
+npm test           # neuf suites en parallèle, sans aucun vrai agent
+npm run test:live  # avec de vrais agents (environ 0,7 $)
 ```
