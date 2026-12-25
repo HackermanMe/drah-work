@@ -31,13 +31,17 @@ const listeners = new Set<() => void>();
 const set = (p: Partial<Ui>) => { U = { ...U, ...p }; listeners.forEach((l) => l()); };
 export const getUi = () => U;
 export const useUi = <T,>(pick: (u: Ui) => T): T => useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, () => pick(U));
-addEventListener("popstate", () => set({ view: fromHash() }));
+// La fiche d'un agent tient à côté d'une vue de travail ; plus à l'étroit, elle la recouvre : changer de vue la ferme.
+export const ROOMY = "(min-width: 1240px)";
+const beside = (v: View) => v !== "tower" && v !== "guide" && matchMedia(ROOMY).matches;
+const show = (view: View) => set({ view, ...(view === U.view || (beside(view) && beside(U.view)) ? {} : { agent: null }) });
+addEventListener("popstate", () => show(fromHash()));
 
 const keep = <K extends "rail" | "floor" | "theme" | "vivid" | "calm">(k: K, v: Ui[K]) => { store(k, typeof v === "boolean" ? (v ? "1" : "0") : String(v)); set({ [k]: v } as Partial<Ui>); };
 
 export const ui = {
   // La vue suit l'adresse (#board, #notes…) : lien direct et bouton Retour du navigateur.
-  go: (view: View) => { if (location.hash !== `#${view}`) history.pushState(null, "", `#${view}`); set({ view, drawer: false, tray: false }); },
+  go: (view: View) => { if (location.hash !== `#${view}`) history.pushState(null, "", `#${view}`); show(view); set({ drawer: false, tray: false }); },
   project: (p: string, view?: View) => { if (p !== getStore().project) { set({ agent: null, replyTo: null, tray: false, search: false }); selectProject(p); } if (view) ui.go(view); else set({ drawer: false }); },
   open: (dialog: Dialog, tab?: SettingsTab) => set({ dialog, drawer: false, tray: false, ...(tab ? { tab } : {}) }),
   close: () => set({ dialog: null }),
@@ -53,7 +57,7 @@ export const ui = {
   reply: (m: Message) => { ui.go("chat"); set({ replyTo: m, write: { n: ++n } }); },
   noReply: () => set({ replyTo: null }),
   jump: (id: number) => { ui.go("chat"); set({ jump: { id, n: ++n }, search: false }); },
-  write: (w: Omit<Write, "n">) => { ui.go("chat"); set({ write: { ...w, n: ++n }, agent: U.agent && matchMedia("(max-width: 1279px)").matches ? null : U.agent }); },
+  write: (w: Omit<Write, "n">) => { ui.go("chat"); set({ write: { ...w, n: ++n }, ...(beside("chat") ? {} : { agent: null }) }); },
   palette: (palette: boolean) => set({ palette, drawer: false }),
   tray: (tray: boolean) => set({ tray }),
   drawer: (drawer: boolean) => set({ drawer }),

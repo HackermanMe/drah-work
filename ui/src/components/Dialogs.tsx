@@ -71,7 +71,7 @@ function EditFloor() {
       <DialogContent className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl [&>[data-slot=dialog-close]]:grid [&>[data-slot=dialog-close]]:size-7 [&>[data-slot=dialog-close]]:place-items-center [&>[data-slot=dialog-close]]:rounded-lg [&>[data-slot=dialog-close]]:bg-popover [&>[data-slot=dialog-close]]:opacity-100">
         <Stage scene={scene} height={128} />
         <DialogHeader className="px-6 pt-4 pb-3 text-left"><DialogTitle>L'étage {projectLabel(project)}</DialogTitle><DialogDescription className="sr-only">Ambiance, couleur et règles de l'équipe</DialogDescription></DialogHeader>
-        <form id="floor" className="relative grid min-h-0 content-start gap-5 overflow-y-auto px-6 pb-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <form id="floor" className="relative grid min-h-0 auto-rows-max content-start gap-5 overflow-y-auto px-6 pb-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
           <Moods value={scene.mood} onChange={(mood) => put({ mood })} />
           <div className="grid gap-5 sm:grid-cols-[1fr_auto]"><Field label="Nom affiché">{(id) => <Input id={id} value={d.label} maxLength={40} onChange={(e) => put({ label: e.target.value })} placeholder={project} />}</Field><div className="grid content-start gap-1"><p className="text-sm font-medium">Couleur</p><Hues value={d.color} auto={MOODS[scene.mood].hue} onChange={(color) => put({ color })} /></div></div>
           <Field label="Consignes pour toute l'équipe" hint="Chaque agent de l'étage les reçoit, chef compris.">{(id) => <Textarea id={id} value={d.instructions} maxLength={4000} className="max-h-60 min-h-24" onChange={(e) => put({ instructions: e.target.value })} placeholder="Montants en centimes, textes en français, pas de nouvelle dépendance sans accord." />}</Field>
@@ -103,7 +103,7 @@ function Launch() {
     <Dialog open onOpenChange={shut}>
       <DialogContent className="flex max-h-[92dvh] flex-col sm:max-w-xl">
         <DialogHeader><DialogTitle>Installer un agent</DialogTitle><DialogDescription>{project ? `Il travaille dans son dossier et rejoint ${here ? `les ${here} autres` : "l'étage"}${here ? "" : ` ${projectLabel(project)}`}.` : "Il travaille dans son dossier. Tu pourras lui donner un étage ensuite."}</DialogDescription></DialogHeader>
-        <form id="launch" className="relative -mx-1 grid min-h-0 content-start gap-4 overflow-y-auto px-1 pb-1" onSubmit={(e) => { e.preventDefault(); launch(); }}>
+        <form id="launch" className="relative -mx-1 -mt-1 grid min-h-0 auto-rows-max content-start gap-4 overflow-y-auto p-1" onSubmit={(e) => { e.preventDefault(); launch(); }}>
           <div className="overflow-hidden rounded-xl ring-1 ring-input focus-within:ring-2 focus-within:ring-ring">
             <input autoFocus value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="Son dossier : cherche, ou colle un chemin" aria-label="Dossier" className="h-10 w-full bg-transparent px-3.5 outline-none placeholder:text-muted-foreground" autoComplete="off" spellCheck={false} />
             <div className="h-44 overflow-y-auto border-t p-1">

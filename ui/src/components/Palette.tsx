@@ -51,7 +51,7 @@ function PaletteOf() {
 
 // Les raccourcis, groupés par endroit où ils servent.
 const LOCAL: [string, [string, string][]][] = [
-  ["Une décision t'attend", [["Choisir la réponse", "1 2 3 4"]]],
+  ["Partout", [["Choisir la réponse à une décision", "1 2 3 4"], ["Fermer ce qui est ouvert", "Échap"]]],
   ["Dans le champ de message", [["Envoyer", "Entrée"], ["Aller à la ligne", "Maj Entrée"], ["Choisir à qui", "@"], ["Agir sans quitter le clavier", "/"], ["Remonter aux messages", "↑"]]],
   ["Sur un message", [["Passer de l'un à l'autre", "↑ ↓"], ["Répondre", "R"], ["Réagir", "E"], ["Copier", "C"], ["En faire une tâche", "T"], ["Épingler", "P"], ["Tout le menu", "Entrée"]]],
 ];

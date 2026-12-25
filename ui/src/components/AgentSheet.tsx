@@ -28,7 +28,7 @@ function Header({ a }: { a: Agent }) {
     <header>
       <div className="relative flex h-24 items-end overflow-hidden px-5" style={{ background: `linear-gradient(${css(m.wall)} 72%, ${css(m.trim)} 72%, ${css(m.trim)} 75%, ${css(m.floor)} 75%)` }}>
         <Body name={a.name} hue={hueOf(a.name)} look={a.look} role={a.lead ? "lead" : undefined} loop={isActive(a) ? "travail" : isPaused(a) ? "pause" : "libre"} scale={3} className="mb-1" />
-        <div className="absolute top-2 right-2 flex gap-1 [&_button]:bg-card/90 [&_button]:hover:bg-card"><MoreButton label="Autres actions" items={() => agentItems(a.name).filter((x) => x === "-" || !("label" in x) || !/^(Écrire|Lui confier|Sa fiche|Changer son)/.test(x.label)).filter((x, i, l) => !(x === "-" && (i === 0 || l[i - 1] === "-")))} /><IconAction label="Fermer" onClick={ui.closeAgent}><X /></IconAction></div>
+        <div className="absolute top-2 right-2 flex gap-1 [&_button]:bg-card/90 [&_button]:hover:bg-card"><MoreButton label="Autres actions" items={() => agentItems(a.name).filter((x) => x === "-" || !("label" in x) || !/^(Écrire|Lui confier|Sa fiche|Changer son)/.test(x.label)).filter((x, i, l) => !(x === "-" && (i === 0 || l[i - 1] === "-")))} /><IconAction label="Fermer" keys="Échap" onClick={ui.closeAgent}><X /></IconAction></div>
       </div>
       <div className="px-5 pt-3 pb-3.5">
         <h2 className="flex items-baseline gap-2 text-[18px] font-semibold tracking-tight"><span className="truncate">{displayName(a.name)}</span>{a.lead && <span className="shrink-0 text-[13px] font-normal text-muted-foreground">chef d'équipe</span>}</h2>
@@ -45,7 +45,7 @@ function Header({ a }: { a: Agent }) {
 const Stat = ({ label, hint, children }: { label: string; hint: string; children: ReactNode }) => <Tip label={hint} side="bottom"><div className="min-w-0 flex-1"><dt className="text-[12px] text-muted-foreground">{label}</dt><dd className="truncate text-[14px] font-medium">{children}</dd></div></Tip>;
 
 function Live({ a }: { a: Agent }) {
-  const live = useStore((s) => s.activity), tasks = useStore((s) => s.tasks), [past, setPast] = useState<Activity[]>([]), limit = a.autocompact || 200_000, full = a.context / limit;
+  const live = useStore((s) => s.activity), tasks = useStore((s) => s.tasks), [past, setPast] = useState<Activity[]>([]), limit = a.autocompact || 200_000, full = a.context / limit, local = isLocal(a), claude = (a.engine || "claude") === "claude";
   useEffect(() => { let on = true; setPast([]); actions.agentActivity(a.name).then((x) => on && setPast(x)).catch(() => {}); return () => { on = false; }; }, [a.name]);
   const turns = useMemo(() => {
     const seen = new Set(past.map((p) => `${p.ts}${p.kind}${p.id ?? ""}`));
@@ -54,19 +54,19 @@ function Live({ a }: { a: Agent }) {
   const mine = tasks.filter((t) => t.assignee === a.name && t.status !== "done").sort((x, y) => Number(y.status === "doing") - Number(x.status === "doing"));
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6">
-      <dl className="flex gap-3 py-3">
-        <Stat label="Mémoire" hint="Ce qu'il relit à chaque étape. Plus elle est pleine, plus il coûte cher : vide-la avant un sujet sans rapport.">{a.context ? <>{tokens(a.context)}<span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-muted"><span className={cn("block h-full rounded-full", full > 0.7 ? "bg-signal" : "bg-primary")} style={{ width: `${Math.min(100, Math.round(full * 100))}%` }} /></span></> : "vide"}</Stat>
-        <Stat label="Dépensé" hint="Équivalent au tarif de l'API : ton abonnement ne facture rien de plus. ChatGPT et Gemini ne le donnent pas.">{a.cost > 0 ? `${money(a.cost)}${a.budget ? ` sur ${a.budget} $` : ""}` : "rien"}</Stat>
+      {local && <dl className="flex gap-3 pt-3"> {/* seul ce que son outil donne */}
+        {(claude || a.context > 0) && <Stat label="Mémoire" hint="Ce qu'il relit à chaque étape. Plus elle est pleine, plus il coûte cher : vide-la avant un sujet sans rapport.">{a.context ? <>{tokens(a.context)}<span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-muted"><span className={cn("block h-full rounded-full", full > 0.7 ? "bg-signal" : "bg-primary")} style={{ width: `${Math.min(100, Math.round(full * 100))}%` }} /></span></> : "vide"}</Stat>}
+        {(claude || a.cost > 0) && <Stat label="Dépensé" hint="Équivalent au tarif de l'API : ton abonnement ne facture rien de plus.">{a.cost > 0 ? `${money(a.cost)}${a.budget ? ` sur ${a.budget} $` : ""}` : "rien"}</Stat>}
         <Stat label="Tours" hint="Fois où il a travaillé depuis sa création.">{a.turns || 0}</Stat>
-      </dl>
-      {full > 0.6 && a.hosted && isLocal(a) && <button onClick={() => acts.fresh(a)} className="mb-3 w-full rounded-xl bg-signal-soft px-3 py-2 text-left text-[13px] text-signal-ink hover:bg-signal/30">Sa mémoire se remplit. <b className="font-medium underline underline-offset-2">La vider</b> avant le prochain sujet coûtera moins cher.</button>}
-      {(mine.length > 0 || a.waiting?.length > 0) && <section className="mb-2"><h3 className="mb-1 text-[13px] font-medium text-muted-foreground">Sur son bureau</h3>
+      </dl>}
+      {full > 0.6 && a.hosted && local && <button onClick={() => acts.fresh(a)} className="mt-3 w-full rounded-xl bg-signal-soft px-3 py-2 text-left text-[13px] text-signal-ink hover:bg-signal/30">Sa mémoire se remplit. <b className="font-medium underline underline-offset-2">La vider</b> avant le prochain sujet coûtera moins cher.</button>}
+      {(mine.length > 0 || a.waiting?.length > 0) && <section className="mt-4"><h3 className="mb-1 text-[13px] font-medium text-muted-foreground">Sur son bureau</h3>
         {mine.slice(0, 4).map((t) => <button key={t.id} data-menu={`task:${t.id}`} onClick={() => ui.openTask(t.id)} className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-[13.5px] hover:bg-muted"><span className={cn("size-2 shrink-0 rounded-full", t.status === "doing" ? "bg-primary" : t.status === "blocked" ? "bg-destructive" : t.status === "review" ? "bg-signal" : "bg-idle")} /><span className="truncate">{t.title}</span></button>)}
         {mine.length > 4 && <button onClick={() => ui.go("board")} className="px-2 py-1 text-[13px] text-primary hover:underline">et {mine.length - 4} autres</button>}
         {a.waiting?.length > 0 && <p className="px-2 py-1 text-[13px] text-muted-foreground">{plural(a.waiting.length, "message")} à lire{isActive(a) && ", dès qu'il a fini ce qu'il fait"}</p>}</section>}
-      <h3 className="mt-3 text-[13px] font-medium text-muted-foreground">Ses derniers tours</h3>
+      {local && <h3 className="mt-4 text-[13px] font-medium text-muted-foreground">Ses derniers tours</h3>}
       {turns.map((t, i) => <TurnCard key={t.key} t={t} face={false} full={i === 0 && t.live} />)}
-      {!turns.length && <p className="py-6 text-center text-[13px] text-muted-foreground">Il n'a encore rien fait.</p>}
+      {local && !turns.length && <p className="py-6 text-center text-[13px] text-muted-foreground">Il n'a encore rien fait.</p>}
     </div>
   );
 }
@@ -84,7 +84,7 @@ function Options({ a, profile }: { a: Agent; profile?: boolean }) {
   const save = async () => { setBusy(true); await run(actions.control(a.name, "settings", changed as Record<string, unknown>), restarts ? "Enregistré, il redémarre." : "Enregistré."); setBusy(false); };
   return (
     <form className="flex min-h-0 flex-1 flex-col" onSubmit={(e) => { e.preventDefault(); save(); }}>
-      <div className="relative grid min-h-0 flex-1 content-start gap-5 overflow-y-auto px-5 pt-4 pb-6">
+      <div className="relative grid min-h-0 flex-1 auto-rows-max content-start gap-5 overflow-y-auto px-5 pt-4 pb-6">
         {profile ? <>
           <Character name={a.name} role={a.lead ? "lead" : undefined} look={draft.look} color={draft.color} onChange={put} />
           <Field label="Nom affiché" hint={`On lui écrit toujours avec @${a.name}.`}>{(id) => <Input id={id} value={draft.label} maxLength={40} onChange={(e) => put({ label: e.target.value })} placeholder={a.name} />}</Field>

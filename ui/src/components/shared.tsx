@@ -20,7 +20,7 @@ export async function run<T>(p: Promise<T>, ok?: string): Promise<T | undefined>
 }
 export const copy = (text: string, ok = "Copié.") => navigator.clipboard.writeText(text).then(() => toast(ok), () => toast("Copie refusée par le navigateur.", "error"));
 
-export const Code = ({ text, className }: { text: string; className?: string }) => <div className={cn("flex items-center gap-2 rounded-lg bg-muted py-1 pr-1 pl-3", className)}><code className="min-w-0 flex-1 truncate font-mono text-[12.5px]" title={text}>{text}</code><Button type="button" size="icon-sm" variant="ghost" aria-label="Copier" onClick={() => copy(text, "Commande copiée.")}><Copy /></Button></div>;
+export const Code = ({ text, className }: { text: string; className?: string }) => <div className={cn("flex items-center gap-2 rounded-lg bg-muted py-1 pr-1 pl-3", className)}><code className="w-0 flex-1 truncate font-mono text-[12.5px]" title={text}>{text}</code><Button type="button" size="icon-sm" variant="ghost" aria-label="Copier" onClick={() => copy(text, "Commande copiée.")}><Copy /></Button></div>;
 
 export const Key = ({ children, className }: { children: ReactNode; className?: string }) => <kbd className={cn("key", className)}>{children}</kbd>;
 export const Keys = ({ keys, className }: { keys: string; className?: string }) => <span className={cn("inline-flex gap-1", className)}>{keys.split(" ").map((k) => <Key key={k}>{k}</Key>)}</span>;
@@ -83,7 +83,7 @@ export function Toggle({ label, hint, checked, onChange, disabled }: { label: st
   const id = useId();
   return (
     <div className={cn("flex gap-3", hint ? "items-start" : "items-center")}>
-      <div className="grid flex-1 gap-1"><Label htmlFor={id}>{label}</Label>{hint && <p className="text-[12.5px] text-muted-foreground">{hint}</p>}</div>
+      <div className="grid flex-1 gap-1"><Label htmlFor={id} className="leading-snug">{label}</Label>{hint && <p className="text-[12.5px] text-muted-foreground">{hint}</p>}</div>
       <Switch id={id} checked={checked} onCheckedChange={onChange} disabled={disabled} />
     </div>
   );

@@ -396,7 +396,7 @@ class Hosted {
     this.pending = [];
     this.sentToUser = false;
     this.quiet();
-    this.log({ kind: "system", text: `Limite de l'abonnement ${engineOf(l.engine).label} atteinte, reprise ${today ? "" : `${at.toLocaleDateString("fr-FR", { weekday: "long" })} `}à ${at.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}` });
+    this.log({ kind: "system", text: `Limite de l'abonnement ${engineOf(l.engine).name} atteinte, reprise ${today ? "" : `${at.toLocaleDateString("fr-FR", { weekday: "long" })} `}à ${at.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}` });
     this.setState("idle");
   }
 

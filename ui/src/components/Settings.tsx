@@ -25,10 +25,10 @@ export function Settings() {
   return (
     <Dialog open={open} onOpenChange={(v) => !v && ui.close()}>
       <DialogContent className="h-[min(680px,92dvh)] gap-0 overflow-hidden p-0 sm:max-w-3xl">
-        <Tabs orientation="vertical" value={tab} onValueChange={(v) => ui.tab(v as SettingsTab)} className="min-h-0 flex-1 gap-0 max-sm:flex-col">
-          <div className="flex shrink-0 flex-col bg-muted/60 p-3 sm:w-52"><DialogTitle className="px-2 pt-1 pb-3 max-sm:hidden">Réglages</DialogTitle><DialogDescription className="sr-only">Enregistrés dès que tu les changes</DialogDescription>
-            <TabsList className="h-fit w-full bg-transparent p-0 max-sm:overflow-x-auto sm:flex-col sm:items-stretch">{TABS.map(([id, label, Icon]) => <TabsTrigger key={id} value={id} className="h-9 flex-none justify-start gap-2.5 rounded-lg px-2.5 data-[state=active]:bg-card"><Icon className="max-sm:hidden" />{label}</TabsTrigger>)}</TabsList></div>
-          {([["you", <You key="y" />], ["plans", <Plans key="s" />], ["agents", <Agents key="a" />], ["phone", <Phone key="p" />], ["machines", <Machines key="m" />]] as [SettingsTab, ReactNode][]).map(([id, view]) => <TabsContent key={id} value={id} className="relative grid min-h-0 content-start gap-5 overflow-y-auto px-6 py-5">{view}</TabsContent>)}
+        <Tabs orientation="vertical" value={tab} onValueChange={(v) => ui.tab(v as SettingsTab)} className="min-h-0 min-w-0 flex-1 gap-0 max-sm:flex-col">
+          <div className="flex min-w-0 shrink-0 flex-col bg-muted/60 p-3 max-sm:pr-12 sm:w-52"><DialogTitle className="px-2 pt-1 pb-3 max-sm:hidden">Réglages</DialogTitle><DialogDescription className="sr-only">Enregistrés dès que tu les changes</DialogDescription>
+            <TabsList className="h-fit w-full bg-transparent p-0 [scrollbar-width:none] max-sm:flex-row! max-sm:justify-start max-sm:overflow-x-auto sm:items-stretch">{TABS.map(([id, label, Icon]) => <TabsTrigger key={id} value={id} className="h-9 flex-none justify-start gap-2.5 rounded-lg px-2.5 data-[state=active]:bg-card max-sm:w-auto!"><Icon className="max-sm:hidden" />{label}</TabsTrigger>)}</TabsList></div>
+          {([["you", <You key="y" />], ["plans", <Plans key="s" />], ["agents", <Agents key="a" />], ["phone", <Phone key="p" />], ["machines", <Machines key="m" />]] as [SettingsTab, ReactNode][]).map(([id, view]) => <TabsContent key={id} value={id} className="relative grid min-h-0 auto-rows-max content-start gap-5 overflow-y-auto px-6 py-5">{view}</TabsContent>)}
         </Tabs>
       </DialogContent>
     </Dialog>
@@ -108,7 +108,7 @@ function Phone() {
         <p className="text-[13px] text-pretty text-muted-foreground">Chaque personne envoie son code dans le groupe, puis <span className="font-mono text-[12.5px]">/suivre @agent</span> pour être prévenue. Elle peut écrire à tous tes agents et donner leurs autorisations : n'invite que des gens de confiance.</p>
         {!!tg.humans?.length && <ul className="divide-y rounded-xl ring-1 ring-border">{tg.humans.map((h) => <li key={h.id} className="flex min-h-11 items-center gap-3 px-3.5 py-1.5"><div className="min-w-0 flex-1"><p className="truncate font-medium">{h.name}</p>{!!h.follows.length && <p className="truncate text-[12.5px] text-muted-foreground">Suit {h.follows.map(displayName).join(", ")}</p>}</div>{tg.humans!.length > 1 && <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" aria-label={`Retirer ${h.name}`} onClick={() => remove(h)}>Retirer</Button>}</li>)}</ul>}
         {invite ? <Code text={invite} /> : <Button variant="outline" size="sm" className="w-fit" onClick={async () => { const r = await run(actions.telegram({ action: "invite" })); if (r?.code) setInvite(`/start ${r.code}`); }}>Créer un code d'invitation</Button>}</>}</Part>
-      <Button variant="ghost" size="sm" className="w-fit text-destructive hover:text-destructive" onClick={off}>Déconnecter Telegram</Button>
+      <Button variant="ghost" size="sm" className="-ml-3 w-fit text-destructive hover:text-destructive" onClick={off}>Déconnecter Telegram</Button>
     </>
   );
   if (tg?.bot && tg.pairCode) { const url = `https://t.me/${tg.bot}?start=${tg.pairCode}`; return (

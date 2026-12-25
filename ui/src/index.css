@@ -104,7 +104,7 @@
 .calm .dots i, .calm .working { animation: none; }
 
 /* Une longue discussion ne coûte que ce qui est à l'écran. */
-.row { content-visibility: auto; contain-intrinsic-size: auto 72px; }
+.row { content-visibility: auto; contain-intrinsic-size: auto 72px; overflow-clip-margin: 8px; } /* laisse voir l'ombre et le contour des bulles */
 
 /* ---------- Markdown : dense, comme dans une messagerie ---------- */
 .md { overflow-wrap: anywhere; }

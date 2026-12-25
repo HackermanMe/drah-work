@@ -52,6 +52,7 @@ export const typing = (t: EventTarget | null) => !!(t as HTMLElement | null)?.cl
 
 export function onKeyDown(e: KeyboardEvent) {
   if (e.defaultPrevented || e.isComposing || e.repeat || e.getModifierState("AltGraph")) return;
+  if (e.key === "Escape") { if (!hasModal() && !typing(e.target)) ui.closeAgent(); return; }
   const digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1], ctrl = e.ctrlKey || e.metaKey; // les chiffres d'un clavier français se tapent sans Maj
   const key = digit && !(e.shiftKey && !e.altKey) ? digit : digit && e.altKey ? digit : ARROW[e.key] ?? (e.key.length === 1 ? e.key.toUpperCase() : "");
   if (!key) return;

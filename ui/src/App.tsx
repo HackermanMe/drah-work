@@ -10,7 +10,7 @@ import { useStore } from "@/lib/api";
 import { onKeyDown } from "@/lib/commands";
 import { badge } from "@/lib/desktop";
 import { projectHue, projectLabel } from "@/lib/util";
-import { ui, useMedia, useUi, type View } from "@/lib/ui";
+import { ROOMY, ui, useMedia, useUi, type View } from "@/lib/ui";
 import { AgentSheet } from "@/components/AgentSheet";
 import { Agreements } from "@/components/Agreements";
 import { useDues } from "@/components/Cards";
@@ -87,7 +87,7 @@ function Badge() {
 export default function App() {
   const ready = useStore((s) => !!s.hub), connected = useStore((s) => s.connected), project = useStore((s) => s.project), hue = useStore((s) => projectHue(s.project));
   const view = useUi((u) => u.view), rail = useUi((u) => u.rail), drawer = useUi((u) => u.drawer), agent = useUi((u) => u.agent), theme = useUi((u) => u.theme), vivid = useUi((u) => u.vivid), calm = useUi((u) => u.calm);
-  const wide = useMedia("(min-width: 900px)"), roomy = useMedia("(min-width: 1240px)"), night = useMedia("(prefers-color-scheme: dark)"), dark = theme === "dark" || (theme === "system" && night), alone = view in ALONE;
+  const wide = useMedia("(min-width: 900px)"), roomy = useMedia(ROOMY), night = useMedia("(prefers-color-scheme: dark)"), dark = theme === "dark" || (theme === "system" && night), alone = view in ALONE;
 
   // Toute l'interface prend la couleur de l'étage.
   useLayoutEffect(() => {
