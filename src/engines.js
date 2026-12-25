@@ -51,7 +51,7 @@ export const installed = (engine) => resolveBin(engine).found;
 // Avant la 1.6, un agy qui démarre pouvait reprendre les conversations en cours des autres et vider le quota : on refuse de le lancer.
 const AGY_MIN = [1, 6];
 let agy = null;
-function checkAgy({ cmd, pre }) {
+export function checkAgy({ cmd, pre }) {
   const file = pre[0] || cmd;
   let at = 0; try { at = fs.statSync(file).mtimeMs; } catch { /* lancement impossible : l'erreur viendra de spawn */ }
   if (agy?.key !== `${file}:${at}`) {

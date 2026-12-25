@@ -498,6 +498,9 @@ const tasksFile = (project) => path.join(TASKS, `${slug(project || "_global")}.j
 export const TASK_STATUSES = ["todo", "doing", "review", "blocked", "done"];
 
 export const tasks = (project) => readJson(tasksFile(project), []);
+// Pour quelqu'un qui lit, « #2483889 » devient le titre de la tâche ; s'il est déjà écrit derrière, il n'est pas répété.
+export const named = (text, project) => (!/#\d{5}/.test(text) ? text : tasks(project).filter((t) => text.includes(`#${t.id}`)).reduce((s, t) =>
+  s.replace(new RegExp(`#${t.id}\\b(?:(?: ?[:–—-] ?| « ?| \\(| )${t.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?: ?»|\\))?| « [^»]+ »)?`, "gi"), () => `« ${t.title} »`), text));
 
 export function addTask(project, { title, details = "", assignee, created_by, depends_on = [], status = "todo", contract = null }) {
   const t = { id: Math.floor(nextId() / 1000) % 1e7, title, details, assignee, created_by, status, depends_on, contract: contract && slug(contract),

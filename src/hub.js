@@ -15,6 +15,7 @@ import * as autostart from "./autostart.js";
 import * as review from "./review.js";
 import { aside } from "./aside.js";
 import * as votes from "./votes.js";
+import * as quota from "./quota.js";
 import * as usage from "./usage.js";
 import { installed } from "./engines.js";
 import * as later from "./later.js";
@@ -142,18 +143,24 @@ function pump() {
 
 let soon = null;
 runtime.events.on("agent", (e) => {
-  if (e.type === "activity") broadcast("activity", JSON.stringify(e.event));
-  else if (e.type === "draft") { if (e.text === null) pump(); broadcast("draft", JSON.stringify({ agent: e.agent, text: e.text })); } // le message final part avant la fin du brouillon
+  if (e.type === "activity") {
+    broadcast("activity", JSON.stringify(e.event));
+    if (e.event.kind === "turn" && streams.size) setTimeout(() => quota.refresh([store.agent(e.agent)?.engine]), 1500).unref(); // Codex finit d'écrire sa session juste après
+  } else if (e.type === "draft") { if (e.text === null) pump(); broadcast("draft", JSON.stringify({ agent: e.agent, text: e.text })); } // le message final part avant la fin du brouillon
   else soon ??= setTimeout(() => { soon = null; pump(); }, 25);
 });
 approvals.events.on("change", pump);
+usage.events.on("hit", () => gauges());
 usage.events.on("change", () => { soon ??= setTimeout(() => { soon = null; pump(); }, 25); });
 hearing.events.on("listen", (job) => broadcast("listen", JSON.stringify(job))); // vocal de Telegram : une fenêtre ouverte l'écrit
 changes.on("change", pump);
 
+// Part utilisée des abonnements au travail ; de tous quand l'un est à sa limite, pour choisir lequel prend la suite.
+const gauges = () => quota.refresh(runtime.subscriptions().limits.length ? undefined : store.agents().filter((a) => a.hosted && !a.remote).map((a) => a.engine));
+
 function stream(req, res) {
   res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
-  if (!streams.size) { offset = store.readFrom(0).offset; sent = { rest: "", agents: new Map(), board: boardSig() }; } // personne ne regardait
+  if (!streams.size) { offset = store.readFrom(0).offset; sent = { rest: "", agents: new Map(), board: boardSig() }; void gauges(); } // personne ne regardait
   res.write(`retry: 1000\nevent: state\ndata: ${JSON.stringify(state())}\n\n`); // retry : la page revient vite après un redémarrage
   for (const a of store.agents()) { const text = runtime.liveState(a.name).draft; if (text) res.write(`event: draft\ndata: ${JSON.stringify({ agent: a.name, text })}\n\n`); }
   streams.add(res);
@@ -360,6 +367,9 @@ async function handle(req, res) {
       try { runtime.limitAction(b); } catch (e) { return json(res, 400, { error: e.message }); }
       pump();
       return json(res, 200, { ok: true });
+    case "POST /api/usage": // l'utilisateur regarde ses abonnements : la part utilisée est relue, elle arrive par le flux
+      await quota.refresh(undefined, 60_000);
+      return json(res, 200, {});
     case "POST /api/autostart":
       try { return json(res, 200, { autostart: autostart.setAutostart(!!b.on) }); }
       catch (e) { return json(res, 400, { error: e.message }); }

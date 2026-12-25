@@ -56,9 +56,9 @@ Il faut un dépôt git, mais rien n'y est écrit. Les fichiers ignorés par git 
 
 ### Mélanger tes abonnements
 
-![Réglages des abonnements : Claude avec sept agents, ChatGPT avec un, Gemini avec un, et la part déjà consommée.](docs/abonnements.webp)
+![Réglages des abonnements : Claude avec sept agents, ChatGPT avec un, Gemini avec un, et pour chacun la part utilisée sur cinq heures et sur la semaine.](docs/abonnements.webp)
 
-Claude pour le serveur, Gemini pour le site, ChatGPT pour les tests : l'abonnement se choisit agent par agent et se change quand tu veux.
+Claude pour le serveur, Gemini pour le site, ChatGPT pour les tests : l'abonnement se choisit agent par agent et se change quand tu veux. La part déjà utilisée de chacun est lue dans son outil, sans rien consommer.
 
 | Abonnement | Outil à installer | Compte |
 | --- | --- | --- |
@@ -69,7 +69,7 @@ Claude pour le serveur, Gemini pour le site, ChatGPT pour les tests : l'abonneme
 
 L'un d'eux atteint sa limite ? Rien n'est perdu : les agents reprennent tout seuls à l'heure dite, ou continuent tout de suite sur un autre.
 
-![Carte ambre : l'abonnement Claude est à sa limite, api et mobile reprendront à 22:00. Attendre, passer sur ChatGPT ou passer sur Gemini.](docs/limite.webp)
+![Carte ambre : l'abonnement Claude est à sa limite, api et mobile reprendront à 21:00. Attendre, passer sur ChatGPT, utilisé à 41 %, ou passer sur Gemini, utilisé à 34 %.](docs/limite.webp)
 
 ### Avoir chacun son étage
 

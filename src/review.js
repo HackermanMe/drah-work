@@ -199,7 +199,7 @@ async function follow(project, t, open) {
 }
 
 function askUser(project, t, text) {
-  const q = store.send({ from: t.assignee, to: ["user"], type: "help", project, text, options: [{ label: `Corrige encore la tâche #${t.id}`, recommended: true }, { label: `Termine la tâche #${t.id} en l'état` }] });
+  const q = store.send({ from: t.assignee, to: ["user"], type: "help", project, text, options: [{ label: "Corrige encore", recommended: true }, { label: "Termine en l'état" }] });
   patchReview(project, t.id, { asked: q.id });
 }
 

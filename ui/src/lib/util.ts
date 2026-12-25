@@ -1,5 +1,5 @@
 // Petites fonctions partagées : identité des agents et des projets, états en clair, dates, montants.
-import { crewOf, getStore, type Agent, type Message } from "./api";
+import { crewOf, getStore, type Agent, type Message, type Quota, type Task } from "./api";
 import { MOODS, type MoodId } from "@/office/rooms";
 import { EXTRA, HAIR, OUTFIT, SKIN, TONE, look as lookOf, type Look } from "@/office/people";
 import { seeded } from "@/office/pixels";
@@ -51,6 +51,14 @@ export const listOf = (names: string[]) => names.length < 2 ? names.join("") : `
 export const engineOf = (id?: string) => getStore().hub?.engines.find((e) => e.id === (id || "claude"));
 export const engineName = (id?: string) => engineOf(id)?.name ?? "Claude";
 
+// ---------- Part utilisée d'un abonnement ----------
+export const SPAN: Record<string, [string, string]> = { five_hour: ["5 heures", "5 heures"], seven_day: ["Semaine", "la semaine"], month: ["30 jours", "30 jours"] }; // seul, puis dans une phrase
+export const percent = (used: number) => `${Math.round(used * 100)} %`;
+const own = (l?: Quota[]) => (l ?? []).filter((q) => !q.group);
+export const top = (l?: Quota[]) => own(l).reduce<Quota | null>((a, b) => (a && a.used >= b.used ? a : b), null);
+export const usedText = (l?: Quota[]) => { const q = top(l); return q ? `utilisé à ${percent(q.used)}` : undefined; };
+export const shareText = (l?: Quota[]) => (own(l).length ? `Utilisé à ${own(l).map((q) => `${percent(q.used)} sur ${SPAN[q.id]?.[1] ?? q.id}`).join(", ")}.` : "");
+
 // ---------- États ----------
 export const isActive = (a: Agent) => a.status === "busy" || a.status === "starting";
 export const isPaused = (a: Agent) => a.status === "paused" || a.status === "offline" || a.status === "disconnected";
@@ -64,7 +72,7 @@ export function doing(a: Agent): { text: string; tone: Tone } {
   if (hub?.questions.some((x) => x.from === a.name)) return { text: "attend ta réponse", tone: "you" };
   if (a.typing) return { text: a.typing === "user" ? "t'écrit…" : a.typing === "…" ? "écrit un message…" : `écrit à ${a.typing.split(",").map(recipient).join(", ")}…`, tone: "active" };
   if (a.status === "starting") return { text: "arrive…", tone: "active" };
-  if (a.status === "busy") return { text: low(a.now || "réfléchit…"), tone: "active" };
+  if (a.status === "busy") return { text: low(named(a.now || "réfléchit…")), tone: "active" };
   if (a.status === "disconnected") return { text: "déconnecté du bridge", tone: "bad" };
   if (a.limited) return { text: `reprend ${when(a.limited)}, limite atteinte`, tone: "off" };
   const back = a.back ? `, revient ${when(a.back)}` : "";
@@ -101,8 +109,11 @@ export const money = (n: number) => (n < 0.01 ? "< 0,01 $" : `${n.toFixed(2).rep
 export const tokens = (n: number) => (n < 1000 ? String(n) : `${Math.round(n / 1000)} k`);
 export const shortPath = (p: string) => p.split(/[\\/]/).slice(-2).join("/");
 export const fileName = (p: string) => (p.split(/[\\/]/).pop() || p).replace(/^\d{4}(-\d\d){5}-/, "").replace(/-[a-z0-9]{1,4}(\.\w+)$/, "$1");
+// « #2483889 » ne dit rien à personne : le titre de la tâche prend sa place ; s'il est déjà écrit derrière, il n'est pas répété.
+export const named = (text: string, put = (t: Task) => `« ${t.title} »`) => (!/#\d{5}/.test(text) ? text : getStore().tasks.filter((t) => text.includes(`#${t.id}`)).reduce((s, t) =>
+  s.replace(new RegExp(`#${t.id}\\b(?:(?: ?[:–—-] ?| « ?| \\(| )${t.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?: ?»|\\))?| « [^»]+ »)?`, "gi"), () => put(t)), text));
 // Texte d'un message sur une ligne, sans la mise en forme.
-export const plain = (s: string) => s.replace(/```[\s\S]*?```/g, " (code) ").replace(/[*_`#>|]/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim();
+export const plain = (s: string) => named(s).replace(/```[\s\S]*?```/g, " (code) ").replace(/^\s*[-*+]\s+/gm, "").replace(/[*_`#>|]/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim();
 export const isMine = (m: Message) => m.from === "user";
 
 // ---------- Petits choix mémorisés dans ce navigateur ----------

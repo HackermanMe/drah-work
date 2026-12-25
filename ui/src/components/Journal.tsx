@@ -4,7 +4,7 @@ import { cn } from "cn";
 import { ChevronRight, CircleAlert, Eye, Inbox, MessageCircle, PenLine, SquareTerminal, Wrench, type LucideIcon } from "lucide-react";
 import { useCrew, useStore, type Agent } from "@/lib/api";
 import { gist, stepKind, turnsOf, type Step, type Turn } from "@/lib/turns";
-import { dayOf, displayName, doing, isActive, isPaused, lasting, listOf, money, plain, plural, recipient, timeOf } from "@/lib/util";
+import { dayOf, displayName, doing, isActive, isPaused, lasting, listOf, money, named, plain, plural, recipient, timeOf } from "@/lib/util";
 import { ui } from "@/lib/ui";
 import { Face } from "./Face";
 import { Markdown } from "./Markdown";
@@ -16,7 +16,7 @@ const ICON: Record<ReturnType<typeof stepKind>, LucideIcon> = { edit: PenLine, r
 export const StepRow = memo(function StepRow({ s }: { s: Step }) {
   const { a } = s, kind = stepKind(a), Icon = ICON[kind], bad = s.ok === false, [open, setOpen] = useState(false);
   if (kind === "say") return <div className="py-1.5 pl-[26px]"><Markdown text={a.text ?? ""} /></div>;
-  const line = a.kind === "inbox" ? `Reçoit un message de ${listOf((a.from ?? []).map(recipient))}` : s.n ? `${s.n} lectures, la dernière : ${a.summary?.replace(/^\S+ /, "")}` : a.summary || a.text || a.tool, more = kind === "run" ? String(a.input?.command ?? "") : "", detail = [more, s.out].filter(Boolean).join("\n\n");
+  const line = a.kind === "inbox" ? `Reçoit un message de ${listOf((a.from ?? []).map(recipient))}` : s.n ? `${s.n} lectures, la dernière : ${a.summary?.replace(/^\S+ /, "")}` : named(a.summary || a.text || a.tool || ""), more = kind === "run" ? String(a.input?.command ?? "") : "", detail = [more, s.out].filter(Boolean).join("\n\n");
   return (
     <div className={cn("text-[13px] text-muted-foreground", kind === "edit" && "text-foreground", bad && "text-destructive")}>
       <button disabled={!detail} aria-expanded={detail ? open : undefined} onClick={() => setOpen(!open)} className="flex w-full items-start gap-2.5 rounded-md py-[3px] text-left not-disabled:hover:text-foreground"><Icon size={14} className="mt-[3px] shrink-0" /><span className={cn("min-w-0 flex-1", !open && "truncate")}>{a.sub && <span className="mr-1.5 rounded bg-muted px-1.5 text-[12px]" title={`Sous-agent : ${a.sub}`}>{a.sub}</span>}{line}</span>{bad && <span className="shrink-0 text-[12px]">a échoué</span>}<time className="shrink-0 text-[11.5px] text-muted-foreground">{timeOf(a.ts)}</time></button>

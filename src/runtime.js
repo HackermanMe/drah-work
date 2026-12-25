@@ -151,8 +151,8 @@ const base = (p) => (p ? String(p).split(/[\\/]/).slice(-2).join("/") : "");
 export function describeTool(name, input = {}) {
   if (name.startsWith("mcp__bridge__")) {
     const t = name.slice(13);
-    if (t === "bridge_send") return input.type === "react" ? `Réagit ${short(input.text, 8)}` : `Écrit à ${[].concat(input.to || []).join(", ")}`;
-    if (t === "bridge_vote") return input.id ? `Vote (#${input.id})` : `Demande un vote : ${short(input.question, 60)}`;
+    if (t === "bridge_send") return input.type === "react" ? `Réagit ${short(input.text, 8)}` : String(input.to) === "user" ? "T'écrit" : `Écrit à ${[].concat(input.to || []).map((n) => (n === "user" ? "toi" : n)).join(", ")}`;
+    if (t === "bridge_vote") return input.id ? "Vote" : `Demande un vote : ${short(input.question, 60)}`;
     if (t === "bridge_show") return `Montre ${short(input.page, 60)}`;
     if (t === "bridge_later") return `Se programme un rappel dans ${input.minutes} min`;
     if (t === "bridge_ask") return `Demande à ${input.to}`;

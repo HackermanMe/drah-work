@@ -1,7 +1,21 @@
 // Faux Antigravity CLI : rejoue un flux stream-json réaliste et note ce qu'il a reçu.
 import fs from "node:fs";
+import { spawn } from "node:child_process";
 const args = process.argv.slice(2), arg = (n) => { const i = args.indexOf(n); return i < 0 ? null : args[i + 1]; };
 if (args[0] === "--version") { console.log(`agy ${process.env.FAKE_AGY_VERSION || "1.6.4"}`); process.exit(0); }
+if (args[0] === "usage") { // comme la vraie : ouvre les serveurs MCP configurés, répond, puis tarde à sortir
+  const mcp = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore", windowsHide: true });
+  fs.appendFileSync(process.env.FAKE_OUT, JSON.stringify({ bin: "agy", args, cwd: process.cwd(), pids: [process.pid, mcp.pid] }) + "\n");
+  if (process.env.FAKE_AGY_USAGE === "clé d'API") { console.error("Error: usage is not available with an API key."); mcp.kill(); process.exit(1); }
+  const at = new Date(Date.now() + 36e5).toISOString(), bucket = (id, window, o) => ({ id, name: id, window, reset_time: at, ...o });
+  const json = JSON.stringify({ status: "SUCCESS", command: { name: "usage", data: { groups: [
+    { name: "Gemini 4 Argon", buckets: [bucket("gemini-argon-wtu-weekly", "weekly", { remaining_fraction: 0.2, disabled: true })] },
+    { name: "Gemini Models", buckets: [bucket("gemini-weekly", "weekly", { remaining_fraction: 0.92 }), bucket("gemini-5h", "5h", { remaining_fraction: 0.95 })] },
+    { name: "Claude and GPT models", buckets: [bucket("3p-weekly", "weekly", { remaining_fraction: 0.6 }), bucket("3p-5h", "5h", {})] }] } } }, null, 2);
+  process.stdout.write(json.slice(0, 200)); // en deux fois : la lecture attend que tout soit là
+  setTimeout(() => process.stdout.write(json.slice(200)), 100);
+  setTimeout(() => process.exit(0), 20_000);
+} else {
 let raw = "";
 process.stdin.on("data", (d) => (raw += d));
 process.stdin.on("end", () => {
@@ -26,5 +40,6 @@ process.stdin.on("end", () => {
     step(6, "DONE", "agent_response", { text_delta: "est corrigé.\n", usage: { input_tokens: 278, output_tokens: 4, cache_read_tokens: 30214 } });
     step(7, "DONE", "checkpoint");
     result({ response: "Je regarde.Le panier est corrigé.\n" });
-  }, 300);
+  }, prompt.includes("[lentement]") ? 1500 : 300);
 });
+}

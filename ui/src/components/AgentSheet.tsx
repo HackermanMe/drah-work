@@ -8,7 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { actions, useAgent, useStore, type Activity, type Agent, type AgentOptions } from "@/lib/api";
 import { turnsOf } from "@/lib/turns";
-import { displayName, doing, engineName, engineOf, hueOf, isActive, isPaused, listOf, money, moodOf, plural, shortPath, tokens } from "@/lib/util";
+import { displayName, doing, engineName, engineOf, hueOf, isActive, isPaused, listOf, money, moodOf, plural, shareText, shortPath, tokens } from "@/lib/util";
 import { ui, useUi } from "@/lib/ui";
 import { MOODS } from "@/office/rooms";
 import { css } from "@/office/pixels";
@@ -16,7 +16,6 @@ import { acts, inTerminal, isLocal } from "./acts";
 import { Body, Character } from "./Character";
 import { Mainly } from "./Floor";
 import { TurnCard } from "./Journal";
-import { percent } from "./Engines";
 import { MoreButton, openMenuAt } from "./Menu";
 import { agentItems, engineItems } from "./menus";
 import { contextOptions, Field, IconAction, modeHint, Pick, run, Tip, Toggle } from "./shared";
@@ -109,13 +108,13 @@ function Options({ a, profile }: { a: Agent; profile?: boolean }) {
 }
 
 function Subscription({ a }: { a: Agent }) {
-  const now = useStore(() => engineOf(a.engine)), windows = useStore((s) => s.hub?.usage.plans[a.engine || "claude"]), kept = (a.kept ?? []).map(engineName);
+  const now = useStore(() => engineOf(a.engine)), share = shareText(useStore((s) => s.hub?.usage.plans[a.engine || "claude"])), kept = (a.kept ?? []).map(engineName);
   if (!now) return null;
   return (
     <div className="grid gap-1">
       <p className="text-sm font-medium">Abonnement</p>
       <div className="flex items-center gap-3"><p className="min-w-0 flex-1">{now.name}, avec {now.label}</p><Button type="button" variant="outline" size="sm" aria-haspopup="menu" onClick={(e) => openMenuAt(e.currentTarget, engineItems(a), true)}>Changer</Button></div>
-      {windows?.length ? <p className="text-[12.5px] text-muted-foreground">Utilisé à {windows.map((q) => `${percent(q.used)} sur ${q.id === "five_hour" ? "5 heures" : "la semaine"}`).join(", ")}.</p> : null}
+      {share && <p className="text-[12.5px] text-muted-foreground">{share}</p>}
       {kept.length > 0 && <p className="text-[12.5px] text-pretty text-muted-foreground">Sa conversation sur {listOf(kept)} est gardée : il la retrouve s'il y revient.</p>}
     </div>
   );

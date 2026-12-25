@@ -18,16 +18,20 @@ const FAMILY = /opus|sonnet|haiku|fable/;
 const familyOf = (a) => FAMILY.exec(a?.model || a?.modelUsed || "")?.[0] || "";
 const ms = (t) => (typeof t === "number" && t > 0 ? (t < 1e12 ? t * 1000 : t) : null); // secondes ou millisecondes selon la version
 
-// Claude Code donne l'état de l'abonnement à chaque début de session : pourcentage utilisé et heure de remise à zéro.
+// Fenêtres d'un abonnement : { id, used (0 à 1), until, group? }. `group` : modèles comptés à part dans le même abonnement.
+export function set(engine, windows, until = null) {
+  const before = S.plans[engine], next = { windows, until };
+  if (before ? JSON.stringify({ ...before, at: 0 }) === JSON.stringify({ ...next, at: 0 }) : !windows.length && !until) return;
+  S.plans[engine] = { ...next, at: Date.now() };
+  save();
+}
+
+// Claude Code donne l'état de l'abonnement à chaque début de session : pourcentage utilisé et heure de remise à zéro. Les autres : quota.js.
 export function note(engine, info = {}) {
   const w = info.unifiedWindows || (info.rateLimitType && info.utilization != null ? { [info.rateLimitType]: info } : {});
   const windows = ["five_hour", "seven_day"].filter((id) => w[id]?.utilization != null).map((id) => ({ id, used: Math.min(1, Number(w[id].utilization) || 0), until: ms(w[id].resetsAt) }));
-  const until = info.status === "rejected" ? ms(info.resetsAt) : null, before = S.plans[engine];
-  if (!windows.length && !until) return;
-  const next = { windows: windows.length ? windows : before?.windows || [], until };
-  if (before && JSON.stringify({ ...before, at: 0 }) === JSON.stringify({ ...next, at: 0 })) return;
-  S.plans[engine] = { ...next, at: Date.now() };
-  save();
+  const until = info.status === "rejected" ? ms(info.resetsAt) : null;
+  if (windows.length || until) set(engine, windows.length ? windows : S.plans[engine]?.windows || [], until);
 }
 
 // Messages des quatre moteurs : « You've hit your weekly limit », « usage limit », « exhausted your quota », « Quota limit reached »…
@@ -35,7 +39,7 @@ const LIMIT = /\b(hit|reached|exceeded|exhausted)\b[^.\n]{0,50}\b(limit|quota|ca
 export const isLimit = (text, failed = true) => (failed ? LIMIT : /^You(['’]ve| have) hit your [\w ]{0,20}limit/i).test(String(text || ""));
 
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
-// Heure de reprise écrite dans le message : « resets 3:45pm », « resets Mon 12:00am », « try again in 2 hours 15 minutes ».
+// Heure de reprise écrite dans le message : « resets 3:45pm », « resets Mon 12:00am », « try again in 2 hours 15 minutes », « try again at Dec 28th, 2026 9:00 AM ».
 export function parseUntil(text, now = Date.now()) {
   const s = String(text || ""), span = /\b(?:in|after)\s+((?:\d+\s*(?:days?|d|hours?|h|minutes?|min|m|seconds?|s)(?=\d|\b)[\s,]*(?:and\s+)?)+)/i.exec(s);
   if (span) {
@@ -43,6 +47,8 @@ export function parseUntil(text, now = Date.now()) {
     for (const [, n, u] of span[1].matchAll(/(\d+)\s*(d|h|m|s)/gi)) sum += Number(n) * { d: 864e5, h: 36e5, m: 6e4, s: 1e3 }[u.toLowerCase()];
     return sum ? now + sum : null;
   }
+  const date = /\bat ([A-Z][a-z]{2} \d{1,2})(?:st|nd|rd|th)(, \d{4} \d{1,2}:\d{2} [AP]M)/.exec(s);
+  if (date) return Date.parse(date[1] + date[2]) || null;
   const t = /\b(?:resets?|try again)\s+(?:at\s+)?(?:(sun|mon|tue|wed|thu|fri|sat)\w*\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)/i.exec(s);
   if (!t) return null;
   const d = new Date(now);
@@ -66,7 +72,7 @@ export const limitOf = (a, now = Date.now()) => S.limits.find((l) => l.engine ==
 // Un tour vient d'échouer sur la limite. Les limites Opus, Sonnet ou Fable ne bloquent que ce modèle ; les autres, tout l'abonnement.
 export function hit(a, text, now = Date.now()) {
   const engine = engineOf(a), plan = S.plans[engine], scope = engine === "claude" ? /\b(opus|sonnet|fable)\b[^.\n]{0,12}\blimit/i.exec(text)?.[1].toLowerCase() || "" : "";
-  const win = plan?.windows.find((w) => w.id === (/week/i.test(text) ? "seven_day" : "five_hour"))?.until;
+  const own = (plan?.windows || []).filter((w) => !w.group), win = (own.find((w) => w.id === (/week/i.test(text) ? "seven_day" : "five_hour")) || own[0])?.until;
   const known = [parseUntil(text, now), plan?.until, scope ? null : win].find((t) => t && t > now);
   const old = S.limits.find((l) => l.engine === engine && l.scope === scope && active(l, now)), until = known || now + RETRY_MS;
   if (old) Object.assign(old, { until, sure: !!known });
@@ -92,6 +98,6 @@ export function tick(now = Date.now()) { for (const l of [...S.limits]) if (!act
 
 // Pour l'interface : une fenêtre dont la remise à zéro est passée repart de zéro.
 export function state(now = Date.now()) {
-  const plans = Object.fromEntries(Object.entries(S.plans).map(([k, p]) => [k, p.windows.map((w) => (w.until && w.until < now ? { id: w.id, used: 0, until: null } : w))]));
+  const plans = Object.fromEntries(Object.entries(S.plans).map(([k, p]) => [k, p.windows.map((w) => (w.until && w.until < now ? { ...w, used: 0, until: null } : w))]));
   return { plans, limits: S.limits.filter((l) => active(l, now)), refused: Object.fromEntries(Object.entries(S.refused || {}).filter(([, v]) => v)) };
 }

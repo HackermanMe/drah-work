@@ -155,6 +155,13 @@ assert.equal(store.allMessages().filter((m) => m.reply_to === q1.id).length, 1);
 store.send({ from: "user", to: ["front"], text: "Oui, à 20 h", type: "answer", reply_to: q2.id, project: "shop" });
 await until("répondu dans l'interface : les boutons partent", () => edits().some(([, t]) => t === "✓ Oui, à 20 h"));
 
+// Un numéro de tâche ne dit rien à quelqu'un qui lit : son titre prend la place.
+const tva = store.addTask("shop", { title: "Ajouter la TVA", assignee: "front", created_by: "user" }).id;
+assert.equal(store.named(`Tâche #${tva} : Ajouter la TVA. Puis #1234567, #${tva} « Ajouter la TVA » et #${tva} : à relire`, "shop"), `Tâche « Ajouter la TVA ». Puis #1234567, « Ajouter la TVA » et « Ajouter la TVA » : à relire`);
+for (const said of [` : Ajouter la TVA`, " « Ajouter la TVA »", " (ajouter la TVA)", ": Ajouter la TVA", " Ajouter la TVA", " — Ajouter la TVA", " « La TVA »", ""]) assert.equal(store.named(`Finie : #${tva}${said}.`, "shop"), "Finie : « Ajouter la TVA ».", said);
+store.send({ from: "front", to: ["user"], type: "info", text: `J'ai fini #${tva}, tu peux regarder.`, project: "shop" });
+await until("le titre part sur Telegram", () => sent().some((c) => /J'ai fini « Ajouter la TVA », tu peux regarder/.test(c.body.text)));
+
 // Fichiers d'un agent : l'image et le texte font une bulle, plusieurs images un album, le reste suit en document, avec leur nom.
 const file = (name) => store.saveAttachment(name, Buffer.from(name)), png = file("Écran.png"), csv = file("ventes.csv");
 store.send({ from: "front", to: ["user"], text: "Voici l'**écran**", type: "done", project: "shop", files: [png, csv, path.join(tmp, "absent.png")] });

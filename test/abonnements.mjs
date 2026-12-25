@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const fake = (n) => path.join(path.dirname(fileURLToPath(import.meta.url)), "fake", n), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-abos-"));
-Object.assign(process.env, { BRIDGE_DIR: path.join(tmp, "data"), BRIDGE_NO_SCOPE: "1", BRIDGE_GRACE_MS: "0", FAKE_OUT: path.join(tmp, "appels.jsonl"), FAKE_LIMIT: path.join(tmp, "limite"),
+Object.assign(process.env, { BRIDGE_DIR: path.join(tmp, "data"), BRIDGE_NO_SCOPE: "1", BRIDGE_NO_TELEGRAM: "1", BRIDGE_NO_DAEMON: "1", BRIDGE_PORT: String(20000 + (process.pid % 20000)), BRIDGE_GRACE_MS: "0", CODEX_HOME: path.join(tmp, "codex"), FAKE_OUT: path.join(tmp, "appels.jsonl"), FAKE_LIMIT: path.join(tmp, "limite"),
   BRIDGE_CLAUDE_BIN: fake("claude.mjs"), BRIDGE_ANTIGRAVITY_BIN: fake("agy.mjs"), BRIDGE_CODEX_BIN: fake("codex.mjs"), BRIDGE_GEMINI_BIN: fake("gemini.mjs") });
 
 const store = await import("../src/store.js"), runtime = await import("../src/runtime.js"), usage = await import("../src/usage.js");
@@ -46,7 +46,7 @@ assert.doesNotMatch(spawnSync("git", ["status", "--porcelain", "-uall"], { cwd: 
 const done = store.activity(web).filter((e) => e.kind === "tool").map((e) => e.summary);
 assert.deepEqual(done, ["Lit src/panier.ts", "Exécute npm test", "Consulte le tableau", "Lit les notes"]);
 assert.ok(store.activity(web).some((e) => e.kind === "tool_result" && !e.ok && e.text === "denied"), "un refus se voit");
-await ask(web, "Et le total ?");
+await ask(web, "[lentement] Et le total ?");
 c = calls().at(-1);
 assert.equal(opt(c, "--conversation"), "agy-conv-1", "la conversation continue");
 assert.doesNotMatch(c.prompt, /agent hébergé/, "les consignes ne sont pas répétées");
@@ -141,16 +141,55 @@ write(web, "[quota] encore");
 await until("quota vu", () => runtime.subscriptions().limits.find((x) => x.engine === "antigravity"));
 l = runtime.subscriptions().limits.find((x) => x.engine === "antigravity");
 assert.ok(Math.abs(l.until - Date.now() - 150 * 60_000) < 10_000);
+store.markRead(web, store.unread(web).map((m) => m.id)); // sinon la reprise lui rendrait ce message
 usage.lift("antigravity");
+
+// ---- Part utilisée : ChatGPT se lit dans ses fichiers de session, Gemini répond à une commande
+const { startHub } = await import("../src/hub.js"), { call, TOKEN, HUB_URL } = await import("../src/client.js"), quota = await import("../src/quota.js");
+await startHub();
+const plan = (id) => runtime.subscriptions().plans[id], readings = () => calls().filter((x) => x.bin === "agy" && x.args[0] === "usage"), alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const began = Date.now();
+await call("/api/usage", {});
+assert.ok(Date.now() - began < 5000, "on n'attend pas que la commande veuille bien sortir");
+assert.equal(plan("codex"), undefined, "Codex n'a encore rien écrit");
+assert.deepEqual(plan("antigravity").map((w) => [w.group, w.id, w.used]), [[undefined, "five_hour", 0.05], [undefined, "seven_day", 0.08], ["Claude et GPT", "seven_day", 0.4]], "valeur absente ou limite désactivée : non montrée");
+assert.equal(readings()[0].cwd, store.DIR, "lancée hors de tout projet");
+await until("commande et serveurs fermés", () => !readings()[0].pids.some(alive), 3000);
+await call("/api/usage", {});
+assert.equal(readings().length, 1, "pas deux relevés en moins d'une minute");
+process.env.FAKE_AGY_USAGE = "clé d'API";
+await quota.refresh(["antigravity"], 0);
+assert.deepEqual(plan("antigravity"), [], "une clé d'API n'a pas de limite à montrer");
+const sec = (h) => Math.floor(Date.now() / 1000) + h * 3600;
+const line = (minutesAgo, l) => JSON.stringify({ timestamp: new Date(Date.now() - minutesAgo * 6e4).toISOString(), type: "event_msg", payload: { type: "token_count", info: null, rate_limits: { limit_id: "codex", primary: null, secondary: null, ...l } } });
+const session = (day, minutesAgo, ...lines) => { const f = path.join(process.env.CODEX_HOME, "sessions", "2026", "12", day, `rollout-2026-12-${day}T10-00-00-abc.jsonl`), at = Date.now() / 1000 - minutesAgo * 60; fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, `${lines.join("\n")}\n`); fs.utimesSync(f, at, at); };
+session("20", 60, line(60, { primary: { used_percent: 60, window_minutes: 300, resets_at: sec(1) } }));
+session("02", 0, line(90, { primary: { used_percent: 10, window_minutes: 300, resets_at: sec(1) } }), JSON.stringify({ type: "response_item", payload: "x".repeat(1_200_000) }),
+  line(2, { primary: { used_percent: 37, window_minutes: 299, resets_at: sec(2) }, secondary: { used_percent: 12.4, window_minutes: 10_080, resets_at: sec(70) } }), line(1, { limit_id: "premium" }), line(1, { limit_id: "codex_spark", primary: { used_percent: 99, window_minutes: 300, resets_at: sec(1) } }));
+await quota.refresh(["codex"]);
+assert.deepEqual(plan("codex").map((w) => [w.id, w.used]), [["five_hour", 0.37], ["seven_day", 0.124]], "le relevé le plus récent, même dans une vieille session reprise");
+const later = sec(400);
+session("20", 0, line(0, { primary: { used_percent: 82, window_minutes: 43_200, resets_at: later } }));
+const page = await fetch(`${HUB_URL}/api/events?t=${TOKEN}`), gpt = runtime.launch({ cwd: repo("gpt"), engine: "codex" });
+await ask(gpt, "Bonjour");
+await until("relevé après un tour, une page étant ouverte", () => plan("codex")[0]?.id === "month" && plan("codex")[0].used === 0.82, 4000);
+await page.body.cancel();
+assert.equal(usage.hit({ engine: "codex" }, "You’ve hit your usage limit. Try again later.").until, later * 1000, "sans heure dans le message, celle du relevé");
+usage.lift("codex");
+session("20", 0, line(0, { primary: { used_percent: 82, window_minutes: 43_200, resets_at: sec(-1) } }));
+session("02", 5, "{}");
+await quota.refresh(["codex"]);
+assert.deepEqual(plan("codex"), [], "tout est reparti de zéro depuis ce relevé : il ne dit plus rien");
+assert.equal(usage.parseUntil("You’ve hit your usage limit. Upgrade to Plus to continue using Codex (https://chatgpt.com/explore/plus), or try again at Dec 28th, 2026 9:05 AM."), new Date(2026, 11, 28, 9, 5).getTime());
 
 // ---- Version dangereuse : refusée, avec la commande de mise à jour
 process.env.FAKE_AGY_VERSION = "1.5.17";
 const old = path.join(tmp, "agy-ancien.mjs");
 fs.copyFileSync(process.env.BRIDGE_ANTIGRAVITY_BIN, old);
 process.env.BRIDGE_ANTIGRAVITY_BIN = old;
-store.markRead(web, store.unread(web).map((m) => m.id));
 const count = calls().length;
 assert.match((await ask(web, "Salut")).text, /1\.5\.17 est trop ancien.*agy update/s);
+await quota.refresh(["antigravity"], 0);
 assert.equal(calls().length, count, "l'outil n'a pas été lancé");
 
 // ---- Sans Claude sur cet ordinateur, le chef d'équipe prend un autre abonnement

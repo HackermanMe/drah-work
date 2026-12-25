@@ -1,7 +1,7 @@
 // Ce que propose chaque menu : un agent, un étage, un message, une tâche, un accord. Le raccourci affiché à droite fait la même chose au clavier.
 import { AppWindow, ArrowLeftRight, BellRing, Building2, CirclePause, ClipboardCopy, CornerUpLeft, DoorOpen, Eraser, Eye, FileDiff, FolderOpen, Forward, Hand, ListPlus, LogOut, MessageCircle, Moon, Palette, PenLine, Pin, PinOff, Play, RotateCcw, ScanSearch, SlidersHorizontal, Sparkles, SquareTerminal, Trash2, UserPlus, UserRound, Volume2, VolumeX } from "lucide-react";
 import { actions, crewOf, getStore, type Agent, type Message } from "@/lib/api";
-import { displayName, isActive, isMine, isPaused, plain, projectLabel } from "@/lib/util";
+import { displayName, isActive, isMine, isPaused, plain, projectLabel, usedText } from "@/lib/util";
 import { extraOf } from "@/lib/talk";
 import { getUi, ui } from "@/lib/ui";
 import { speak, speaking } from "@/lib/speech";
@@ -16,7 +16,7 @@ const crewNames = () => { const { hub, project } = getStore(); return crewOf(hub
 
 export const engineItems = (a: Agent): Item[] => {
   const { engines = [], usage } = getStore().hub ?? {}, now = a.engine || "claude";
-  return engines.filter((e) => e.installed || e.id !== "gemini").map((e) => ({ label: e.name, on: e.id === now, hint: e.id === now ? undefined : !e.installed ? "à ajouter…" : usage?.refused[e.id] ? "à reconnecter" : usage?.limits.some((l) => l.engine === e.id) ? "limite atteinte" : e.label, run: () => (e.installed ? acts.engine(a, e.id) : ui.open("settings", "plans")) }));
+  return engines.filter((e) => e.installed || e.id !== "gemini").map((e) => ({ label: e.name, on: e.id === now, hint: e.id === now ? undefined : !e.installed ? "à ajouter…" : usage?.refused[e.id] ? "à reconnecter" : usage?.limits.some((l) => l.engine === e.id) ? "limite atteinte" : usedText(usage?.plans[e.id]) || e.label, run: () => (e.installed ? acts.engine(a, e.id) : ui.open("settings", "plans")) }));
 };
 
 export function agentItems(name: string): Item[] {

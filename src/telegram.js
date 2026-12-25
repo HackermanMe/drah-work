@@ -284,11 +284,11 @@ export function startTelegram() {
     const files = (m.files || []).filter((f) => store.isAttachment(f) && fs.existsSync(f)).slice(0, 20);
     const reply = toTg(m.reply_to), quote = reply && (c.chatId < 0 || reply !== latest) ? reply : null; // en privé, inutile de citer le message juste au-dessus
     if (!mine) { // échange entre agents : court, silencieux, replié s'il est long
-      const text = m.about ? m.text.split("\n")[0] : m.text, body = toHtml(text), folded = body.length > 500 ? `<blockquote expandable>${clip(body.replace(/<[^>]+>/g, ""), 3500).replace(/&[a-z]*…$/, "…")}</blockquote>` : body;
+      const text = store.named(m.about ? m.text.split("\n")[0] : m.text, m.project), body = toHtml(text), folded = body.length > 500 ? `<blockquote expandable>${clip(body.replace(/<[^>]+>/g, ""), 3500).replace(/&[a-z]*…$/, "…")}</blockquote>` : body;
       const sent = await call(c.token, "sendMessage", { chat_id: c.chatId, disable_notification: true, parse_mode: "HTML", link_preview_options: { is_disabled: true }, text: `${head.html}\n${folded}`, ...(reply ? { reply_parameters: { message_id: reply, allow_sending_without_reply: true } } : {}) });
       return link(sent.message_id, m.id);
     }
-    const sent = await post(c, { head, text: `${m.text}${choice?.text || ""}`, files, keyboard: choice?.keyboard, reply: quote, silent: m.type === "info" });
+    const sent = await post(c, { head, text: `${store.named(m.text, m.project)}${choice?.text || ""}`, files, keyboard: choice?.keyboard, reply: quote, silent: m.type === "info" });
     if (choice) cards.set(m.id, sent.find((x) => x.reply_markup)?.message_id || sent.at(-1).message_id);
     for (const s of sent) link(s.message_id, m.id);
   }

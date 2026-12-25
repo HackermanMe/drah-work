@@ -4,7 +4,7 @@ import { cn } from "cn";
 import { Check, ChevronLeft, ChevronRight, Hourglass, RotateCcw, ShieldQuestion, Vote } from "lucide-react";
 import { actions, getStore, useStore, type Approval, type Back, type Choice, type HubState, type Limit, type Message } from "@/lib/api";
 import type { Extra } from "@/lib/talk";
-import { ago, displayName, engineName, listOf, plural, projectLabel, recipient, timeOf, when } from "@/lib/util";
+import { ago, displayName, engineName, listOf, plural, projectLabel, recipient, timeOf, usedText, when } from "@/lib/util";
 import { getUi, ui } from "@/lib/ui";
 import { Face, Faces } from "./Face";
 import { Files } from "./Files";
@@ -64,7 +64,7 @@ function repliesOf({ x, m, limit, back }: Due): Reply[] {
   if (x) return [{ label: "Autoriser", ok: "Autorisé.", send: () => actions.approve(x.id, true) }, { label: "Refuser", ok: "Refusé.", send: () => actions.approve(x.id, false) }];
   if (m) return (m.options ?? []).map((o) => ({ ...o, ok: `« ${o.label.slice(0, 60)} » envoyé à ${displayName(m.from)}.`, send: () => actions.send({ to: [m.from], text: o.label, reply_to: m.id, type: "answer", project: m.project }) }));
   if (limit) return [{ label: "Attendre", ok: `D'accord, reprise ${when(limit.until)}.`, send: () => actions.limits({ engine: limit.engine, scope: limit.scope, action: "wait" }) },
-    ...limit.others.map((to) => ({ label: `Passer sur ${engineName(to)}`, ok: `${many(limit.waiting, "continue", "continuent")} sur ${engineName(to)}.`, send: () => actions.limits({ engine: limit.engine, scope: limit.scope, action: "switch", to }) }))];
+    ...limit.others.map((to) => ({ label: `Passer sur ${engineName(to)}`, detail: usedText(getStore().hub?.usage.plans[to]), ok: `${many(limit.waiting, "continue", "continuent")} sur ${engineName(to)}.`, send: () => actions.limits({ engine: limit.engine, scope: limit.scope, action: "switch", to }) }))];
   if (back) return [{ label: `Remettre sur ${engineName(back.engine)}`, recommended: true, ok: `${many(back.agents, "revient", "reviennent")} sur ${engineName(back.engine)}.`, send: () => actions.limits({ engine: back.engine, action: "back" }) },
     { label: "Laisser comme ça", ok: "Rien ne change.", send: () => actions.limits({ engine: back.engine, action: "stay" }) }];
   return [];

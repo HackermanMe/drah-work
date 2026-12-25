@@ -62,7 +62,7 @@ function Read({ m, last }: { m: Message; last: boolean }) {
 function Notice({ m }: { m: Message }) {
   const about = m.about!, t = useStore((s) => (about.task ? s.tasks.find((x) => x.id === about.task) : undefined)), after = useStore((s) => (about.after ? s.tasks.find((x) => x.id === about.after)?.title : undefined));
   const to = listOf(m.to.map(recipient)), b = "font-medium text-foreground", link = "font-medium text-primary hover:underline";
-  const title = t ? <button onClick={() => ui.openTask(t.id)} className={cn(link, "text-left")}>{t.title}</button> : `la tâche #${about.task}`;
+  const title = t ? <button onClick={() => ui.openTask(t.id)} className={cn(link, "text-left")}>{t.title}</button> : "une tâche supprimée";
   return (
     <div id={`m${m.id}`} data-menu={about.note ? `note:${about.note}` : t ? `task:${t.id}` : undefined} className="row flex items-center gap-2.5 py-1.5 pl-[42px] text-[13px] text-muted-foreground">
       {about.note ? <PixelObject name="feuille" scale={1.6} /> : <span className="grid size-6 shrink-0 place-items-center rounded-md bg-accent text-foreground"><ListChecks size={14} /></span>}

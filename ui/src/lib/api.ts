@@ -15,7 +15,7 @@ export interface Voice { file: string; seconds: number; peaks: number[] }
 // Un moteur : l'abonnement (name), l'outil qui s'en sert (label), le compte qu'il faut (plan) et de quoi l'ajouter.
 export interface Engine { id: string; name: string; label: string; plan: string; install: string; login: string; note?: string; installed: boolean; reviewer: boolean }
 export interface Listen { id: number; file: string; seconds: number } // vocal reçu de Telegram, à écrire
-export interface Quota { id: "five_hour" | "seven_day"; used: number; until: number | null }
+export interface Quota { id: string; used: number; until: number | null; group?: string } // group : modèles comptés à part dans le même abonnement
 export interface Limit { engine: string; scope: string; until: number; seen: boolean; agents: string[]; waiting: string[]; others: string[] }
 export interface Back { engine: string; agents: string[] }
 export interface Usage { plans: Record<string, Quota[]>; refused: Record<string, string>; limits: Limit[]; back: Back[] }
@@ -227,6 +227,7 @@ export const actions = {
   launch: (body: AgentOptions & { cwd: string; engine: string }) => api<{ name: string }>("/api/agents/launch", { ...body, project: S.project }),
   control: (name: string, action: string, extra: Record<string, unknown> = {}) => api<{ message?: string }>("/api/agents/control", { name, action, ...extra }),
   setEngine: (name: string, engine: string) => api("/api/agents/control", { name, action: "engine", engine }),
+  readUsage: () => api("/api/usage", {}),
   limits: (body: { engine: string; scope?: string; action: "wait" | "retry" | "switch" | "back" | "stay"; to?: string }) => api("/api/limits", body),
   team: (action: "start" | "stop" | "interrupt", project = S.project) => api("/api/team", { project, action }),
   saveSettings: (patch: { defaults?: Partial<Settings["defaults"]>; leadModel?: string; reviewModel?: string; idleMinutes?: number; awayOnly?: boolean; me?: Partial<Me> }) => api<Settings>("/api/settings", patch),

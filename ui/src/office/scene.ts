@@ -4,7 +4,7 @@ import { openVotes, type Talk } from "@/lib/talk";
 import { hueOf, isActive, moodOf, parseLook } from "@/lib/util";
 import type { Actor, Scene, Tool } from "./engine";
 
-const TOOLS: [RegExp, Tool][] = [[/^(Écrit à|Demande|Vote|Réagit|Montre)/, "message"], [/^Exécute/, "commande"], [/^(Lit|Cherche|Relit|Consulte|Réfléchit)/, "lecture"]];
+const TOOLS: [RegExp, Tool][] = [[/^(Écrit à|T'écrit|Demande|Vote|Réagit|Montre)/, "message"], [/^Exécute/, "commande"], [/^(Lit|Cherche|Relit|Consulte|Réfléchit)/, "lecture"]];
 const COLUMN: Record<Task["status"], number> = { todo: 0, doing: 1, review: 2, blocked: 2, done: 3 };
 
 export function sceneOf(hub: HubState | null, project: string | null, tasks: Task[], notes: Note[], talk?: Talk): Scene {
