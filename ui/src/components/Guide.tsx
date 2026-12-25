@@ -72,7 +72,7 @@ export function Guide() {
     <div className="min-h-0 flex-1 overflow-y-auto">
       <Stage scene={scene} says={says} height={large ? 240 : 160} onReady={(o) => { office.current = o; }} />
       <div className="mx-auto grid max-w-[980px] gap-x-12 gap-y-8 px-5 py-8 md:grid-cols-[250px_1fr] md:px-8">
-        <nav ref={steps} aria-label="Étapes de la visite" className="flex gap-1 [scrollbar-width:none] max-md:-mx-5 max-md:overflow-x-auto max-md:px-5 md:flex-col">
+        <nav ref={steps} aria-label="Étapes de la visite" className="flex gap-1 [scrollbar-width:none] max-md:-mx-5 max-md:fade-x max-md:overflow-x-auto max-md:px-5 md:flex-col">
           {TOUR.map((c, i) => <button key={c.title} onClick={() => go(i)} aria-current={i === at.i ? "step" : undefined} className={cn("shrink-0 rounded-lg px-3 py-1.5 text-left text-[14px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground", i === at.i && "bg-mine font-medium text-foreground hover:bg-mine")}>{c.title}</button>)}
         </nav>
         <section key={at.i} aria-live="polite" className="arrive min-h-52">

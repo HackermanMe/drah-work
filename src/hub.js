@@ -154,7 +154,7 @@ changes.on("change", pump);
 function stream(req, res) {
   res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
   if (!streams.size) { offset = store.readFrom(0).offset; sent = { rest: "", agents: new Map(), board: boardSig() }; } // personne ne regardait
-  res.write(`event: state\ndata: ${JSON.stringify(state())}\n\n`);
+  res.write(`retry: 1000\nevent: state\ndata: ${JSON.stringify(state())}\n\n`); // retry : la page revient vite après un redémarrage
   for (const a of store.agents()) { const text = runtime.liveState(a.name).draft; if (text) res.write(`event: draft\ndata: ${JSON.stringify({ agent: a.name, text })}\n\n`); }
   streams.add(res);
   const ka = setInterval(() => res.write(": ka\n\n"), 20_000);
@@ -289,7 +289,11 @@ async function handle(req, res) {
     case "POST /internal/ask": return json(res, 200, await ask(b));
     case "POST /internal/approval": return json(res, 200, await approvals.request(b.agent, b.tool_name, b.input));
     case "GET /api/peers": return json(res, 200, peers.status());
+    case "POST /api/restart": // une version plus récente est installée : elle prend la place de celle-ci
+      spawn(process.execPath, [path.join(UI_DIR, "..", "..", "bin", "bridge.js"), "start"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+      return json(res, 200, { ok: true });
     case "POST /api/shutdown":
+      if (!b.version) return json(res, 409, { error: "Agent Bridge a été mis à jour : relance cette session." }); // session ouverte avec la 3.5
       json(res, 200, { ok: true });
       runtime.stopAll();
       review.stopAll();

@@ -73,6 +73,9 @@
 /* Petit bouton facile à viser : la zone qui répond dépasse le dessin. */
 @utility hit { position: relative; &::after { content: ""; position: absolute; inset: -5px; } }
 
+/* Bande qui défile : ses bords s'effacent au lieu de couper un mot. */
+@utility fade-x { mask-image: linear-gradient(to right, transparent, #000 20px calc(100% - 20px), transparent); }
+
 /* Dessins pixel : agrandis sans flou. */
 .pixel { image-rendering: pixelated; }
 

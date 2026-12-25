@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useStore } from "@/lib/api";
+import { actions, useStore, VERSION } from "@/lib/api";
 import { onKeyDown } from "@/lib/commands";
 import { badge } from "@/lib/desktop";
 import { projectHue, projectLabel } from "@/lib/util";
@@ -69,12 +69,19 @@ function BottomNav() {
 
 // Le démon ne répond plus, ou pas encore.
 function Offline({ late }: { late: boolean }) {
-  return late ? (
+  const stale = useStore((s) => s.stale), [step, setStep] = useState<"ask" | "wait" | "hand">("ask");
+  if (!late && !stale) return null;
+  // Un démon d'avant la 4.0 ne sait pas se redémarrer lui-même : la commande prend le relais.
+  const restart = () => { setStep("wait"); setTimeout(() => setStep("hand"), 20_000); actions.restart().catch(() => setStep("hand")); };
+  return (
     <div className="m-auto flex max-w-sm flex-col items-center px-6 text-center" role="status">
-      <PixelObject name="chat2" scale={5} className="mb-4" /><h2 className="text-[18px] font-semibold">Agent Bridge ne répond pas</h2>
-      <p className="mt-1.5 text-pretty text-muted-foreground">Lance <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[13px]">bridge</code> dans un terminal. Cette page se reconnecte toute seule.</p>
+      <PixelObject name="chat2" scale={5} className="mb-4" /><h2 className="text-[18px] font-semibold">{stale ? `Agent Bridge ${VERSION} est installé` : "Agent Bridge ne répond pas"}</h2>
+      {stale && step !== "hand" ? <>
+        <p className="mt-1.5 text-pretty text-muted-foreground">La {stale} tourne encore. L'équipe s'arrête le temps du redémarrage et garde sa mémoire.</p>
+        <Button className="mt-4" disabled={step === "wait"} onClick={restart}>{step === "wait" ? "Redémarrage…" : "Redémarrer"}</Button>
+      </> : <p className="mt-1.5 text-pretty text-muted-foreground">Lance <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[13px]">bridge</code> dans un terminal. Cette page {stale ? "suivra" : "se reconnecte"} toute seule.</p>}
     </div>
-  ) : null;
+  );
 }
 
 // Titre de l'onglet et pastille de l'application : le nombre de décisions qui t'attendent.
@@ -85,7 +92,7 @@ function Badge() {
 }
 
 export default function App() {
-  const ready = useStore((s) => !!s.hub), connected = useStore((s) => s.connected), project = useStore((s) => s.project), hue = useStore((s) => projectHue(s.project));
+  const ready = useStore((s) => !!s.hub), stale = useStore((s) => !!s.stale), connected = useStore((s) => s.connected), project = useStore((s) => s.project), hue = useStore((s) => projectHue(s.project));
   const view = useUi((u) => u.view), rail = useUi((u) => u.rail), drawer = useUi((u) => u.drawer), agent = useUi((u) => u.agent), theme = useUi((u) => u.theme), vivid = useUi((u) => u.vivid), calm = useUi((u) => u.calm);
   const wide = useMedia("(min-width: 900px)"), roomy = useMedia(ROOMY), night = useMedia("(prefers-color-scheme: dark)"), dark = theme === "dark" || (theme === "system" && night), alone = view in ALONE;
 
@@ -108,7 +115,7 @@ export default function App() {
   return (
     <TooltipProvider delayDuration={450}>
       <div className="flex h-dvh overflow-hidden" onContextMenu={(e) => contextMenu(e, itemsFor)} onDragOver={(e) => files(e) && e.preventDefault()} onDrop={drop}>
-        {wide && rail && <aside aria-label="Étages et équipe" className="w-[236px] shrink-0"><Rail /></aside>}
+        {wide && rail && !stale && <aside aria-label="Étages et équipe" className="w-[236px] shrink-0"><Rail /></aside>}
         <main className="flex min-w-0 flex-1 flex-col">
           {ready && late && <p role="status" className="shrink-0 bg-signal px-4 py-1.5 text-center text-[13.5px] font-medium text-signal-key">Agent Bridge est arrêté. Lance <code className="font-mono">bridge</code> dans un terminal : tout reprendra ici.</p>}
           {!ready ? <Offline late={late} /> : <>

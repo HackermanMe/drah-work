@@ -1,6 +1,6 @@
 {
   "name": "agent-bridge",
-  "version": "3.5.0",
+  "version": "4.0.0",
   "description": "Un bureau partagé pour tes agents de code : Claude, ChatGPT et Gemini travaillent ensemble dans tes dossiers, se mettent d'accord et se relisent.",
   "type": "module",
   "bin": {

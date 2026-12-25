@@ -19,7 +19,7 @@ if (process.argv[2] === "child") { // écrit un seul champ de la fiche partagée
   const store = await import("../src/store.js");
   const runtime = await import("../src/runtime.js");
   const { startHub } = await import("../src/hub.js");
-  const { call } = await import("../src/client.js");
+  const { call, VERSION } = await import("../src/client.js");
   await startHub();
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
   const until = async (what, fn, ms = 9000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await pause(40); } throw new Error(`délai dépassé : ${what}`); };
@@ -185,6 +185,28 @@ if (process.argv[2] === "child") { // écrit un seul champ de la fiche partagée
     } finally { auto.setAutostart(false); }
     assert.notEqual(inRegistry().status, 0);
   } else assert.equal((await call("/api/state")).autostart, null);
+
+  // 14. Mise à jour : une version plus récente remplace le démon, jamais l'inverse ; une session d'avant la 4.0 ne peut pas l'arrêter.
+  const root = path.join(path.dirname(self), ".."), next = path.join(tmp, "suivante"), port = Number(process.env.BRIDGE_PORT) + 1, env = { ...process.env, BRIDGE_DIR: path.join(tmp, "maj"), BRIDGE_PORT: String(port) };
+  const version = () => fetch(`http://127.0.0.1:${port}/api/ping`, { headers: { connection: "close" } }).then((r) => r.json()).then((p) => p.version, () => null);
+  const post = (route, body) => fetch(`http://127.0.0.1:${port}${route}`, { method: "POST", headers: { "content-type": "application/json", "x-bridge-token": fs.readFileSync(path.join(env.BRIDGE_DIR, "token"), "utf8").trim() }, body: JSON.stringify(body) }).then((r) => r.status);
+  const start = (dir) => spawnSync(process.execPath, [path.join(dir, "bin", "bridge.js"), "start"], { env }), install = (v) => fs.writeFileSync(path.join(next, "package.json"), JSON.stringify({ type: "module", version: v }));
+  const becomes = async (v) => { for (let i = 0; i < 60 && (await version()) !== v; i++) await pause(150); assert.equal(await version(), v); };
+  for (const d of ["src", "bin"]) fs.cpSync(path.join(root, d), path.join(next, d), { recursive: true });
+  install("98.0.0");
+  try {
+    start(root);
+    assert.equal(await version(), VERSION);
+    assert.equal(await post("/api/shutdown", {}), 409);
+    start(next);
+    assert.equal(await version(), "98.0.0");
+    start(root);
+    assert.equal(await version(), "98.0.0", "une ancienne session ne remplace pas le démon");
+    install("99.0.0");
+    assert.equal(await post("/api/restart", {}), 200);
+    await becomes("99.0.0");
+  } finally { await post("/api/shutdown", { version: "99.0.0" }).catch(() => {}); }
+  await becomes(null);
 
   runtime.stopAll();
   await pause(300);

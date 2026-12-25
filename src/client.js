@@ -30,11 +30,12 @@ export async function ping() {
   try { return await call("/api/ping", undefined, 1500); } catch { return null; }
 }
 
-// Démarre le démon en arrière-plan s'il ne tourne pas, ou le remplace si une ancienne version tourne encore.
+// Démarre le démon en arrière-plan s'il ne tourne pas, ou remplace une version plus ancienne. Jamais l'inverse : une session
+// ouverte avant une mise à jour a encore l'ancien code en mémoire, et redémarrerait toute l'équipe à chaque question.
 export async function ensureDaemon({ wait = true } = {}) {
   let p = await ping();
-  if (p && p.version !== VERSION) {
-    try { await call("/api/shutdown", {}, 3000); } catch { /* déjà arrêté */ }
+  if (p && p.version.localeCompare(VERSION, "en", { numeric: true }) < 0) {
+    try { await call("/api/shutdown", { version: VERSION }, 3000); } catch { /* déjà arrêté */ }
     for (let i = 0; i < 30 && (await ping()); i++) await new Promise((r) => setTimeout(r, 200));
     p = null;
   }

@@ -70,9 +70,13 @@ export async function api<T = unknown>(path: string, body?: unknown, method?: st
 }
 export const fileUrl = (p: string) => `/api/file?t=${TOKEN}&path=${encodeURIComponent(p)}`;
 
+declare const __VERSION__: string;
+export const VERSION = __VERSION__; // celle de cette page, fixée à sa construction
+
 // ---------- État global : chaque composant s'abonne à la part qu'il affiche ----------
 interface Store {
   hub: HubState | null; connected: boolean; project: string | null; ready: boolean;
+  stale: string | null; // version du démon, s'il est plus ancien que cette page
   cast: Map<string, Agent>; // qui est qui : ne change que si un nom, une couleur ou une apparence change
   talk: Talk; older: boolean;
   asked: Map<number, Message>; // questions qui t'attendent, tous projets confondus
@@ -81,7 +85,7 @@ interface Store {
   unseen: Record<string, number>; // messages pour toi reçus dans un autre projet
 }
 
-let S: Store = { hub: null, connected: false, project: null, ready: false, cast: new Map(), talk: build([]), older: false, asked: new Map(), tasks: [], notes: [], later: [], activity: [], drafts: {}, unseen: {} };
+let S: Store = { hub: null, stale: null, connected: false, project: null, ready: false, cast: new Map(), talk: build([]), older: false, asked: new Map(), tasks: [], notes: [], later: [], activity: [], drafts: {}, unseen: {} };
 const listeners = new Set<() => void>();
 const set = (patch: Partial<Store>) => { S = { ...S, ...patch }; listeners.forEach((l) => l()); };
 export const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
@@ -155,12 +159,13 @@ export const hooks = { state: new Set<(hub: HubState) => void>(), message: new S
 
 export function connect() {
   const es = new EventSource(`/api/events?t=${TOKEN}`);
-  const on = <T,>(name: string, f: (data: T) => void) => es.addEventListener(name, (e) => f(JSON.parse((e as MessageEvent).data) as T));
+  const on = <T,>(name: string, f: (data: T) => void) => es.addEventListener(name, (e) => { if (!S.stale || name === "state") f(JSON.parse((e as MessageEvent).data) as T); });
   es.onopen = () => set({ connected: true });
   es.onerror = () => set({ connected: false, drafts: {} });
   on<HubState>("state", (hub) => {
-    const first = !S.hub;
-    if (S.hub && S.hub.version !== hub.version) return location.reload(); // démon mis à jour : une fenêtre ouverte depuis des jours suit
+    const first = !S.hub, was = S.stale ?? S.hub?.version;
+    if (was && was !== hub.version) return location.reload(); // démon mis à jour : une fenêtre ouverte depuis des jours suit
+    if (hub.version.localeCompare(VERSION, "en", { numeric: true }) < 0) return set({ stale: hub.version }); // l'état d'un ancien démon est illisible ici
     set({ hub, ...agentsOf(hub.agents) });
     hooks.state.forEach((f) => f(hub));
     if (first) {
@@ -225,7 +230,8 @@ export const actions = {
   limits: (body: { engine: string; scope?: string; action: "wait" | "retry" | "switch" | "back" | "stay"; to?: string }) => api("/api/limits", body),
   team: (action: "start" | "stop" | "interrupt", project = S.project) => api("/api/team", { project, action }),
   saveSettings: (patch: { defaults?: Partial<Settings["defaults"]>; leadModel?: string; reviewModel?: string; idleMinutes?: number; awayOnly?: boolean; me?: Partial<Me> }) => api<Settings>("/api/settings", patch),
-  shutdown: () => api("/api/shutdown", {}),
+  shutdown: () => api("/api/shutdown", { version: VERSION }),
+  restart: () => api("/api/restart", {}),
   approve: (id: string, allow: boolean) => api("/api/approvals", { id, allow }),
   addTask: (title: string, assignee: string, details = "", depends_on: number[] = [], contract: string | null = null) => api<Task>("/api/tasks", { project: S.project, title, assignee, details, depends_on, contract }).then((t) => { reloadBoard(); return t; }),
   // La carte bouge, et l'agent fête sa tâche acceptée, au moment du geste. Le serveur confirme ensuite, ou la remet à sa place.

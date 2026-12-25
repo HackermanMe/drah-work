@@ -101,9 +101,9 @@ async function autostart([sub]) {
 }
 
 async function stop() {
-  const { call, ping } = await import("../src/client.js");
+  const { call, ping, VERSION } = await import("../src/client.js");
   if (!(await ping())) return console.log("Le démon n'est pas lancé.");
-  await call("/api/shutdown", {}, 3000).catch(() => {});
+  await call("/api/shutdown", { version: VERSION }, 3000).catch(() => {});
   console.log("✓ Démon arrêté (les agents hébergés sont mis en pause).");
 }
 
