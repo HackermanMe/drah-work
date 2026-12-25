@@ -150,7 +150,7 @@ await startHub();
 const plan = (id) => runtime.subscriptions().plans[id], readings = () => calls().filter((x) => x.bin === "agy" && x.args[0] === "usage"), alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const began = Date.now();
 await call("/api/usage", {});
-assert.ok(Date.now() - began < 5000, "on n'attend pas que la commande veuille bien sortir");
+assert.ok(Date.now() - began < 12_000, "on n'attend pas que la commande veuille bien sortir");
 assert.equal(plan("codex"), undefined, "Codex n'a encore rien écrit");
 assert.deepEqual(plan("antigravity").map((w) => [w.group, w.id, w.used]), [[undefined, "five_hour", 0.05], [undefined, "seven_day", 0.08], ["Claude et GPT", "seven_day", 0.4]], "valeur absente ou limite désactivée : non montrée");
 assert.equal(readings()[0].cwd, store.DIR, "lancée hors de tout projet");

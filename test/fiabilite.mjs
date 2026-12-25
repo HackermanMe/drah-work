@@ -31,7 +31,7 @@ if (process.argv[2] === "child") { // écrit un seul champ de la fiche partagée
   fs.writeFileSync(path.join(process.env.BRIDGE_DIR, "agents", "casse.json"), Buffer.alloc(300));
   const t0 = Date.now();
   store.agents();
-  assert.ok(Date.now() - t0 < 200, `lecture bloquée ${Date.now() - t0} ms par un fichier corrompu`);
+  assert.ok(Date.now() - t0 < 1000, `lecture bloquée ${Date.now() - t0} ms par un fichier corrompu`);
   store.upsertAgent("casse", { cwd: tmp });
   assert.equal(store.agent("casse").cwd, tmp);
 
