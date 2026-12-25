@@ -1,20 +1,22 @@
 // Réglages : toi, les agents, ton téléphone, les autres machines. Tout s'applique aussitôt.
 import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "cn";
-import { Bot, ChevronRight, Copy, Download, ExternalLink, MonitorSmartphone, Power, Smartphone, UserRound } from "lucide-react";
+import { Bot, ChevronRight, Copy, Download, ExternalLink, Gauge, MonitorSmartphone, Power, Smartphone, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { actions, useStore, type Me, type Settings as Saved } from "@/lib/api";
 import { install, setNotify, useDesktop } from "@/lib/desktop";
+import { canWriteVoices, keepWriting, speechMode, writesVoices, type Mode } from "@/lib/speech";
 import { ago, displayName } from "@/lib/util";
 import { ui, useUi, type SettingsTab } from "@/lib/ui";
 import { Character } from "./Character";
-import { Choose, confirmAction, contextOptions, copy, Field, Pick, run, Toggle } from "./shared";
+import { Plans } from "./Engines";
+import { Choose, Code, confirmAction, contextOptions, copy, Field, Pick, run, Toggle } from "./shared";
 
 const IDLE = [{ id: "", label: "Jamais" }, ...[10, 30, 60, 120].map((n) => ({ id: String(n), label: n < 60 ? `Après ${n} minutes` : `Après ${n / 60} heure${n > 60 ? "s" : ""}` }))];
-const TABS: [SettingsTab, string, typeof Bot][] = [["you", "Toi et l'écran", UserRound], ["agents", "Agents", Bot], ["phone", "Téléphone", Smartphone], ["machines", "Autres machines", MonitorSmartphone]];
+const TABS: [SettingsTab, string, typeof Bot][] = [["you", "Toi et l'écran", UserRound], ["plans", "Abonnements", Gauge], ["agents", "Agents", Bot], ["phone", "Téléphone", Smartphone], ["machines", "Autres machines", MonitorSmartphone]];
 const Part = ({ title, children }: { title?: string; children: ReactNode }) => <section className="grid gap-5 not-first:border-t not-first:pt-5">{title && <h3 className="text-[15px] font-semibold">{title}</h3>}{children}</section>;
 const Line = ({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) => <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><div className="min-w-0 flex-1 basis-44"><p className="text-sm font-medium">{label}</p>{hint && <p className="text-[12.5px] text-pretty text-muted-foreground">{hint}</p>}</div>{children}</div>;
 
@@ -26,7 +28,7 @@ export function Settings() {
         <Tabs orientation="vertical" value={tab} onValueChange={(v) => ui.tab(v as SettingsTab)} className="min-h-0 flex-1 gap-0 max-sm:flex-col">
           <div className="flex shrink-0 flex-col bg-muted/60 p-3 sm:w-52"><DialogTitle className="px-2 pt-1 pb-3 max-sm:hidden">Réglages</DialogTitle><DialogDescription className="sr-only">Enregistrés dès que tu les changes</DialogDescription>
             <TabsList className="h-fit w-full bg-transparent p-0 max-sm:overflow-x-auto sm:flex-col sm:items-stretch">{TABS.map(([id, label, Icon]) => <TabsTrigger key={id} value={id} className="h-9 flex-none justify-start gap-2.5 rounded-lg px-2.5 data-[state=active]:bg-card"><Icon className="max-sm:hidden" />{label}</TabsTrigger>)}</TabsList></div>
-          {([["you", <You key="y" />], ["agents", <Agents key="a" />], ["phone", <Phone key="p" />], ["machines", <Machines key="m" />]] as [SettingsTab, ReactNode][]).map(([id, view]) => <TabsContent key={id} value={id} className="relative grid min-h-0 content-start gap-5 overflow-y-auto px-6 py-5">{view}</TabsContent>)}
+          {([["you", <You key="y" />], ["plans", <Plans key="s" />], ["agents", <Agents key="a" />], ["phone", <Phone key="p" />], ["machines", <Machines key="m" />]] as [SettingsTab, ReactNode][]).map(([id, view]) => <TabsContent key={id} value={id} className="relative grid min-h-0 content-start gap-5 overflow-y-auto px-6 py-5">{view}</TabsContent>)}
         </Tabs>
       </DialogContent>
     </Dialog>
@@ -64,7 +66,7 @@ function Agents() {
       <Part>
         <Field label="Endormir un agent inactif" hint="Libère la mémoire de l'ordinateur. Il se réveille tout seul au prochain message.">{(id) => <Pick id={id} value={s?.idleMinutes ? String(s.idleMinutes) : ""} onChange={(v) => save({ idleMinutes: Number(v) || 0 })} options={IDLE} />}</Field>
         <Field label="Modèle du chef d'équipe" hint="Découper et suivre demande un bon modèle. Un chef déjà en place garde le sien.">{(id) => <Pick id={id} value={s?.leadModel || ""} onChange={(leadModel) => save({ leadModel })} options={hub?.models || []} />}</Field>
-        <Field label="Modèle du relecteur" hint="Un autre modèle que celui de tes agents repère d'autres erreurs. Il lit, il ne touche à rien.">{(id) => <Pick id={id} value={s?.reviewModel || ""} onChange={(reviewModel) => save({ reviewModel })} options={[...(hub?.models || []), ...(hub?.engines || []).filter((e) => e.id !== "claude" && e.installed && e.reviewer)]} />}</Field>
+        <Field label="Modèle du relecteur" hint="Un autre modèle que celui de tes agents repère d'autres erreurs. Il lit, il ne touche à rien.">{(id) => <Pick id={id} value={s?.reviewModel || ""} onChange={(reviewModel) => save({ reviewModel })} options={[...(hub?.models || []), ...(hub?.engines || []).filter((e) => e.id !== "claude" && e.installed && e.reviewer).map((e) => ({ id: e.id, label: `${e.name}, avec ${e.label}` }))]} />}</Field>
       </Part>
       <Part title="Pour les prochains agents">
         <Field label="Modèle">{(id) => <Pick id={id} value={s?.defaults.model || ""} onChange={(model) => def({ model })} options={hub?.models || []} />}</Field>
@@ -79,7 +81,15 @@ function Agents() {
   );
 }
 
-const Code = ({ text }: { text: string }) => <div className="flex items-center gap-2 rounded-lg bg-muted py-1 pr-1 pl-3"><code className="min-w-0 flex-1 truncate font-mono text-[12.5px]">{text}</code><Button size="icon-sm" variant="ghost" aria-label="Copier" onClick={() => copy(text)}><Copy /></Button></div>;
+// Un vocal envoyé du téléphone est écrit par le navigateur de l'ordinateur : il faut une fenêtre ouverte et la dictée acceptée une fois.
+function Voices() {
+  const [mode, setMode] = useState<Mode | null>(null), [on, setOn] = useState(false), [busy, setBusy] = useState(false), look = () => Promise.all([speechMode(), writesVoices()]).then(([m, w]) => { setMode(m); setOn(!!w); });
+  useEffect(() => { look(); }, []);
+  if (!mode) return null;
+  if (!canWriteVoices()) return <Line label="Écrire mes vocaux" hint="Ce navigateur ne sait pas le faire : ouvre Agent Bridge dans Chrome. Sinon, le bot te demandera le texte." >{null}</Line>;
+  const change = async (v: boolean) => { setBusy(true); await keepWriting(v); await look(); setBusy(false); };
+  return <Toggle label="Écrire mes vocaux" checked={on} disabled={busy} onChange={change} hint={`${mode === "cloud" ? "Avec le service en ligne de ton navigateur, qui reçoit alors ta voix" : "Sur cet ordinateur, sans envoyer ta voix ailleurs"}. Garde une fenêtre d'Agent Bridge ouverte, sinon le bot te demande le texte.`} />;
+}
 
 function Phone() {
   const tg = useStore((s) => s.hub?.telegram), away = useStore((s) => !!s.hub?.settings.awayOnly), [token, setToken] = useState(""), [invite, setInvite] = useState<string | null>(null), [busy, setBusy] = useState(false);
@@ -92,6 +102,7 @@ function Phone() {
         <p>Relié à <strong className="font-semibold">@{tg.bot}</strong>{!!tg.humans?.length && !tg.group && <>, avec {tg.humans.map((h) => h.name).join(", ")}</>}.</p>
         <Toggle label="Seulement quand je suis loin de l'écran" checked={away} onChange={(awayOnly) => run(actions.saveSettings({ awayOnly }))} hint="Rien ne sonne tant que cette page est sous tes yeux." />
         <Toggle label="Recevoir aussi les échanges entre agents" checked={tg.mirror} onChange={(v) => run(actions.telegram({ action: "mirror", value: v }))} hint="Sinon, seulement ce qui t'est adressé et les autorisations." />
+        <Voices />
       </Part>
       <Part title="Travailler à plusieurs">{!tg.group ? <p className="text-[13px] text-pretty text-muted-foreground">Le bot est dans ta conversation privée. Pour inviter quelqu'un, déconnecte-le puis relie-le avec « Dans un groupe ».</p> : <>
         <p className="text-[13px] text-pretty text-muted-foreground">Chaque personne envoie son code dans le groupe, puis <span className="font-mono text-[12.5px]">/suivre @agent</span> pour être prévenue. Elle peut écrire à tous tes agents et donner leurs autorisations : n'invite que des gens de confiance.</p>
@@ -107,7 +118,7 @@ function Phone() {
   ); }
   return (
     <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); connect(); }}>
-      <Part title="Ton équipe dans Telegram"><p className="text-pretty text-muted-foreground">Écris, dicte, envoie une photo, réponds aux questions et donne tes accords depuis ton téléphone.</p>
+      <Part title="Ton équipe dans Telegram"><p className="text-pretty text-muted-foreground">Depuis ton téléphone : écris, envoie un vocal, une photo ou un fichier, réagis, réponds aux questions d'un bouton. Leurs réponses arrivent mises en forme, avec les fichiers.</p>
         <Field label="Jeton du bot" hint={<>Dans Telegram, écris à <span className="font-mono">@BotFather</span>, crée un bot, puis colle son jeton ici.</>}>{(id) => <Input id={id} type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="123456:ABC…" className="font-mono" autoComplete="off" />}</Field>
         <Button type="submit" size="sm" className="w-fit" disabled={busy || !token.trim()}>Relier</Button></Part>
     </form>

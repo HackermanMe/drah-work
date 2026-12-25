@@ -1,10 +1,10 @@
 // Ce qui se décide : un vote entre agents, une question qui t'attend, une autorisation à donner. L'ambre ne sert qu'à ce qui dépend de toi.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { cn } from "cn";
-import { Check, ChevronLeft, ChevronRight, ShieldQuestion, Vote } from "lucide-react";
-import { actions, useStore, type Approval, type HubState, type Message } from "@/lib/api";
+import { Check, ChevronLeft, ChevronRight, Hourglass, RotateCcw, ShieldQuestion, Vote } from "lucide-react";
+import { actions, useStore, type Approval, type Back, type Choice, type HubState, type Limit, type Message } from "@/lib/api";
 import type { Extra } from "@/lib/talk";
-import { ago, displayName, plural, projectLabel, recipient, timeOf } from "@/lib/util";
+import { ago, displayName, engineName, listOf, plural, projectLabel, recipient, timeOf, when } from "@/lib/util";
 import { ui } from "@/lib/ui";
 import { Face, Faces } from "./Face";
 import { Files } from "./Files";
@@ -39,50 +39,68 @@ export function VoteCard({ m, x }: { m: Message; x: Extra }) {
   );
 }
 
-// ---------- Ce qui t'attend ----------
-export type Due = { key: string; agent: string; project: string | null } & ({ x: Approval; m?: undefined } | { m: Message; x?: undefined });
-const duesOf = (hub: HubState | null, asked: Map<number, Message>, project?: string | null): Due[] => {
-  const all: Due[] = [
-    ...(hub?.approvals ?? []).map((x) => ({ key: x.id, agent: x.agent, project: hub!.agents.find((a) => a.name === x.agent)?.project ?? null, x })), // un agent bloqué passe d'abord
-    ...(hub?.questions ?? []).flatMap((q) => { const m = asked.get(q.id); return m ? [{ key: `q${q.id}`, agent: m.from, project: m.project, m }] : []; }),
+// ---------- Ce qui t'attend : un accord à donner, une question, un abonnement à sa limite, un abonnement revenu ----------
+export interface Due { key: string; agent?: string; floors: (string | null)[]; x?: Approval; m?: Message; limit?: Limit; back?: Back }
+function duesOf(hub: HubState | null, asked: Map<number, Message>, project?: string | null): Due[] {
+  if (!hub) return [];
+  const at = (n: string) => hub.agents.find((a) => a.name === n)?.project ?? null;
+  const all: Due[] = [ // ce qui bloque du monde passe d'abord
+    ...hub.usage.limits.filter((l) => !l.seen && l.waiting.length).map((limit) => ({ key: `l${limit.engine}${limit.scope}`, floors: limit.waiting.map(at), limit })),
+    ...hub.approvals.map((x) => ({ key: x.id, agent: x.agent, floors: [at(x.agent)], x })),
+    ...hub.questions.flatMap((q) => { const m = asked.get(q.id); return m ? [{ key: `q${q.id}`, agent: m.from, floors: [m.project || null], m }] : []; }),
+    ...hub.usage.back.map((back) => ({ key: `b${back.engine}`, floors: back.agents.map(at), back })),
   ];
-  return project === undefined ? all : all.filter((d) => (d.project || null) === project);
-};
+  return project === undefined ? all : all.filter((d) => d.floors.includes(project));
+}
 export function useDues(project?: string | null): Due[] {
-  const approvals = useStore((s) => s.hub?.approvals), questions = useStore((s) => s.hub?.questions), asked = useStore((s) => s.asked), hub = useStore((s) => s.hub);
+  const approvals = useStore((s) => s.hub?.approvals), questions = useStore((s) => s.hub?.questions), usage = useStore((s) => s.hub?.usage), asked = useStore((s) => s.asked), hub = useStore((s) => s.hub);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- hub change à chaque activité ; seules les demandes comptent ici
-  return useMemo(() => duesOf(hub, asked, project), [approvals, questions, asked, project]);
+  return useMemo(() => duesOf(hub, asked, project), [approvals, questions, usage, asked, project]);
 }
 
-const settle = (d: Due, n: number): Promise<unknown> | undefined => {
-  if (d.x) return n > 1 ? undefined : run(actions.approve(d.x.id, n === 0), n ? "Refusé." : "Autorisé.");
-  const o = d.m.options?.[n];
-  return o && run(actions.send({ to: [d.m.from], text: o.label, reply_to: d.m.id, type: "answer", project: d.m.project }), `« ${o.label.slice(0, 60)} » envoyé à ${displayName(d.m.from)}.`);
-};
+type Reply = Choice & { ok: string; send: () => Promise<unknown> };
+const many = (names: string[], one: string, more: string) => `${listOf(names.map(displayName))} ${names.length > 1 ? more : one}`;
+function repliesOf({ x, m, limit, back }: Due): Reply[] {
+  if (x) return [{ label: "Autoriser", ok: "Autorisé.", send: () => actions.approve(x.id, true) }, { label: "Refuser", ok: "Refusé.", send: () => actions.approve(x.id, false) }];
+  if (m) return (m.options ?? []).map((o) => ({ ...o, ok: `« ${o.label.slice(0, 60)} » envoyé à ${displayName(m.from)}.`, send: () => actions.send({ to: [m.from], text: o.label, reply_to: m.id, type: "answer", project: m.project }) }));
+  if (limit) return [{ label: "Attendre", ok: `D'accord, reprise ${when(limit.until)}.`, send: () => actions.limits({ engine: limit.engine, scope: limit.scope, action: "wait" }) },
+    ...limit.others.map((to) => ({ label: `Passer sur ${engineName(to)}`, ok: `${many(limit.waiting, "continue", "continuent")} sur ${engineName(to)}.`, send: () => actions.limits({ engine: limit.engine, scope: limit.scope, action: "switch", to }) }))];
+  if (back) return [{ label: `Remettre sur ${engineName(back.engine)}`, recommended: true, ok: `${many(back.agents, "revient", "reviennent")} sur ${engineName(back.engine)}.`, send: () => actions.limits({ engine: back.engine, action: "back" }) },
+    { label: "Laisser comme ça", ok: "Rien ne change.", send: () => actions.limits({ engine: back.engine, action: "stay" }) }];
+  return [];
+}
+const settle = (d: Due, n: number) => { const r = repliesOf(d)[n]; return r && run(r.send(), r.ok); };
 // Touches 1 à 4 : la carte affichée au-dessus du champ. Une demi-seconde de garde évite de répondre à une carte qui vient d'apparaître.
 let live: { d: Due; at: number } | null = null;
 export const answerLive = (n: number) => !!live && performance.now() - live.at > 600 && !!settle(live.d, n);
 
-export function DueCard({ d, active, pager, className, onReply }: { d: Due; active?: boolean; pager?: React.ReactNode; className?: string; onReply?: () => void }) {
-  const [busy, setBusy] = useState(false), project = useStore((s) => s.project), m = d.m;
+export function DueCard({ d, active, pager, className, onReply }: { d: Due; active?: boolean; pager?: ReactNode; className?: string; onReply?: () => void }) {
+  const [busy, setBusy] = useState(false), project = useStore((s) => s.project), { m, x, limit, back } = d, away = d.agent && !d.floors.includes(project) ? d.floors[0] : null;
   useEffect(() => { if (!active) return; const mine = (live = { d, at: performance.now() }); return () => { if (live === mine) live = null; }; }, [d.key, active]); // eslint-disable-line react-hooks/exhaustive-deps -- la même demande garde son délai
   const pick = async (n: number) => { setBusy(true); await settle(d, n); setBusy(false); };
-  const options = d.x ? [{ label: "Autoriser" }, { label: "Refuser" }] : m!.options ?? [];
+  const options = repliesOf(d), plain = "min-h-8 rounded-[10px] px-2.5 text-[13.5px] font-medium text-signal-ink hover:bg-signal/25";
+  const go = (f: () => void) => () => { onReply?.(); f(); };
   return (
-    <section aria-label={`${displayName(d.agent)} attend ta décision`} className={cn("flex gap-3 rounded-2xl border border-signal-line bg-signal-soft p-3 text-foreground [--around:var(--signal-soft)]", className)}>
-      <Face name={d.agent} size={34} />
+    <section aria-label={d.agent ? `${displayName(d.agent)} attend ta décision` : "Un abonnement attend ta décision"} className={cn("flex gap-3 rounded-2xl border border-signal-line bg-signal-soft p-3 text-foreground [--around:var(--signal-soft)]", className)}>
+      {d.agent ? <Face name={d.agent} size={34} /> : <span className="grid size-[34px] shrink-0 place-items-center rounded-[29%] bg-signal/30 text-signal-ink">{back ? <RotateCcw size={18} /> : <Hourglass size={18} />}</span>}
       <div className="min-w-0 flex-1">
         <div className="flex items-start gap-2">
-          <p className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 text-[12.5px] text-signal-ink">{d.x && <ShieldQuestion size={14} />}<span className="font-semibold">{displayName(d.agent)}</span>{d.x ? "demande ton accord pour :" : "te demande"}{d.project !== project && d.project && <span>à l'étage {projectLabel(d.project)}</span>}<span className="opacity-80">{ago(d.x?.ts ?? m!.ts)}</span></p>{pager}</div>
-        {d.x ? <details className="mt-0.5 text-[13.5px]"><summary className="truncate font-mono text-[13px]">{d.x.summary}</summary><pre className="mt-1.5 max-h-40 overflow-auto rounded-lg bg-card/70 p-2 font-mono text-[12.5px] whitespace-pre-wrap [overflow-wrap:anywhere]">{d.x.detail}</pre></details>
-          : <div className="mt-0.5 max-h-[38dvh] overflow-y-auto"><Markdown text={m!.text} className={m!.text.length < 160 && !m!.text.includes("\n") ? "text-[15px] font-semibold" : ""} /><Files files={m!.files} /></div>}
+          <p className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 text-[12.5px] text-signal-ink">{x && <ShieldQuestion size={14} />}
+            {d.agent ? <><span className="font-semibold">{displayName(d.agent)}</span>{x ? "demande ton accord pour :" : "te demande"}{away && <span>à l'étage {projectLabel(away)}</span>}<span className="opacity-80">{ago(x?.ts ?? m!.ts)}</span></>
+              : <>Ton abonnement <span className="font-semibold">{engineName((limit ?? back)!.engine)}</span> {limit ? "est à sa limite" : "est de nouveau disponible"}</>}</p>{pager}</div>
+        {x && <details className="mt-0.5 text-[13.5px]"><summary className="truncate font-mono text-[13px]">{x.summary}</summary><pre className="mt-1.5 max-h-40 overflow-auto rounded-lg bg-card/70 p-2 font-mono text-[12.5px] whitespace-pre-wrap [overflow-wrap:anywhere]">{x.detail}</pre></details>}
+        {m && <div className="mt-0.5 max-h-[38dvh] overflow-y-auto"><Markdown text={m.text} className={m.text.length < 160 && !m.text.includes("\n") ? "text-[15px] font-semibold" : ""} /><Files files={m.files} /></div>}
+        {limit && <><p className="mt-0.5 text-[15px] font-semibold text-pretty">{many(limit.waiting, "reprendra", "reprendront")} {when(limit.until)}</p><p className="text-[13.5px] text-pretty">Rien n'est perdu.{limit.scope ? ` Seul le modèle ${limit.scope[0].toUpperCase()}${limit.scope.slice(1)} est bloqué.` : limit.others.length > 0 && " Un autre abonnement peut prendre la suite, avec les mêmes tâches et les derniers messages."}</p></>}
+        {back && <p className="mt-0.5 text-[15px] font-semibold text-pretty">{many(back.agents, "travaille ailleurs en attendant", "travaillent ailleurs en attendant")}</p>}
         <div className={cn("mt-2 flex flex-wrap items-stretch gap-2", busy && "pointer-events-none opacity-60")} role="group" aria-label="Réponses">
           {options.map((o, i) => (
             <button key={o.label} disabled={busy} onClick={() => pick(i)} className="flex min-h-8 max-w-full items-center gap-2 rounded-[10px] border border-signal-line bg-card py-1 pr-3 pl-1.5 text-left text-[13.5px] leading-snug font-medium transition-[background-color,scale] hover:bg-signal/25 active:scale-[.98]">
-              <span className={cn("key shrink-0", active ? "bg-signal text-signal-key" : "invisible -ml-4")}>{i + 1}</span><span className="min-w-0">{o.label}{"recommended" in o && o.recommended && <span className="ml-2 text-[12px] font-normal text-signal-ink">conseillé</span>}{"detail" in o && o.detail && <span className="block text-[12.5px] font-normal text-muted-foreground">{o.detail}</span>}</span>
+              <span className={cn("key shrink-0", active && i < 4 ? "bg-signal text-signal-key" : "invisible -ml-4")}>{i + 1}</span><span className="min-w-0">{o.label}{o.recommended && <span className="ml-2 text-[12px] font-normal text-signal-ink">conseillé</span>}{o.detail && <span className="block text-[12.5px] font-normal text-muted-foreground">{o.detail}</span>}</span>
             </button>
           ))}
-          {m && <button onClick={() => { onReply?.(); if (m.project && m.project !== project) ui.project(m.project, "chat"); ui.reply(m); }} className={cn("min-h-8 rounded-[10px] px-2.5 text-[13.5px] font-medium text-signal-ink hover:bg-signal/25", !options.length && "border border-signal-line bg-card")}>{options.length ? "Répondre autrement" : `Répondre à ${recipient(m.from)}`}</button>}
+          {m && <button onClick={go(() => { if (m.project && m.project !== project) ui.project(m.project, "chat"); ui.reply(m); })} className={cn(plain, !options.length && "border border-signal-line bg-card")}>{options.length ? "Répondre autrement" : `Répondre à ${recipient(m.from)}`}</button>}
+          {limit?.scope && <button onClick={go(() => ui.openAgent(limit.waiting[0], "options"))} className={plain}>Changer son modèle</button>}
+          {limit && !limit.others.length && <button onClick={go(() => ui.open("settings", "plans"))} className={plain}>Ajouter un abonnement</button>}
         </div>
       </div>
     </section>

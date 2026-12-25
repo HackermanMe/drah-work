@@ -82,7 +82,7 @@ function Of({ project }: { project: string }) {
             {since ? <Changes note={note} from={since} onFrom={setSince} /> : <div className="page"><Markdown text={note.content} /></div>}
           </article>
         ) : sel ? <Empty object="feuille" title={`« ${sel} » n'est pas encore écrit`} action={<Button onClick={() => startNew(sel)}><PenLine />L'écrire</Button>}>Une tâche s'y réfère déjà. L'agent qui en a la charge peut aussi le rédiger.</Empty>
-          : ready && <Empty object="feuille" title="Aucun accord pour l'instant" action={MODELS.map(([label, key, content], i) => <Button key={label} variant={i ? "outline" : "ink"} onClick={() => startNew(key, content)}>{label}</Button>)}>Les agents y écrivent ce sur quoi ils s'entendent : routes, formats, conventions. Quand l'un change, les autres reçoivent la différence.</Empty>}
+          : ready && <Empty object="feuille" title="Aucun accord pour l'instant" action={MODELS.map(([label, key, content], i) => <Button key={label} size="sm" variant={i ? "outline" : "ink"} onClick={() => startNew(key, content)}>{label}</Button>)}>Les agents y écrivent ce sur quoi ils s'entendent : routes, formats, conventions. Quand l'un change, les autres reçoivent la différence.</Empty>}
       </div>
     </div>
   );

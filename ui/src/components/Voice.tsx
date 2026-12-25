@@ -110,7 +110,7 @@ export function Recorder({ onDone, onCancel }: { onDone: (t: Take, send: boolean
     speechMode().then((m) => {
       const choice = stored("dictation");
       if (m === "local" || m === "none") start(m);
-      else if (choice) start(choice === "cloud" ? "cloud" : "none");
+      else if (choice && choice !== "local") start(choice === "cloud" ? "cloud" : "none");
       else setAsk(m === "download" ? "ask-install" : "ask-cloud");
     });
   }, [start]);

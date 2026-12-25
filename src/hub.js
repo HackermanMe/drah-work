@@ -383,7 +383,10 @@ async function handle(req, res) {
       return json(res, 200, {});
     }
     case "DELETE /api/later": return json(res, later.remove(b.id) ? 200 : 404, {});
-    case "POST /api/presence": if (b.active) presence.here(); else presence.gone(); return json(res, 200, {});
+    case "POST /api/presence":
+      if (!b.active) presence.gone();
+      else { presence.here(); found.at = 0; pump(); } // de retour sur la page : un outil installé ou connecté entre-temps apparaît tout de suite
+      return json(res, 200, {});
     case "POST /api/problem": {
       if (!b.project) return json(res, 400, { error: "Choisis un projet." });
       if (!b.text?.trim()) return json(res, 400, { error: "Décris le problème." });

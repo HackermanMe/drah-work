@@ -167,8 +167,10 @@ async function telegram(args) {
   2. Copie le jeton qu'il te donne, puis lance :  bridge telegram <jeton>
   3. Envoie au bot le code /start affiché.
 
-Ensuite : les agents qui ont besoin de toi t'écrivent sur Telegram. Tu réponds en répondant à leur message,
-ou avec « @agent ton message ».  bridge telegram mirror  pour recevoir toute la conversation.  bridge telegram off  pour couper.
+Ensuite : tes agents t'écrivent sur Telegram, avec leurs questions en boutons et leurs fichiers. Réponds à leur message, ou écris
+« @agent ton message ». Photos, fichiers, vocaux et réactions passent dans les deux sens. Pour que tes vocaux soient écrits tout seuls,
+garde Agent Bridge ouvert dans Chrome sur l'ordinateur (Réglages > Téléphone > Écrire mes vocaux).
+bridge telegram mirror  pour recevoir toute la conversation.  bridge telegram off  pour couper.
 À plusieurs : relie un groupe, puis  bridge telegram invite  donne un code à chaque personne. /suivre @agent dans le groupe
 pour être mentionné quand cet agent a besoin d'un humain.`);
   }

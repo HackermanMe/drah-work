@@ -1,4 +1,8 @@
-// La voix : dicter (sur l'appareil quand c'est possible) et se faire lire un message.
+// La voix : dicter (sur l'appareil quand c'est possible), écrire un vocal reçu de Telegram, se faire lire un message.
+import { toast } from "sonner";
+import { actions, fileUrl, hooks, type Listen } from "./api";
+import { store, stored } from "./util";
+
 interface Result { isFinal: boolean; 0: { transcript: string } }
 interface Recognition extends EventTarget {
   lang: string; continuous: boolean; interimResults: boolean; processLocally?: boolean;
@@ -37,6 +41,51 @@ export function listen(local: boolean, on: (text: string) => void, failed: (why:
   try { r.start(); } catch { live = false; }
   return () => { live = false; r.stop(); };
 }
+
+// ---------- Vocal reçu de Telegram : cette fenêtre l'écoute sans bruit et l'écrit ----------
+// Les navigateurs qui savent dire ce que leur dictée permet (available) savent aussi écouter un enregistrement.
+export const canWriteVoices = () => typeof Speech?.available === "function";
+export async function writesVoices(): Promise<"local" | "cloud" | null> {
+  if (!canWriteVoices() || stored("dictation") === "off") return null;
+  return (await speechMode()) === "local" ? "local" : stored("dictation") === "cloud" ? "cloud" : null;
+}
+// Le service en ligne n'est retenu que si c'est lui qui est proposé au moment du choix.
+export async function keepWriting(on: boolean) {
+  const mode = on ? await speechMode() : "none";
+  if (mode === "download") await installSpeech();
+  store("dictation", !on ? "off" : mode === "cloud" ? "cloud" : "local");
+}
+
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+async function onListen({ id, file, seconds }: Listen) {
+  const how = await writesVoices();
+  if (!how || !Speech) return;
+  const ctx = new AudioContext();
+  if (ctx.state !== "running") await Promise.race([ctx.resume(), wait(800)]); // une page où l'on n'a encore rien fait n'a pas le droit au son
+  if (ctx.state !== "running" || !(await actions.takeVoice(id).catch(() => null))?.ok) return void ctx.close(); // une autre fenêtre s'en charge
+  const say = toast.loading("J'écris un vocal reçu de Telegram…");
+  let text = "", peaks: number[] = [];
+  try {
+    const sound = await ctx.decodeAudioData(await (await fetch(fileUrl(file))).arrayBuffer()), data = sound.getChannelData(0), n = 44, size = Math.ceil(data.length / n);
+    const tops = Array.from({ length: n }, (_, i) => { let top = 0; for (let k = i * size; k < Math.min(data.length, (i + 1) * size); k += 16) top = Math.max(top, Math.abs(data[k])); return top; }), max = Math.max(0.01, ...tops);
+    peaks = tops.map((t) => Math.round((t / max) * 100));
+    const out = ctx.createMediaStreamDestination(), src = ctx.createBufferSource(), r = new Speech();
+    src.buffer = sound;
+    src.connect(out);
+    Object.assign(r, { lang: "fr-FR", continuous: true, interimResults: true, ...(how === "local" ? { processLocally: true } : {}) });
+    await Promise.race([wait((Math.max(seconds, sound.duration) + 12) * 1000), new Promise<void>((done) => {
+      r.onresult = (e) => { text = Array.from(e.results, (x) => x[0].transcript).join(" "); };
+      r.onend = () => done();
+      src.onended = () => setTimeout(() => r.stop(), 800); // les derniers mots arrivent après la fin du son
+      r.start(out.stream.getAudioTracks()[0]);
+      src.start();
+    })]);
+  } catch { /* format illisible : le bot demandera le texte */ }
+  ctx.close();
+  toast.dismiss(say);
+  await actions.heardVoice(id, text.replace(/\s+/g, " ").trim(), peaks).catch(() => {});
+}
+export const startListening = () => { hooks.listen.add((job) => void onListen(job)); };
 
 // ---------- Lecture à voix haute, avec les voix du système ----------
 export const speaking = () => "speechSynthesis" in window && speechSynthesis.speaking;

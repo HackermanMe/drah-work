@@ -8,7 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { actions, useAgent, useStore, type Activity, type Agent, type AgentOptions } from "@/lib/api";
 import { turnsOf } from "@/lib/turns";
-import { displayName, doing, ENGINE_LABEL, hueOf, isActive, isPaused, money, moodOf, plural, shortPath, tokens } from "@/lib/util";
+import { displayName, doing, engineName, engineOf, hueOf, isActive, isPaused, listOf, money, moodOf, plural, shortPath, tokens } from "@/lib/util";
 import { ui, useUi } from "@/lib/ui";
 import { MOODS } from "@/office/rooms";
 import { css } from "@/office/pixels";
@@ -16,9 +16,10 @@ import { acts, inTerminal, isLocal } from "./acts";
 import { Body, Character } from "./Character";
 import { Mainly } from "./Floor";
 import { TurnCard } from "./Journal";
-import { MoreButton } from "./Menu";
-import { agentItems } from "./menus";
-import { contextOptions, Field, IconAction, Pick, run, Tip, Toggle } from "./shared";
+import { percent } from "./Engines";
+import { MoreButton, openMenuAt } from "./Menu";
+import { agentItems, engineItems } from "./menus";
+import { contextOptions, Field, IconAction, modeHint, Pick, run, Tip, Toggle } from "./shared";
 
 // Fiche ouverte : l'agent à son poste, dans le décor de son étage.
 function Header({ a }: { a: Agent }) {
@@ -32,7 +33,7 @@ function Header({ a }: { a: Agent }) {
       <div className="px-5 pt-3 pb-3.5">
         <h2 className="flex items-baseline gap-2 text-[18px] font-semibold tracking-tight"><span className="truncate">{displayName(a.name)}</span>{a.lead && <span className="shrink-0 text-[13px] font-normal text-muted-foreground">chef d'équipe</span>}</h2>
         <p className={cn("truncate text-[13.5px] first-letter:uppercase", tone === "active" ? "text-primary" : tone === "you" ? "font-medium text-signal-ink" : tone === "bad" ? "text-destructive" : "text-muted-foreground")} title={text}>{text}</p>
-        <p className="truncate text-[12.5px] text-muted-foreground" title={a.cwd}>{a.label && `@${a.name}, `}{local ? shortPath(a.cwd || "") : `sur la machine ${a.remote}`}{a.engine && ENGINE_LABEL[a.engine] ? `, ${ENGINE_LABEL[a.engine]}` : ""}</p>
+        <p className="truncate text-[12.5px] text-muted-foreground" title={a.cwd}>{a.label && `@${a.name}, `}{local ? shortPath(a.cwd || "") : `sur la machine ${a.remote}`}{(a.engine || "claude") !== "claude" && `, ${engineName(a.engine)}`}</p>
         <div className="mt-3 flex gap-2"><Button size="sm" className="rounded-full px-4" onClick={() => ui.write({ to: [a.name] })}><MessageCircle />Écrire</Button><Button size="sm" variant="outline" onClick={() => ui.openTask(null, { assignee: a.name })}><ListPlus />Confier</Button><Mainly a={a} className="ml-auto" /></div>
         {!local && <p className="mt-2.5 text-[12.5px] text-muted-foreground">Il se pilote depuis sa machine, mais tu peux lui écrire.</p>}
         {inTerminal(a) && <p className="mt-2.5 text-[12.5px] text-pretty text-muted-foreground">Il travaille dans un terminal ouvert à côté : ferme-le pour le faire venir ici.</p>}
@@ -55,7 +56,7 @@ function Live({ a }: { a: Agent }) {
     <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6">
       <dl className="flex gap-3 py-3">
         <Stat label="Mémoire" hint="Ce qu'il relit à chaque étape. Plus elle est pleine, plus il coûte cher : vide-la avant un sujet sans rapport.">{a.context ? <>{tokens(a.context)}<span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-muted"><span className={cn("block h-full rounded-full", full > 0.7 ? "bg-signal" : "bg-primary")} style={{ width: `${Math.min(100, Math.round(full * 100))}%` }} /></span></> : "vide"}</Stat>
-        <Stat label="Dépensé" hint="Estimation de Claude Code. Gemini et Codex ne donnent pas leur coût.">{a.cost > 0 ? `${money(a.cost)}${a.budget ? ` sur ${a.budget} $` : ""}` : "rien"}</Stat>
+        <Stat label="Dépensé" hint="Équivalent au tarif de l'API : ton abonnement ne facture rien de plus. ChatGPT et Gemini ne le donnent pas.">{a.cost > 0 ? `${money(a.cost)}${a.budget ? ` sur ${a.budget} $` : ""}` : "rien"}</Stat>
         <Stat label="Tours" hint="Fois où il a travaillé depuis sa création.">{a.turns || 0}</Stat>
       </dl>
       {full > 0.6 && a.hosted && isLocal(a) && <button onClick={() => acts.fresh(a)} className="mb-3 w-full rounded-xl bg-signal-soft px-3 py-2 text-left text-[13px] text-signal-ink hover:bg-signal/30">Sa mémoire se remplit. <b className="font-medium underline underline-offset-2">La vider</b> avant le prochain sujet coûtera moins cher.</button>}
@@ -90,8 +91,9 @@ function Options({ a, profile }: { a: Agent; profile?: boolean }) {
           <Field label="Rôle" hint="Les autres le lisent pour savoir à qui s'adresser.">{(id) => <Input id={id} value={draft.role} maxLength={200} onChange={(e) => put({ role: e.target.value })} placeholder="API et base de données" />}</Field>
           <Field label="Consignes permanentes" hint="En plus de son CLAUDE.md et des consignes de l'étage.">{(id) => <Textarea id={id} value={draft.instructions} maxLength={4000} className="max-h-72 min-h-28" onChange={(e) => put({ instructions: e.target.value })} placeholder="Écris un test pour chaque route. Ne touche pas aux migrations sans me demander." />}</Field>
         </> : <>
+          <Subscription a={a} />
           <Field label="Modèle">{(id) => <Pick id={id} value={draft.model} onChange={(model) => put({ model })} options={(claude ? hub?.models : hub?.engineModels[a.engine!]) || []} />}</Field>
-          <Field label="Ce qu'il fait sans demander" hint={hub?.permissionModes.find((m) => m.id === draft.permissionMode)?.hint}>{(id) => <Pick id={id} value={draft.permissionMode} onChange={(permissionMode) => put({ permissionMode })} options={hub?.permissionModes || []} />}</Field>
+          <Field label="Ce qu'il fait sans demander" hint={modeHint(hub, draft.permissionMode, claude)}>{(id) => <Pick id={id} value={draft.permissionMode} onChange={(permissionMode) => put({ permissionMode })} options={hub?.permissionModes || []} />}</Field>
           {claude && <Field label="Réflexion" hint={hub?.efforts.find((m) => m.id === draft.effort)?.hint}>{(id) => <Pick id={id} value={draft.effort} onChange={(effort) => put({ effort })} options={hub?.efforts || []} />}</Field>}
           {claude && <Field label="Budget, en dollars" hint="Atteint, il s'arrête et te prévient.">{(id) => <Input id={id} type="number" min="0" step="0.5" inputMode="decimal" value={draft.budget || ""} onChange={(e) => put({ budget: Math.max(0, Number(e.target.value) || 0) })} placeholder="Sans limite" />}</Field>}
           {claude && <details className="group"><summary className="flex w-fit list-none items-center gap-1 rounded text-[13.5px] font-medium text-muted-foreground hover:text-foreground"><ChevronRight size={15} className="transition-transform group-open:rotate-90" />Avancé</summary><div className="mt-4 grid gap-5">
@@ -103,6 +105,19 @@ function Options({ a, profile }: { a: Agent; profile?: boolean }) {
       </div>
       {dirty && <div className="arrive flex items-center gap-2 border-t px-5 py-3"><span className="flex-1 text-[12.5px] text-pretty text-muted-foreground">{restarts ? "Il redémarre, sans rien oublier." : "instructions" in changed ? "Pris en compte dès qu'il est libre." : ""}</span><Button type="button" variant="ghost" size="sm" onClick={() => setDraft(saved)}>Annuler</Button><Button type="submit" size="sm" disabled={busy}>Enregistrer</Button></div>}
     </form>
+  );
+}
+
+function Subscription({ a }: { a: Agent }) {
+  const now = useStore(() => engineOf(a.engine)), windows = useStore((s) => s.hub?.usage.plans[a.engine || "claude"]), kept = (a.kept ?? []).map(engineName);
+  if (!now) return null;
+  return (
+    <div className="grid gap-1">
+      <p className="text-sm font-medium">Abonnement</p>
+      <div className="flex items-center gap-3"><p className="min-w-0 flex-1">{now.name}, avec {now.label}</p><Button type="button" variant="outline" size="sm" aria-haspopup="menu" onClick={(e) => openMenuAt(e.currentTarget, engineItems(a), true)}>Changer</Button></div>
+      {windows?.length ? <p className="text-[12.5px] text-muted-foreground">Utilisé à {windows.map((q) => `${percent(q.used)} sur ${q.id === "five_hour" ? "5 heures" : "la semaine"}`).join(", ")}.</p> : null}
+      {kept.length > 0 && <p className="text-[12.5px] text-pretty text-muted-foreground">Sa conversation sur {listOf(kept)} est gardée : il la retrouve s'il y revient.</p>}
+    </div>
   );
 }
 

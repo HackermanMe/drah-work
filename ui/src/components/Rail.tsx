@@ -5,6 +5,7 @@ import { Building2, CircleQuestionMark, Plus, Search, Settings2 } from "lucide-r
 import { crewOf, getStore, useCrew, useStore, type Agent } from "@/lib/api";
 import { displayName, doing, isActive, isPaused, plural, projectHue, projectLabel, type Tone } from "@/lib/util";
 import { ui, useUi } from "@/lib/ui";
+import { Gauge } from "./Engines";
 import { Face } from "./Face";
 import { giveTo, lookAt } from "./Floor";
 import { addItems, agentItems, projectItems } from "./menus";
@@ -86,7 +87,8 @@ export function Rail() {
         </>}
         {alone.length > 0 && <details className="mt-3"><summary className="rounded-md px-2 py-1 text-[12.5px] text-rail-muted hover:text-rail-foreground">{plural(alone.length, "agent")} sans étage</summary><ul className={cn(LIST, "mt-1")}>{alone.map((a) => <MateRow key={a.name} a={a} now={now} />)}</ul></details>}
       </div>
-      <div className="flex shrink-0 items-center gap-1 border-t border-rail-on pt-2">
+      <div className="shrink-0 border-t border-rail-on pt-2"><Gauge /></div>
+      <div className="flex shrink-0 items-center gap-1">
         <button onClick={() => ui.open("settings", "you")} data-menu="agent:user" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px] px-2 py-1 text-left text-[13px] font-medium hover:bg-rail-on/70"><Face name="user" size={28} /><span className="truncate">{displayName("user")}</span></button>
         <Tip label="Guide" side="top"><button onClick={() => ui.go("guide")} aria-label="Guide" className={foot}><CircleQuestionMark size={17} /></button></Tip>
         <Tip label="Réglages" side="top"><button onClick={() => ui.open("settings")} aria-label="Réglages" className={foot}><Settings2 size={17} /></button></Tip>

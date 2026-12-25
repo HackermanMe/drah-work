@@ -317,7 +317,7 @@ export function mentionsIn(text, project) {
 // quiet : destinataires déjà servis autrement (réponse /btw rendue directement) — visibles dans le fil, sans réveil.
 // wake : seuls ces destinataires sont réveillés, les autres liront le message à leur prochain tour.
 // about : tâche ou contrat annoncé, que l'interface résume en une ligne au lieu d'afficher tout le texte. via : écrit depuis Telegram.
-const MORE = ["on", "off", "choice", "until", "wake", "voice", "advice", "about", "via"];
+const MORE = ["on", "off", "choice", "until", "wake", "voice", "advice", "about", "via", "down"];
 export function send({ from, to, text, type = "request", reply_to = null, skills = [], files = [], project = null, quiet = [], btw = false, by = null, options = [], auto = false, ...more }) {
   const recipients = [...new Set([...[].concat(to || []), ...(quiet.length || !isTalk({ type }) || type === "vote" ? [] : mentionsIn(text, project))])].filter((t) => t && t !== from);
   const msg = { id: nextId(), ts: new Date().toISOString(), project, from, to: recipients, type, text,

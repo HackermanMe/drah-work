@@ -8,9 +8,9 @@ import { ui } from "@/lib/ui";
 import { Face } from "./Face";
 
 export function NoClaude() {
-  const missing = useStore((s) => s.hub?.engines.find((e) => e.id === "claude")?.installed === false);
+  const missing = useStore((s) => !!s.hub && !s.hub.engines.some((e) => e.installed));
   if (!missing) return null;
-  return <p role="alert" className="mb-5 flex gap-2.5 rounded-xl bg-signal-soft px-3.5 py-2.5 text-[13.5px] text-pretty text-signal-ink"><TriangleAlert size={17} className="mt-0.5 shrink-0" /><span>Claude Code est introuvable sur cet ordinateur. Installe-le, connecte-toi avec <code className="font-mono">claude</code>, puis relance <code className="font-mono">bridge</code>.</span></p>;
+  return <p role="alert" className="mb-5 flex gap-2.5 rounded-xl bg-signal-soft px-3.5 py-2.5 text-[13.5px] text-pretty text-signal-ink"><TriangleAlert size={17} className="mt-0.5 shrink-0" /><span>Il manque un outil pour faire travailler tes agents : Claude Code, Codex ou Antigravity. <button onClick={() => ui.open("settings", "plans")} className="font-medium underline underline-offset-2">Relier ton abonnement</button></span></p>;
 }
 
 export function Steps() {

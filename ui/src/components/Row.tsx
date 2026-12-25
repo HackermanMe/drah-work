@@ -1,7 +1,7 @@
 // Un message de la discussion : une bulle, ou une seule ligne quand il ne fait qu'annoncer une tâche ou un accord.
 import { memo, useState, type CSSProperties, type ReactNode } from "react";
 import { cn } from "cn";
-import { Bug, CircleCheck, CornerUpLeft, ListChecks, MessageCircleQuestion, SmilePlus, Zap, type LucideIcon } from "lucide-react";
+import { Bug, CircleCheck, CornerUpLeft, ListChecks, MessageCircleQuestion, PlugZap, Smartphone, SmilePlus, Zap, type LucideIcon } from "lucide-react";
 import { useStore, type Agent, type Message } from "@/lib/api";
 import type { Extra } from "@/lib/talk";
 import { agentOf, displayName, hueOf, isMine, listOf, plain, recipient, timeOf } from "@/lib/util";
@@ -16,7 +16,7 @@ import { IconAction, PixelObject, Tip } from "./shared";
 import { VoicePlayer } from "./Voice";
 
 export const Who = ({ name, by }: { name: string; by?: string }) => <span className="who shrink-0 font-semibold" style={{ "--who-h": hueOf(name) } as CSSProperties}>{by ?? displayName(name)}</span>;
-const TAG: Record<string, [LucideIcon, string, string]> = { bug: [Bug, "Bug", "text-destructive"], done: [CircleCheck, "Terminé", "text-ok"], help: [MessageCircleQuestion, "Décision", "text-signal-ink"], question: [MessageCircleQuestion, "Question", "text-muted-foreground"] };
+const TAG: Record<string, [LucideIcon, string, string]> = { bug: [Bug, "Bug", "text-destructive"], done: [CircleCheck, "Terminé", "text-ok"], help: [MessageCircleQuestion, "Décision", "text-signal-ink"], question: [MessageCircleQuestion, "Question", "text-muted-foreground"], down: [PlugZap, "En panne", "text-destructive"] };
 
 // Un long échange entre agents reste replié : on lit la première partie, on déplie si besoin.
 function Long({ text, max, children }: { text: string; max: number; children: ReactNode }) {
@@ -79,7 +79,7 @@ function Notice({ m }: { m: Message }) {
 // cast : l'annuaire de l'équipe, pour redessiner la ligne quand un nom ou une couleur change.
 export const Row = memo(function Row({ m, x, joined, last, waits, to: target }: { m: Message; x: Extra; joined: boolean; last: boolean; waits: boolean; to?: Message; cast: Map<string, Agent> }) {
   if (m.about) return <Notice m={m} />;
-  const mine = isMine(m), aside = !mine && !m.to.includes("user"), tag = m.type === "help" && !m.to.includes("user") ? undefined : TAG[m.type];
+  const mine = isMine(m), aside = !mine && !m.to.includes("user"), tag = m.type === "help" && !m.to.includes("user") ? undefined : TAG[m.down ? "down" : m.type];
   const to = mine || aside || m.to.length > 1 ? listOf(m.to.map(recipient)) : "", cwd = agentOf(m.from)?.remote ? "" : agentOf(m.from)?.cwd ?? agentOf(m.to[0])?.cwd ?? "";
   if (m.type === "help" && waits) return (
     <button id={`m${m.id}`} data-menu={`message:${m.id}`} onClick={() => dispatchEvent(new CustomEvent("bridge:due", { detail: m.id }))} className="row flex w-full items-center gap-2.5 py-2 text-left text-[13px] text-signal-ink"><Face name={m.from} size={32} /><span className="font-medium">{displayName(m.from)} attend ta réponse</span><span className="min-w-0 truncate opacity-80">{plain(m.text)}</span></button>
@@ -91,7 +91,7 @@ export const Row = memo(function Row({ m, x, joined, last, waits, to: target }: 
         {!joined && <p className="mb-1 flex max-w-full items-baseline gap-1.5 px-0.5 text-[12.5px] text-muted-foreground">
           {(!mine || m.by) && <Who name={m.from} by={m.by} />}{to && <span className="truncate">à {to}</span>}
           {(m.btw || tag) && <span className={cn("flex shrink-0 items-center gap-1 self-center font-medium", !m.btw && tag?.[2])}>{m.btw ? <><Zap size={12} />Aparté</> : tag && <>{(([I]) => <I size={13} />)(tag)}{tag[1]}</>}</span>}
-          <time className="shrink-0">{timeOf(m.ts)}</time></p>}
+          {m.via === "telegram" && <Smartphone size={12} className="shrink-0 self-center" aria-label="Écrit depuis le téléphone" />}<time className="shrink-0">{timeOf(m.ts)}</time></p>}
         {m.type === "vote" ? <VoteCard m={m} x={x} /> : <div className={cn("max-w-full rounded-[14px] px-3 py-2 shadow-lift", mine ? "on-mine rounded-tr-[4px] bg-mine" : aside ? "rounded-tl-[4px] bg-card/65" : "rounded-tl-[4px] bg-card", m.type === "bug" && "ring-1 ring-destructive/45")}>
           {target && <Quote m={target} onClick={() => ui.jump(target.id)} className={cn(mine && "bg-card/55 hover:bg-card/80")} />}
           {m.voice && <VoicePlayer v={m.voice} />}

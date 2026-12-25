@@ -7,15 +7,16 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { actions, crewOf, selectProject, useCrew, useStore, type AgentOptions, type Folder, type ProjectInfo } from "@/lib/api";
-import { autoHue, MOOD_IDS, projectLabel, writeLook } from "@/lib/util";
+import { autoHue, engineName, MOOD_IDS, projectLabel, writeLook } from "@/lib/util";
 import { ui, useUi } from "@/lib/ui";
 import { EXTRA, HAIR, OUTFIT, SKIN, TONE } from "@/office/people";
 import { MOODS, thumbnail, type MoodId } from "@/office/rooms";
 import { sceneOf } from "@/office/scene";
 import { Body, Hues } from "./Character";
+import { EnginePicker } from "./Engines";
 import { AttachmentStrip, useAttachments } from "./Files";
 import { Stage } from "./Stage";
-import { Choose, contextOptions, Field, IconAction, Key, Pick, run, Toggle } from "./shared";
+import { Choose, contextOptions, Field, IconAction, Key, modeHint, Pick, run, Toggle } from "./shared";
 
 export function Dialogs() {
   const d = useUi((u) => u.dialog);
@@ -87,12 +88,12 @@ const any = <T,>(l: readonly T[]) => l[Math.floor(Math.random() * l.length)];
 const nameOf = (path: string) => (path.trim().replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 function Launch() {
   const hub = useStore((s) => s.hub), project = useStore((s) => s.project), started = useStore((s) => s.talk.list.length > 0), here = crewOf(hub, project).filter((a) => !a.lead).length;
-  const [folders, setFolders] = useState<Folder[] | null>(null), [cwd, setCwd] = useState(""), [engine, setEngine] = useState("claude"), [busy, setBusy] = useState(false), [o, setO] = useState<AgentOptions>(() => ({ ...hub?.settings.defaults, budget: 0, role: "", teams: false, look: "", color: "" }));
+  const [folders, setFolders] = useState<Folder[] | null>(null), [cwd, setCwd] = useState(""), [engine, setEngine] = useState(() => hub?.engines.find((e) => e.installed)?.id ?? "claude"), [busy, setBusy] = useState(false), [o, setO] = useState<AgentOptions>(() => ({ ...hub?.settings.defaults, budget: 0, role: "", teams: false, look: "", color: "" }));
   useEffect(() => { actions.folders().then(setFolders).catch(() => setFolders([])); }, []);
-  const put = (p: AgentOptions) => setO((x) => ({ ...x, ...p })), claude = engine === "claude", q = cwd.trim().toLowerCase(), exact = folders?.some((f) => f.path === cwd), name = nameOf(cwd), ok = exact || /^([a-z]:)?[\\/].+/i.test(cwd.trim());
+  const put = (p: AgentOptions) => setO((x) => ({ ...x, ...p })), claude = engine === "claude", ready = hub?.engines.find((e) => e.id === engine)?.installed !== false, q = cwd.trim().toLowerCase(), exact = folders?.some((f) => f.path === cwd), name = nameOf(cwd), ok = exact || /^([a-z]:)?[\\/].+/i.test(cwd.trim());
   const shown = (folders || []).filter((f) => !q || exact || f.path.toLowerCase().includes(q)).slice(0, 60);
   const launch = async () => {
-    if (!cwd.trim() || busy) return;
+    if (!cwd.trim() || busy || !ready) return;
     setBusy(true);
     const r = await run(actions.launch({ ...o, cwd: cwd.trim(), engine, role: o.role?.trim() || undefined, look: o.look || undefined, color: o.color || undefined }));
     setBusy(false);
@@ -112,11 +113,9 @@ function Launch() {
             </div>
           </div>
           {ok && name && <div className="arrive flex items-end gap-4 overflow-hidden rounded-xl bg-muted pr-3 pl-4"><Body name={name} hue={o.color ? Number(o.color) : autoHue(name)} look={o.look} loop="salut" scale={2.5} className="-mb-0.5" /><div className="min-w-0 flex-1 self-center py-3"><p className="truncate text-[15px] font-semibold">{o.label || name}</p><p className="text-[13px] text-muted-foreground">Prêt à s'installer</p></div><IconAction label="Un autre personnage" variant="outline" className="mb-3 self-center" onClick={() => put({ look: writeLook({ skin: Math.floor(Math.random() * SKIN.length), tone: Math.floor(Math.random() * TONE.length), hair: any(HAIR), extra: any(EXTRA), outfit: any(OUTFIT) }) })}><Dices /></IconAction></div>}
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Moteur">{(id) => <Pick id={id} value={engine} options={hub?.engines || []} onChange={(v) => { setEngine(v); put({ model: v === "claude" ? hub?.settings.defaults.model : "" }); }} />}</Field>
-            <Field label="Modèle">{(id) => <Pick id={id} value={o.model || ""} onChange={(model) => put({ model })} options={(claude ? hub?.models : hub?.engineModels[engine]) || []} />}</Field>
-          </div>
-          <Field label="Ce qu'il fait sans demander" hint={claude ? hub?.permissionModes.find((m) => m.id === o.permissionMode)?.hint : "Ce moteur ne peut rien te demander en route : ce choix fixe d'avance ce qu'il peut faire. En Auto, il lance des commandes."}>{(id) => <Pick id={id} value={o.permissionMode || ""} onChange={(permissionMode) => put({ permissionMode })} options={hub?.permissionModes || []} />}</Field>
+          <div className="grid gap-1.5"><p className="text-sm font-medium">Il travaille avec</p><EnginePicker value={engine} onChange={(v) => { setEngine(v); put({ model: v === "claude" ? hub?.settings.defaults.model : "" }); }} /></div>
+          <Field label="Modèle">{(id) => <Pick id={id} value={o.model || ""} onChange={(model) => put({ model })} options={(claude ? hub?.models : hub?.engineModels[engine]) || []} />}</Field>
+          <Field label="Ce qu'il fait sans demander" hint={modeHint(hub, o.permissionMode, claude)}>{(id) => <Pick id={id} value={o.permissionMode || ""} onChange={(permissionMode) => put({ permissionMode })} options={hub?.permissionModes || []} />}</Field>
           <details className="group"><summary className="flex w-fit list-none items-center gap-1 rounded text-[13.5px] font-medium text-muted-foreground hover:text-foreground"><ChevronRight size={15} className="transition-transform group-open:rotate-90" />Avancé</summary>
             <div className="mt-4 grid gap-4">
               <Field label="Rôle">{(id) => <Input id={id} value={o.role || ""} maxLength={200} onChange={(e) => put({ role: e.target.value })} placeholder="Déduit du dossier si tu ne mets rien" />}</Field>
@@ -128,7 +127,7 @@ function Launch() {
               </>}
             </div></details>
         </form>
-        <DialogFooter><Button variant="ghost" onClick={ui.close}>Annuler</Button><Button type="submit" form="launch" disabled={busy || !cwd.trim()}>{busy ? <Loader2 className="animate-spin" /> : <UserPlus />}{ok && name ? `Installer ${name}` : "Installer"}</Button></DialogFooter>
+        <DialogFooter><Button variant="ghost" onClick={ui.close}>Annuler</Button><Button type="submit" form="launch" disabled={busy || !cwd.trim() || !ready}>{busy ? <Loader2 className="animate-spin" /> : <UserPlus />}{ok && name ? `Installer ${name}` : "Installer"}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -136,7 +135,7 @@ function Launch() {
 
 function Problem() {
   const hub = useStore((s) => s.hub), crew = useCrew(), [text, setText] = useState(""), [busy, setBusy] = useState(false), at = useAttachments();
-  const lead = crew.find((a) => a.lead), model = lead?.model || hub?.settings.leadModel, label = hub?.models.find((m) => m.id === model)?.label || model, alone = !crew.some((a) => !a.lead);
+  const lead = crew.find((a) => a.lead), model = lead?.model || hub?.settings.leadModel, label = lead?.engine && lead.engine !== "claude" ? engineName(lead.engine) : hub?.models.find((m) => m.id === model)?.label || model, alone = !crew.some((a) => !a.lead);
   const submit = async () => {
     if (!text.trim() || busy || at.uploading) return;
     setBusy(true);

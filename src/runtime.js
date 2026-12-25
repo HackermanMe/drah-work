@@ -122,7 +122,7 @@ function handover(r) {
 // Pannes courantes d'un moteur : la cause en français, et ce que l'utilisateur peut faire.
 function explain(engine, text) {
   const e = engineOf(engine);
-  if (engine === "gemini" && /no longer supported|IneligibleTier/i.test(text)) return "Google n'accepte plus Gemini CLI avec un compte personnel. Passe-moi sur **Antigravity** dans mes réglages : c'est le même abonnement.";
+  if (engine === "gemini" && /no longer supported|IneligibleTier/i.test(text)) return "Google n'accepte plus Gemini CLI avec un compte personnel. Passe-moi sur **Gemini**, avec Antigravity, dans mes réglages : c'est le même compte.";
   if (/trop ancien|est illisible/.test(text)) return text;
   if (/ENOENT|not recognized|introuvable/i.test(text)) return `${e.label} n'est pas installé sur cet ordinateur. Dans un terminal : \`${e.install}\``;
   if (/\b(authenticat\w*|login|log in|logged (in|out)|sign in|signed (in|out)|credentials?|unauthori[sz]ed|401)\b/i.test(text)) return `${e.label} n'est pas connecté à ton compte. Dans un terminal, lance \`${e.login}\`, connecte-toi, puis réécris-moi.`;
@@ -406,7 +406,7 @@ class Hosted {
     const ask = this.pending.find((p) => p.fromUser), r = this.record, engine = r?.engine || "claude", why = explain(engine, String(text || "")), detail = short(text, 240);
     if (why && /connecté|n'accepte plus|trop ancien/.test(why)) usage.answered(engine, why);
     if (ask && this.sentToUser) return;
-    store.send({ from: this.name, to: ["user"], type: "bug", project: r?.project || null, reply_to: ask?.id ?? null,
+    store.send({ from: this.name, to: ["user"], type: "bug", down: engine, project: r?.project || null, reply_to: ask?.id ?? null,
       text: why || `${ask ? "Je n'ai pas pu répondre." : "Je me suis arrêté sans finir mon travail en cours."}${detail ? `\n\n\`${detail.replace(/`/g, "'")}\`` : ""}` });
   }
 
@@ -588,7 +588,7 @@ export function setEngine(name, engine, { relay = false } = {}) {
     delete kept[engine];
     store.upsertAgent(name, { engine, kept, model: old?.model || "", effort: old?.effort || "", sessionId: old?.sessionId || null, sessionCost: old?.sessionCost ?? 0, modelUsed: "", context: 0,
       handover: { from, since: old?.at || null }, relayFrom: relay ? from : null });
-    h.log({ kind: "system", text: `Passe sur ${engineOf(engine).label}` });
+    h.log({ kind: "system", text: `Passe sur ${engineOf(engine).name}` });
   };
   h.swap = apply;
   if (h.proc) h.stop();
@@ -628,8 +628,8 @@ export function ensureLead(project) {
   const dir = path.join(store.LEADS, p);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "README.md"), `# Chef d'équipe du projet ${p}\n\nDossier de travail du chef d'équipe Agent Bridge. Il organise, il ne code pas.\n`);
-  const name = store.registerFolder(dir, `chef-${p}`);
-  store.upsertAgent(name, { hosted: true, lead: true, model: store.settings().leadModel, permissionMode: "auto", stack: "Chef d'équipe",
+  const name = store.registerFolder(dir, `chef-${p}`), other = installed("claude") ? null : otherEngines("claude")[0]?.id; // sans Claude sur cet ordinateur, le chef prend un autre abonnement
+  store.upsertAgent(name, { hosted: true, lead: true, ...(other ? { engine: other, model: "" } : { model: store.settings().leadModel }), permissionMode: "auto", stack: "Chef d'équipe",
     role: `Découpe les problèmes en tâches, répartit le travail et suit le projet ${p}` });
   store.joinProject(p, dir);
   return name;

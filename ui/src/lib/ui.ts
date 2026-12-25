@@ -5,7 +5,7 @@ import { store, stored } from "./util";
 
 export type View = "chat" | "board" | "map" | "notes" | "journal" | "tower" | "guide";
 export type Dialog = "launch" | "problem" | "project" | "project-edit" | "settings" | "keys";
-export type SettingsTab = "you" | "agents" | "phone" | "machines";
+export type SettingsTab = "you" | "plans" | "agents" | "phone" | "machines";
 export type Theme = "light" | "dark" | "system";
 export interface Write { text?: string; select?: string; to?: string[]; voice?: boolean; n: number }
 

@@ -1,14 +1,14 @@
 // La visite guidée : chaque idée se joue sur un étage de démonstration, sans agent réel, puis s'essaie pour de vrai.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "cn";
-import { ArrowRight, Copy, RotateCcw } from "lucide-react";
+import { ArrowRight, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useStore } from "@/lib/api";
 import { hueOf, moodOf, parseLook } from "@/lib/util";
 import { ui, useMedia } from "@/lib/ui";
 import type { Actor, Office, Scene } from "@/office/engine";
 import { Stage, type Say } from "./Stage";
-import { copy, IconAction, Keys } from "./shared";
+import { Code, IconAction, Keys } from "./shared";
 import { NoClaude, Steps } from "./Welcome";
 
 const mate = (id: string, hue: number, look: string, status: Actor["status"] = "libre"): Actor => ({ id, name: id, hue, look: parseLook(look), status });
@@ -34,6 +34,8 @@ const TOUR: Chapter[] = [
     play: [[300, (k) => { k.put("web", { waiting: true }); k.more({ pending: 1 }); }], [3600, (k) => k.say("web", "Quel texte sur le bouton ?")]] },
   { title: "Le relecteur passe derrière", text: "Un autre modèle relit chaque tâche finie et cherche ce qui casse, avant toi.", act: { label: "Choisir son modèle", run: () => ui.open("settings", "agents") },
     play: [[400, (k) => k.join({ id: "relecteur", name: "relecteur", hue: 190, role: "reviewer", status: "travail", reviewing: "api" })], [3800, (k) => k.say("relecteur", "Et si le billet est déjà remboursé ?")], [6000, (k) => { k.put("api", { status: "travail" }); k.say("api", "Bien vu, je corrige"); }]] },
+  { title: "Mélange tes abonnements", text: "Claude pour api, Gemini pour web, ChatGPT pour mobile : chacun travaille avec celui que tu lui donnes. Si l'un atteint sa limite, un autre prend la suite.", act: { label: "Voir mes abonnements", run: () => ui.open("settings", "plans") },
+    play: [[0, (k) => k.put(["api", "web", "mobile"], { status: "travail" })], [900, (k) => { k.put("api", { status: "libre" }); k.say("api", "Claude est à sa limite jusqu'à 15 h"); }], [3600, (k) => k.say("user", "Continue sur ChatGPT")], [5400, (k) => { k.put("api", { status: "travail", tool: "code" }); k.say("api", "Je reprends où j'en étais"); }]] },
   { title: "Au repos, ils ne coûtent rien", text: "Un agent endormi garde sa mémoire. Le prochain message le réveille.", act: { label: "Régler la mise en veille", run: () => ui.open("settings", "agents") },
     play: [[500, (k) => k.put(["api", "web", "mobile"], { status: "pause" })]] },
 ];
@@ -90,7 +92,7 @@ export default function Guide() {
         <section className="grid items-start gap-x-10 gap-y-6 md:grid-cols-2">
           <div><h2 className="mb-1.5 text-[18px] font-semibold">Aller vite</h2><p className="text-pretty text-muted-foreground">Clic droit sur n'importe quoi pour agir dessus. <button className="font-medium text-primary hover:underline" onClick={() => ui.open("keys")}>Tous les raccourcis</button> s'affichent avec <Keys keys="?" />.</p></div>
           <div><h2 className="mb-1.5 text-[18px] font-semibold">Rester dans ton terminal</h2><p className="mb-2 text-pretty text-muted-foreground">Cette commande ouvre Claude Code dans le dossier, relié à l'équipe.</p>
-            <div className="flex items-center gap-2 rounded-lg bg-accent py-1 pr-1 pl-3"><code className="min-w-0 flex-1 truncate font-mono text-[12.5px]" title={command}>{command}</code><IconAction label="Copier" onClick={() => copy(command, "Commande copiée.")}><Copy /></IconAction></div></div>
+            <Code text={command} className="bg-accent" /></div>
         </section>
       </div>
     </div>

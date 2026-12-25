@@ -320,11 +320,11 @@ export function startTelegram() {
   usage.events.on("hit", (l) => setTimeout(() => {
     const c = told(), now = runtime.subscriptions().limits.find((x) => x.engine === l.engine && x.scope === l.scope), names = now?.waiting || [], many = names.length > 1;
     if (!c || !now) return;
-    void note(c, `⏳ **La limite de ton abonnement ${runtime.engineOf(l.engine).label} est atteinte.**\n${names.length ? `${named(names)} ${many ? "reprendront tout seuls" : "reprendra tout seul"}` : "Le travail reprendra tout seul"} ${when(l.until)}. Rien n'est perdu.`,
-      { keyboard: now.others.map((id) => [button(`Passer sur ${runtime.engineOf(id).label}`, `lim:${l.engine}:${l.scope}:${id}`)]) });
+    void note(c, `⏳ **La limite de ton abonnement ${runtime.engineOf(l.engine).name} est atteinte.**\n${names.length ? `${named(names)} ${many ? "reprendront tout seuls" : "reprendra tout seul"}` : "Le travail reprendra tout seul"} ${when(l.until)}. Rien n'est perdu.`,
+      { keyboard: now.others.map((id) => [button(`Passer sur ${runtime.engineOf(id).name}`, `lim:${l.engine}:${l.scope}:${id}`)]) });
   }, 1500).unref());
   usage.events.on("lifted", (l) => {
-    const c = told(), label = runtime.engineOf(l.engine).label, names = store.agents().filter((a) => a.hosted && !a.remote && (a.engine || "claude") === l.engine && store.shouldWake(store.unread(a.name), a.name)).map((a) => a.name);
+    const c = told(), label = runtime.engineOf(l.engine).name, names = store.agents().filter((a) => a.hosted && !a.remote && (a.engine || "claude") === l.engine && store.shouldWake(store.unread(a.name), a.name)).map((a) => a.name);
     const back = runtime.subscriptions().back.find((x) => x.engine === l.engine)?.agents || [];
     if (!c || !(names.length || back.length)) return;
     void note(c, `✅ **Ton abonnement ${label} est de nouveau disponible.**${names.length ? `\n${named(names)} ${names.length > 1 ? "reprennent" : "reprend"}.` : ""}${back.length ? `\nJe remets ${named(back)} dessus ?` : ""}`,
@@ -368,11 +368,12 @@ export function startTelegram() {
     return m;
   }
 
-  // Destinataire sûr : on envoie. Sinon un bouton par personne, les plus probables d'abord.
+  // Destinataire sûr, ou seul agent : on envoie. Sinon un bouton par personne, les plus probables d'abord.
   async function hand(c, p) {
     if (p.to.length) return deliver(c, p);
     const list = [...new Set([...lastContacts().maybe, ...store.agents().filter((a) => a.project || a.status !== "offline").map((a) => a.name)])].slice(0, 8);
     if (!list.length) return note(c, "Personne pour l'instant : installe un premier agent dans Agent Bridge.", { reply: p.tg });
+    if (list.length === 1) return deliver(c, { ...p, to: list, project: p.project || store.agent(list[0])?.project || null });
     const sent = await note(c, "À qui ?", { reply: p.tg, silent: true, keyboard: rowsOf(list.map((n, i) => button(nameOf(n), `to:${i}`)), 2) });
     if (sent) asks.set(sent[0].message_id, { ...p, list });
     return null;
@@ -517,7 +518,7 @@ export function startTelegram() {
     }
     if (verb === "vote") try { return toast(`C'est noté : ${byId(votes.decide({ id, choice: n, by: by(c, human) }).on).options[n].label}`); } catch { return toast("Ce vote n'est plus là."); }
     if (["lim", "back", "stay"].includes(verb)) {
-      const done = verb === "lim" ? `Passé sur ${runtime.engineOf(x).label}` : verb === "back" ? `Remis sur ${runtime.engineOf(id).label}` : "Laissé comme ça";
+      const done = verb === "lim" ? `Passé sur ${runtime.engineOf(x).name}` : verb === "back" ? `Remis sur ${runtime.engineOf(id).name}` : "Laissé comme ça";
       try { runtime.limitAction({ engine: id, scope: n, action: verb === "lim" ? "switch" : verb, to: x }); } catch (e) { return toast(e.message); }
       const edit = (keyboard) => call(c.token, "editMessageReplyMarkup", { chat_id: c.chatId, message_id: tg, reply_markup: { inline_keyboard: keyboard } });
       await quietly(edit([[{ text: `✓ ${done}`, disabled: {} }]]).catch(() => edit([])));

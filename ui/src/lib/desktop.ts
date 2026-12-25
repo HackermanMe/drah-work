@@ -1,7 +1,7 @@
 // Application de bureau (PWA) : installation, pastille sur l'icône, notifications avec réponses en boutons.
 import { useSyncExternalStore } from "react";
-import { actions, hooks, type Approval, type HubState, type Message } from "./api";
-import { displayName } from "./util";
+import { actions, hooks, type Approval, type HubState, type Limit, type Message } from "./api";
+import { displayName, engineName, listOf, when } from "./util";
 import { ui } from "./ui";
 
 interface InstallEvent extends Event { prompt: () => Promise<{ outcome: string }> }
@@ -36,13 +36,17 @@ async function show(tag: string, title: string, text: string, buttons: string[],
 }
 async function dismiss(tag: string) { for (const n of (await (await navigator.serviceWorker?.getRegistration())?.getNotifications({ tag })) ?? []) n.close(); }
 
-let known: Approval[] | null = null;
+let known: Approval[] | null = null, stops: Limit[] = [];
+const waits = (hub: HubState) => hub.usage.limits.filter((l) => !l.seen && l.waiting.length);
 function onState(hub: HubState) {
   if (known) {
+    for (const l of waits(hub)) if (!stops.some((k) => k.engine === l.engine && k.scope === l.scope)) show(`l-${l.engine}${l.scope}`, `Ton abonnement ${engineName(l.engine)} est à sa limite`, `${listOf(l.waiting.map(displayName))} ${l.waiting.length > 1 ? "reprendront" : "reprendra"} ${when(l.until)}.`, l.others.slice(0, 2).map((e) => `Passer sur ${engineName(e)}`), { kind: "limit", engine: l.engine, scope: l.scope, others: l.others });
+    for (const k of stops) if (!waits(hub).some((l) => l.engine === k.engine && l.scope === k.scope)) dismiss(`l-${k.engine}${k.scope}`);
     for (const a of hub.approvals) if (!known.some((k) => k.id === a.id)) show(`a-${a.id}`, `${displayName(a.agent)} demande ton accord`, a.summary, ["Autoriser", "Refuser"], { kind: "approval", id: a.id });
     for (const k of known) if (!hub.approvals.some((a) => a.id === k.id)) dismiss(`a-${k.id}`);
   }
   known = hub.approvals;
+  stops = waits(hub);
 }
 function onMessage(m: Message) {
   if (m.from === "user" && m.reply_to) dismiss(`q-${m.reply_to}`);
@@ -54,6 +58,7 @@ async function onClick(e: MessageEvent) {
   const d = e.data;
   if (d?.bridge !== "notification") return;
   const n = d.action === "" ? -1 : Number(d.action);
+  if (d.kind === "limit") { if (n >= 0) await actions.limits({ engine: d.engine, scope: d.scope, action: "switch", to: d.others[n] }).catch(() => {}); else ui.tray(true); return; }
   if (d.kind === "approval") { if (n >= 0) await actions.approve(d.id, n === 0).catch(() => {}); else ui.tray(true); return; }
   if (n >= 0) { await actions.send({ to: [d.from], text: d.replies[n], reply_to: d.id, type: "answer", project: d.project }).catch(() => {}); return; }
   ui.project(d.project, "chat"); // la question est posée au-dessus du champ

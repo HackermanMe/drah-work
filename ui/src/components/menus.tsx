@@ -1,6 +1,6 @@
 // Ce que propose chaque menu : un agent, un étage, un message, une tâche, un accord. Le raccourci affiché à droite fait la même chose au clavier.
-import { AppWindow, BellRing, Building2, CirclePause, ClipboardCopy, CornerUpLeft, DoorOpen, Eraser, Eye, FileDiff, FolderOpen, Forward, Hand, ListPlus, LogOut, MessageCircle, Moon, Palette, PenLine, Pin, PinOff, Play, RotateCcw, ScanSearch, SlidersHorizontal, Sparkles, SquareTerminal, Trash2, UserPlus, UserRound, Volume2, VolumeX } from "lucide-react";
-import { actions, crewOf, getStore, type Message } from "@/lib/api";
+import { AppWindow, ArrowLeftRight, BellRing, Building2, CirclePause, ClipboardCopy, CornerUpLeft, DoorOpen, Eraser, Eye, FileDiff, FolderOpen, Forward, Hand, ListPlus, LogOut, MessageCircle, Moon, Palette, PenLine, Pin, PinOff, Play, RotateCcw, ScanSearch, SlidersHorizontal, Sparkles, SquareTerminal, Trash2, UserPlus, UserRound, Volume2, VolumeX } from "lucide-react";
+import { actions, crewOf, getStore, type Agent, type Message } from "@/lib/api";
 import { displayName, isActive, isMine, isPaused, plain, projectLabel } from "@/lib/util";
 import { extraOf } from "@/lib/talk";
 import { getUi, ui } from "@/lib/ui";
@@ -13,6 +13,11 @@ import { copy, run } from "./shared";
 export const QUICK = ["👍", "✅", "❤️", "🔥", "👀", "🤔"];
 export const EMOJIS = [...QUICK, "😂", "🎉", "👏", "🙏", "💪", "🚀", "💡", "🐛", "⚠️", "❌", "❓", "⏳", "👋", "💯", "☕"];
 const crewNames = () => { const { hub, project } = getStore(); return crewOf(hub, project).map((a) => a.name); };
+
+export const engineItems = (a: Agent): Item[] => {
+  const { engines = [], usage } = getStore().hub ?? {}, now = a.engine || "claude";
+  return engines.filter((e) => e.installed || e.id !== "gemini").map((e) => ({ label: e.name, on: e.id === now, hint: e.id === now ? undefined : !e.installed ? "à ajouter…" : usage?.refused[e.id] ? "à reconnecter" : usage?.limits.some((l) => l.engine === e.id) ? "limite atteinte" : e.label, run: () => (e.installed ? acts.engine(a, e.id) : ui.open("settings", "plans")) }));
+};
 
 export function agentItems(name: string): Item[] {
   const { hub } = getStore(), a = hub?.agents.find((x) => x.name === name);
@@ -31,6 +36,7 @@ export function agentItems(name: string): Item[] {
     "-",
     { label: "Sa fiche", icon: UserRound, run: () => ui.openAgent(name) },
     { label: "Changer son personnage", icon: PenLine, run: () => { ui.dress(true); ui.openAgent(name, "profile"); } },
+    ...(a.hosted ? [{ label: "Changer d'abonnement", icon: ArrowLeftRight, sub: engineItems(a) }] : []),
     { label: "Ouvrir son dossier", icon: FolderOpen, sub: [
       { label: "Dans VS Code", icon: AppWindow, run: () => acts.open(a, "vscode") }, { label: "Dans l'explorateur", icon: FolderOpen, run: () => acts.open(a, "explorer") }, { label: "Dans un terminal, pour prendre la main", icon: SquareTerminal, run: () => acts.open(a, "terminal") },
     ] },

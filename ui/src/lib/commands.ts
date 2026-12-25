@@ -1,5 +1,5 @@
 // Tout ce qu'on peut faire sans la souris. Une seule liste : la palette (Ctrl K), les raccourcis, l'aide (?) et les commandes « / » du champ de message.
-import { Activity, BellRing, Building2, CircleQuestionMark, FileText, Hand, Keyboard, ListPlus, MessageCircle, MessagesSquare, Mic, Moon, MoonStar, Network, Palette, PanelLeft, PanelTop, PenLine, Play, Search, Settings2, SquareKanban, Sparkles, Sun, UserPlus, UserRound, type LucideIcon } from "lucide-react";
+import { Activity, BellRing, Building2, CircleQuestionMark, FileText, Gauge, Hand, Keyboard, ListPlus, MessageCircle, MessagesSquare, Mic, Moon, MoonStar, Network, Palette, PanelLeft, PanelTop, PenLine, Play, Search, Settings2, SquareKanban, Sparkles, Sun, UserPlus, UserRound, type LucideIcon } from "lucide-react";
 import { crewOf, getStore } from "./api";
 import { getUi, hasModal, ui } from "./ui";
 import { acts } from "@/components/acts";
@@ -41,6 +41,7 @@ export const commands = (): Command[] => {
     { id: "rail", group: "Affichage", label: "Colonne de gauche", icon: PanelLeft, keys: "Ctrl B", run: ui.rail },
     { id: "mood", group: "Affichage", label: "Ambiance de l'étage", icon: Palette, words: "décor couleur nom consignes votes projet", off: none, run: () => ui.open("project-edit") },
     { id: "theme", group: "Affichage", label: isDark() ? "Passer en clair" : "Passer en sombre", icon: isDark() ? Sun : MoonStar, words: "thème mode nuit jour", run: () => ui.theme(isDark() ? "light" : "dark") },
+    { id: "plans", group: "Affichage", label: "Mes abonnements", icon: Gauge, words: "claude chatgpt codex gemini antigravity moteur quota limite pourcentage", run: () => ui.open("settings", "plans") },
     { id: "settings", group: "Affichage", label: "Réglages", icon: Settings2, keys: "Ctrl ,", words: "téléphone telegram couleurs machines", run: () => ui.open("settings") },
     { id: "keys", group: "Affichage", label: "Raccourcis clavier", icon: Keyboard, keys: "?", run: () => ui.open("keys") },
   ];

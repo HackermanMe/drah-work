@@ -8,13 +8,21 @@ export interface Agent {
   stateSince?: number; client?: string; hosted: boolean; engine?: string; teams?: boolean; light?: boolean; remote?: string | null; lead: boolean; model: string; modelUsed: string; permissionMode: string;
   label: string; color: string; icon: string; look: string; instructions: string; now: string; cost: number; turns: number; effort: string; autocompact: number; budget: number; overBudget: boolean; context: number;
   typing: string | null; waiting: number[]; back: string | null; // écrit à qui, messages pas encore lus, prochain rappel
+  kept?: string[]; limited?: string | null; // autres abonnements où il garde une conversation ; heure où le sien repart, limite atteinte
 }
 export interface Choice { label: string; detail?: string; recommended?: boolean }
 export interface Voice { file: string; seconds: number; peaks: number[] }
+// Un moteur : l'abonnement (name), l'outil qui s'en sert (label), le compte qu'il faut (plan) et de quoi l'ajouter.
+export interface Engine { id: string; name: string; label: string; plan: string; install: string; login: string; note?: string; installed: boolean; reviewer: boolean }
+export interface Listen { id: number; file: string; seconds: number } // vocal reçu de Telegram, à écrire
+export interface Quota { id: "five_hour" | "seven_day"; used: number; until: number | null }
+export interface Limit { engine: string; scope: string; until: number; seen: boolean; agents: string[]; waiting: string[]; others: string[] }
+export interface Back { engine: string; agents: string[] }
+export interface Usage { plans: Record<string, Quota[]>; refused: Record<string, string>; limits: Limit[]; back: Back[] }
 export interface Message {
   id: number; ts: string; project: string | null; from: string; by?: string; to: string[]; type: string; text: string;
   reply_to?: number; skills?: string[]; files?: string[]; btw?: boolean; auto?: boolean; options?: Choice[]; voice?: Voice; until?: string;
-  on?: number; off?: boolean; choice?: number; advice?: boolean; about?: { task?: number; after?: number; note?: string; v?: number };
+  on?: number; off?: boolean; choice?: number; advice?: boolean; via?: string; down?: string; about?: { task?: number; after?: number; note?: string; v?: number };
 }
 export type TaskStatus = "todo" | "doing" | "review" | "blocked" | "done";
 export interface Task { id: number; title: string; details?: string; assignee: string; created_by: string; status: TaskStatus; depends_on?: number[]; contract?: string | null; created: string; updated: string; review?: Review | null; changes?: Tally; comment?: string | null }
@@ -44,7 +52,7 @@ export interface HubState {
   version: string; projects: string[]; projectInfo: Record<string, ProjectInfo>; agents: Agent[]; approvals: Approval[]; questions: { id: number; project: string | null; from: string }[];
   autostart: boolean | null; // null : pas proposé sur ce système
   telegram: { configured: boolean; paired: boolean; group: boolean; bot: string | null; mirror: boolean; pairCode: string | null; humans?: { id: number; name: string; follows: string[] }[] };
-  models: Option[]; engines: Option[]; engineModels: Record<string, Option[]>; permissionModes: Option[];
+  models: Option[]; engines: Engine[]; usage: Usage; engineModels: Record<string, Option[]>; permissionModes: Option[];
   efforts: Option[]; contextLimits: number[]; settings: Settings; machine: string; peers: Peer[];
 }
 
@@ -143,7 +151,7 @@ async function fillQuestions(list: HubState["questions"]) {
 }
 
 // Branchements de l'application : notifications du bureau, animations de l'étage.
-export const hooks = { state: new Set<(hub: HubState) => void>(), message: new Set<(m: Message) => void>(), tasks: new Set<(now: Task[], before: Task[]) => void>() };
+export const hooks = { state: new Set<(hub: HubState) => void>(), message: new Set<(m: Message) => void>(), tasks: new Set<(now: Task[], before: Task[]) => void>(), listen: new Set<(job: Listen) => void>() };
 
 export function connect() {
   const es = new EventSource(`/api/events?t=${TOKEN}`);
@@ -179,6 +187,7 @@ export function connect() {
     const { [agent]: _, ...drafts } = S.drafts;
     set({ drafts: text === null ? drafts : { ...drafts, [agent]: text } });
   });
+  on<Listen>("listen", (job) => hooks.listen.forEach((f) => f(job)));
   on("board", () => { const before = S.tasks, p = S.project; reloadBoard().then(() => { if (S.project === p) hooks.tasks.forEach((f) => f(S.tasks, before)); }).catch(() => {}); });
   on<Activity>("activity", (a) => {
     const ag = S.hub?.agents.find((x) => x.name === a.agent);
@@ -196,6 +205,8 @@ export interface Outgoing { to: string[]; text: string; reply_to?: number | null
 export const actions = {
   send: (body: Outgoing) => api<Message>("/api/send", { project: S.project, ...body }),
   react: (id: number, emoji: string) => api<Message>("/api/react", { id, emoji }),
+  takeVoice: (id: number) => api<{ ok: boolean }>("/api/transcribe", { id, take: true }),
+  heardVoice: (id: number, text: string, peaks: number[]) => api("/api/transcribe", { id, text, peaks }),
   vote: (id: number, choice: number) => api<Message>("/api/vote", { id, choice }),
   unschedule: (id: number) => api("/api/later", { id }, "DELETE").then(reloadBoard),
   problem: (text: string, files: string[]) => api<{ lead: string }>("/api/problem", { project: S.project, text, files }),
@@ -210,6 +221,8 @@ export const actions = {
   member: (agent: string, project: string | null) => api("/api/members", { agent, project: project ?? "" }),
   launch: (body: AgentOptions & { cwd: string; engine: string }) => api<{ name: string }>("/api/agents/launch", { ...body, project: S.project }),
   control: (name: string, action: string, extra: Record<string, unknown> = {}) => api<{ message?: string }>("/api/agents/control", { name, action, ...extra }),
+  setEngine: (name: string, engine: string) => api("/api/agents/control", { name, action: "engine", engine }),
+  limits: (body: { engine: string; scope?: string; action: "wait" | "retry" | "switch" | "back" | "stay"; to?: string }) => api("/api/limits", body),
   team: (action: "start" | "stop" | "interrupt", project = S.project) => api("/api/team", { project, action }),
   saveSettings: (patch: { defaults?: Partial<Settings["defaults"]>; leadModel?: string; reviewModel?: string; idleMinutes?: number; awayOnly?: boolean; me?: Partial<Me> }) => api<Settings>("/api/settings", patch),
   shutdown: () => api("/api/shutdown", {}),

@@ -1,6 +1,6 @@
 // Ce qu'on peut faire à un agent, une tâche, un accord ou un projet. Une seule définition, appelée par les menus, les fiches et le clavier.
 import { actions, getStore, selectProject, type Agent, type Task } from "@/lib/api";
-import { displayName, isActive, isPaused, plural, projectLabel } from "@/lib/util";
+import { displayName, engineName, isActive, isPaused, plural, projectLabel } from "@/lib/util";
 import { ui } from "@/lib/ui";
 import { confirmAction, run, toast } from "./shared";
 
@@ -19,6 +19,12 @@ export const acts = {
   restart: (a: Agent) => control(a, "restart", `${displayName(a.name)} redémarre.`),
   fresh: async (a: Agent) => {
     if (await confirmAction({ title: `Vider la mémoire de ${displayName(a.name)} ?`, description: "Il oublie sa conversation et repart léger. Son dossier, ses tâches, les accords et la discussion ne changent pas.", action: "Vider sa mémoire" })) control(a, "new-session", "Mémoire vidée.");
+  },
+  // Chaque abonnement garde sa conversation avec lui : on peut revenir en arrière sans rien perdre.
+  engine: async (a: Agent, id: string) => {
+    const from = a.engine || "claude";
+    if (id === from || !(await run(actions.setEngine(a.name, id).then(() => true)))) return;
+    toast(`${displayName(a.name)} continue sur ${engineName(id)}, avec ses tâches et ses derniers messages.`, "info", () => run(actions.setEngine(a.name, from), `${displayName(a.name)} revient sur ${engineName(from)}.`));
   },
   open: (a: Agent, how: "vscode" | "explorer" | "terminal") => run(actions.control(a.name, "open", { how }), how === "vscode" ? "VS Code s'ouvre." : how === "explorer" ? "Dossier ouvert." : "Le terminal prend la main."),
   move: (a: Agent, project: string | null) => run(actions.member(a.name, project), project ? `${displayName(a.name)} rejoint ${projectLabel(project)}.` : `${displayName(a.name)} quitte l'étage.`),

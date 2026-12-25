@@ -48,7 +48,8 @@ export const displayName = (name: string) => (name === "user" ? getStore().hub?.
 export const recipient = (name: string) => (name === "user" ? "toi" : name === "all" ? "tous" : displayName(name));
 export const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`;
 export const listOf = (names: string[]) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} et ${names.at(-1)}`;
-export const ENGINE_LABEL: Record<string, string> = { gemini: "Gemini", codex: "Codex" };
+export const engineOf = (id?: string) => getStore().hub?.engines.find((e) => e.id === (id || "claude"));
+export const engineName = (id?: string) => engineOf(id)?.name ?? "Claude";
 
 // ---------- États ----------
 export const isActive = (a: Agent) => a.status === "busy" || a.status === "starting";
@@ -65,6 +66,7 @@ export function doing(a: Agent): { text: string; tone: Tone } {
   if (a.status === "starting") return { text: "arrive…", tone: "active" };
   if (a.status === "busy") return { text: low(a.now || "réfléchit…"), tone: "active" };
   if (a.status === "disconnected") return { text: "déconnecté du bridge", tone: "bad" };
+  if (a.limited) return { text: `reprend ${when(a.limited)}, limite atteinte`, tone: "off" };
   const back = a.back ? `, revient ${when(a.back)}` : "";
   if (a.status === "paused") return { text: `dort${back}`, tone: "off" };
   if (a.status === "offline") return { text: "absent", tone: "off" };
@@ -74,13 +76,13 @@ export const DOT: Record<Tone, string> = { calm: "bg-ok", active: "bg-primary", 
 export const crewIn = (project: string | null) => crewOf(getStore().hub, project);
 
 // ---------- Dates, montants ----------
-export const timeOf = (ts: string) => new Date(ts).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+export const timeOf = (ts: string | number) => new Date(ts).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 const daysFromNow = (d: Date) => { const a = new Date(d), b = new Date(); a.setHours(0, 0, 0, 0); b.setHours(0, 0, 0, 0); return Math.round((a.getTime() - b.getTime()) / 86_400_000); };
 export const dayOf = (ts: string) => {
   const d = new Date(ts), n = daysFromNow(d);
   return n === 0 ? "Aujourd'hui" : n === -1 ? "Hier" : d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
 };
-export function when(ts: string) {
+export function when(ts: string | number) {
   const d = new Date(ts), n = daysFromNow(d);
   return `${n === 0 ? "à" : n === 1 ? "demain à" : `${d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "short" })} à`} ${timeOf(ts)}`;
 }

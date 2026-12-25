@@ -8,16 +8,16 @@ import { execFileSync, spawnSync } from "node:child_process";
 const WIN = process.platform === "win32";
 
 // Chaque moteur utilise l'abonnement déjà connecté dans son outil : le bridge ne voit ni clé ni mot de passe.
-// install et login : à taper par l'utilisateur dans un terminal.
+// name : l'abonnement, comme on l'appelle ; label : l'outil qui s'en sert ; plan : le compte qu'il faut ; install et login : à taper dans un terminal.
 export const ENGINES = [
-  { id: "claude", bin: "claude", label: "Claude Code", plan: "Ton abonnement Claude", login: "claude",
+  { id: "claude", name: "Claude", bin: "claude", label: "Claude Code", plan: "un abonnement Claude Pro ou Max", login: "claude",
     install: WIN ? "irm https://claude.ai/install.ps1 | iex" : "curl -fsSL https://claude.ai/install.sh | bash" },
-  { id: "codex", bin: "codex", label: "Codex", plan: "Ton abonnement ChatGPT", install: "npm install -g @openai/codex", login: "codex login",
+  { id: "codex", name: "ChatGPT", bin: "codex", label: "Codex", plan: "un abonnement ChatGPT", install: "npm install -g @openai/codex", login: "codex login",
     ...(WIN ? { note: "Lent sous Windows : il refait les droits des dossiers avant chaque commande." } : {}) },
-  { id: "antigravity", bin: "agy", label: "Antigravity", plan: "Ton compte Google, gratuit, AI Pro ou Ultra", login: "agy login",
+  { id: "antigravity", name: "Gemini", bin: "agy", label: "Antigravity", plan: "un compte Google, même gratuit", login: "agy login",
     install: WIN ? "irm https://antigravity.google/cli/install.ps1 | iex" : "curl -fsSL https://antigravity.google/cli/install.sh | bash" },
-  { id: "gemini", bin: "gemini", label: "Gemini CLI", plan: "Un compte Google d'entreprise ou une clé Gemini", install: "npm install -g @google/gemini-cli", login: "gemini",
-    note: "Google n'y accepte plus les comptes personnels depuis juin 2026 : prends Antigravity." },
+  { id: "gemini", name: "Gemini entreprise", bin: "gemini", label: "Gemini CLI", plan: "un compte Google d'entreprise ou une clé Gemini", install: "npm install -g @google/gemini-cli", login: "gemini",
+    note: "Google n'y accepte plus les comptes personnels depuis juin 2026 : pour eux, prends Gemini avec Antigravity." },
 ];
 export const engineOf = (id) => ENGINES.find((e) => e.id === id) || ENGINES[0];
 
