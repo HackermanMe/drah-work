@@ -75,6 +75,16 @@ export function turnCommand(engine, { cwd, server, env, model, mode, resume, fil
   return { cmd, args, shell };
 }
 
+// Commande du relecteur : lecture seule, sans les outils d'équipe ni les hooks. `model` est un modèle Claude, « codex » ou « gemini ».
+export function reviewCommand(model, { dirs = [], schema }) {
+  const fake = process.env.BRIDGE_REVIEW_BIN; // tests : faux relecteur
+  if (model === "gemini") { const { cmd, pre, shell } = resolveBin("gemini"); return { engine: "gemini", cmd, shell, args: [...pre, "-o", "stream-json", "--skip-trust", "--approval-mode", "plan", ...(dirs.length ? ["--include-directories", dirs.join(",")] : [])] }; }
+  if (model === "codex") { const { cmd, pre, shell } = resolveBin("codex"); return { engine: "codex", cmd, shell, args: [...pre, "exec", "--json", "--ephemeral", "--skip-git-repo-check", "-c", 'sandbox_mode="read-only"', "-c", 'approval_policy="never"', "-"] }; }
+  const args = ["-p", "--output-format", "json", "--strict-mcp-config", "--setting-sources", "project,local", "--settings", '{"disableAllHooks":true}', "--no-session-persistence",
+    "--tools", "Read,Grep,Glob", "--json-schema", JSON.stringify(schema), "--max-budget-usd", "2", ...(model ? ["--model", model] : []), ...(dirs.length ? ["--add-dir", ...dirs] : [])];
+  return { engine: "claude", cmd: fake ? process.execPath : "claude", args: fake ? [fake, ...args] : args };
+}
+
 const GEMINI_TOOLS = { read_file: "Read", read_many_files: "Read", write_file: "Write", replace: "Edit", run_shell_command: "Bash",
   search_file_content: "Grep", grep_search: "Grep", glob: "Glob", list_directory: "Glob", web_fetch: "WebFetch",
   google_web_search: "WebSearch", write_todos: "TodoWrite" };

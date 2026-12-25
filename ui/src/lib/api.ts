@@ -13,17 +13,23 @@ export interface Message {
 }
 export interface Choice { label: string; detail?: string; recommended?: boolean }
 export type TaskStatus = "todo" | "doing" | "review" | "blocked" | "done";
-export interface Task { id: number; title: string; details?: string; assignee: string; created_by: string; status: TaskStatus; depends_on?: number[]; contract?: string | null; created: string; updated: string; }
-export interface Note { key: string; content: string; updated: string; by: string | null; v: number; }
+export interface Task { id: number; title: string; details?: string; assignee: string; created_by: string; status: TaskStatus; depends_on?: number[]; contract?: string | null; created: string; updated: string; review?: Review | null; changes?: Tally; comment?: string | null; }
+export interface Tally { files: number; add: number; del: number }
+export interface Finding { id: number; file: string; line: number | null; severity: "grave" | "mineur"; title: string; scenario: string; open: boolean; why?: string; dismissed?: boolean; agent?: string }
+export interface Review { state: "queued" | "running" | "done" | "error" | null; round: number; at?: string; model?: string; cost?: number; summary?: string; error?: string | null; contract?: "respecte" | "ecart" | "incertain" | null; findings?: Finding[] }
+export interface DiffFile { path: string; old?: string; status: "added" | "deleted" | "renamed" | "modified"; add: number; del: number; binary?: boolean; generated?: boolean; cut?: boolean; patch: string }
+export interface TaskDiff { error?: string; since?: "task" | "commit"; total?: Tally; stale?: boolean; files?: DiffFile[] }
+export interface ContractCheck { state: "running" | "done" | "error"; at: string; model?: string; cost?: number; summary?: string; error?: string; gaps?: Finding[]; sides?: string[]; tasks?: number[] }
+export interface Note { key: string; content: string; updated: string; by: string | null; v: number; check?: ContractCheck | null; }
 export interface Activity {
   ts: string; agent: string; kind: "say" | "tool" | "tool_result" | "turn" | "inbox" | "system" | "error";
-  text?: string; summary?: string; tool?: string; input?: Record<string, unknown>; id?: string; ok?: boolean; cost?: number; ms?: number; from?: string[];
+  text?: string; summary?: string; tool?: string; input?: Record<string, unknown>; id?: string; ok?: boolean; cost?: number; ms?: number; from?: string[]; sub?: string;
 }
 export interface Approval { id: string; agent: string; tool: string; summary: string; detail: string; ts: string; }
-export interface Option { id: string; label: string; hint?: string; installed?: boolean; }
+export interface Option { id: string; label: string; hint?: string; installed?: boolean; reviewer?: boolean; }
 export interface AgentOptions { model?: string; permissionMode?: string; effort?: string; autocompact?: number; budget?: number; role?: string; light?: boolean; teams?: boolean; label?: string; color?: string; icon?: string; instructions?: string; }
-export interface ProjectInfo { label: string; color: string; icon: string; instructions: string; }
-export interface Settings { defaults: Required<Pick<AgentOptions, "model" | "permissionMode" | "effort" | "autocompact" | "light">>; leadModel: string; idleMinutes: number; }
+export interface ProjectInfo { label: string; color: string; icon: string; instructions: string; review?: "auto" | ""; }
+export interface Settings { defaults: Required<Pick<AgentOptions, "model" | "permissionMode" | "effort" | "autocompact" | "light">>; leadModel: string; reviewModel: string; idleMinutes: number; }
 export interface Peer { name: string | null; role: string; projects: string[]; url: string | null; ok?: boolean; at?: number; error?: string; }
 export interface Folder { path: string; name: string; parent: string; known: boolean; }
 export interface HubState {
@@ -125,11 +131,16 @@ export const actions = {
   launch: (body: AgentOptions & { cwd: string; engine: string }) => api<{ name: string }>("/api/agents/launch", { ...body, project: S.project }),
   control: (name: string, action: string, extra: Record<string, unknown> = {}) => api<{ message?: string }>("/api/agents/control", { name, action, ...extra }),
   team: (action: "start" | "stop" | "interrupt") => api("/api/team", { project: S.project, action }),
-  saveSettings: (patch: { defaults?: Partial<Settings["defaults"]>; leadModel?: string; idleMinutes?: number }) => api<Settings>("/api/settings", patch),
+  saveSettings: (patch: { defaults?: Partial<Settings["defaults"]>; leadModel?: string; reviewModel?: string; idleMinutes?: number }) => api<Settings>("/api/settings", patch),
   shutdown: () => api("/api/shutdown", {}),
   approve: (id: string, allow: boolean) => api("/api/approvals", { id, allow }),
   addTask: (title: string, assignee: string, details = "", depends_on: number[] = [], contract: string | null = null) => api<Task>("/api/tasks", { project: S.project, title, assignee, details, depends_on, contract }).then((t) => { reloadBoard(); return t; }),
   updateTask: (id: number, patch: Partial<Task>) => api("/api/tasks/update", { project: S.project, id, patch }).then(reloadBoard),
+  diff: (id: number) => api<TaskDiff>(`/api/diff?project=${q(S.project)}&id=${id}`),
+  review: (id: number) => api("/api/tasks/review", { project: S.project, id }).then(reloadBoard),
+  stopReview: (id: number) => api("/api/tasks/review", { project: S.project, id, stop: true }).then(reloadBoard),
+  sendBack: (id: number, body: { findings: number[]; remarks: { file: string; line: number; text: string }[]; comment: string }) => api("/api/tasks/back", { project: S.project, id, ...body }).then(reloadBoard),
+  checkContract: (key: string, fix = false) => api<{ tasks: number[] }>("/api/notes/check", { project: S.project, key, fix }).then((r) => { reloadBoard(); return r; }),
   deleteTask: (id: number) => api("/api/tasks", { project: S.project, id }, "DELETE").then(reloadBoard),
   saveNote: (key: string, content: string) => api<{ key: string }>("/api/notes", { project: S.project, key, content }).then((r) => { reloadBoard(); return r; }),
   deleteNote: (key: string) => api("/api/notes", { project: S.project, key }, "DELETE").then(reloadBoard),

@@ -139,6 +139,7 @@ class Hosted {
     this.fresh = false; // repartir d'une session neuve au prochain démarrage
     this.context = 0; // tokens relus à chaque appel du modèle
     this.idleSince = 0;
+    this.subs = new Map(); // sous-agents en cours : appel d'outil → nom affiché
   }
 
   get record() { return store.agent(this.name); }
@@ -243,25 +244,29 @@ class Hosted {
     if (e.type === "assistant") {
       const u = !e.parent_tool_use_id && e.message?.usage; // les sous-agents ont leur propre contexte
       if (u) this.context = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0);
+      // Un sous-agent travaille dans la même session : ses actions portent son nom, pas celui de l'agent.
+      const sub = e.parent_tool_use_id && (this.subs.get(e.parent_tool_use_id) || "sous-agent");
       for (const c of e.message?.content || []) {
         if (c.type === "thinking") { if (this.state === "busy") { this.now = "Réfléchit…"; this.emit("state"); } }
-        else if (c.type === "text" && c.text.trim()) this.log({ kind: "say", text: c.text });
+        else if (c.type === "text" && c.text.trim()) this.log({ kind: "say", text: c.text, ...(sub ? { sub } : {}) });
         else if (c.type === "tool_use") {
           const summary = describeTool(c.name, c.input);
           if (c.name === "mcp__bridge__bridge_send" && [].concat(c.input?.to || []).includes("user")) this.sentToUser = true;
-          this.now = summary;
-          this.log({ kind: "tool", tool: c.name, summary, input: c.input, id: c.id });
-          store.upsertAgent(this.name, { now: summary, ...(this.context ? { context: this.context } : {}) });
+          if (c.name === "Task" || c.name === "Agent") this.subs.set(c.id, short(c.input?.description || c.input?.subagent_type || "sous-agent", 40));
+          this.now = sub ? `${sub} : ${summary}` : summary;
+          this.log({ kind: "tool", tool: c.name, summary, input: c.input, id: c.id, ...(sub ? { sub } : {}) });
+          store.upsertAgent(this.name, { now: this.now, ...(this.context ? { context: this.context } : {}) });
           this.emit("state");
         }
       }
       return;
     }
     if (e.type === "user") {
+      const sub = e.parent_tool_use_id && (this.subs.get(e.parent_tool_use_id) || "sous-agent");
       for (const c of e.message?.content || []) {
         if (c.type !== "tool_result") continue;
         const text = Array.isArray(c.content) ? c.content.map((x) => x.text || "").join("\n") : String(c.content ?? "");
-        this.log({ kind: "tool_result", id: c.tool_use_id, ok: !c.is_error, text: short(text, 600) });
+        this.log({ kind: "tool_result", id: c.tool_use_id, ok: !c.is_error, text: short(text, 600), ...(sub ? { sub } : {}) });
       }
       return;
     }

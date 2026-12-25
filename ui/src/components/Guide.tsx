@@ -13,6 +13,7 @@ interface Actions { onProject: () => void; onLaunch: () => void; onPrompt: (p: P
 const TIPS: [string, string][] = [
   ["Les agents se parlent sans toi", "Questions, contrats d'API et erreurs passent directement de l'un à l'autre. Tu lis tout dans la discussion."],
   ["Le chef d'équipe est facultatif", "Avec un ou deux agents, écris-leur directement. «\u00a0Soumettre un problème\u00a0» fait appel au chef : utile à partir de trois, mais plus cher."],
+  ["Relis avant d'accepter", "Une tâche «\u00a0À relire\u00a0» montre ce qui a changé. Le relecteur y cherche les erreurs et compare le code au contrat ; tu acceptes, ou tu renvoies avec tes remarques."],
   ["Une conversation par fonctionnalité", "Garde l'agent en mémoire pendant les allers-retours, puis clique «\u00a0Vider\u00a0» dans son panneau avant un sujet sans rapport : chaque appel coûtera moins."],
   ["Un petit changement dans un seul dossier ?", "Ta session Claude Code habituelle suffit et coûte moins cher."],
 ];

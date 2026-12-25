@@ -186,7 +186,7 @@ export default function App() {
       <SettingsDialog open={dialog === "settings"} tab={tab} onTab={setTab} onClose={() => setDialog(null)} theme={theme} onTheme={setTheme} />
       <CommandPalette open={palette} onOpenChange={setPalette} commands={commands} onAgent={openAgent} />
       <ConfirmHost />
-      <Toaster theme={dark ? "dark" : "light"} position="top-center" duration={2500} />
+      <Toaster theme={dark ? "dark" : "light"} position="top-center" duration={2500} toastOptions={{ style: { fontFamily: "inherit" } }} />
     </TooltipProvider>
   );
 }

@@ -23,6 +23,7 @@ export function ActivityRow({ a, showAgent = true }: { a: Activity; showAgent?: 
       <span className="w-10 shrink-0 text-[12px] leading-5 text-muted-foreground">{timeOf(a.ts)}</span>
       {showAgent && <span className="w-28 shrink-0 truncate font-medium" title={a.agent}><span className="mr-1.5 inline-block size-2 rounded-full" style={{ background: tint(a.agent) }} />{displayName(a.agent)}</span>}
       <span className={cn("shrink-0 pt-[3px] text-muted-foreground", bad && "text-destructive")}>{ICON[a.kind]}</span>
+      {a.sub && <span className="max-w-40 shrink-0 truncate rounded bg-muted px-1.5 text-[12px] leading-5" title={`Sous-agent : ${a.sub}`}>{a.sub}</span>}
       <span className={cn("min-w-0 flex-1 text-muted-foreground [overflow-wrap:anywhere]", (a.kind === "say" || a.kind === "turn") && "text-foreground", bad && "text-destructive")}>{lineOf(a)}</span>
     </div>
   );

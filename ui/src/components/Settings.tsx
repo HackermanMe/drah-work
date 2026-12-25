@@ -19,7 +19,7 @@ const IDLE = [{ id: "", label: "Jamais" }, ...[10, 30, 60, 120].map((n) => ({ id
 export function SettingsDialog({ open, tab, onTab, onClose, theme, onTheme }: { open: boolean; tab: SettingsTab; onTab: (t: SettingsTab) => void; onClose: () => void; theme: Theme; onTheme: (t: Theme) => void }) {
   const hub = useStore((s) => s.hub);
   const s = hub?.settings;
-  const save = (p: { defaults?: Partial<Saved["defaults"]>; leadModel?: string; idleMinutes?: number }) => run(actions.saveSettings(p), "Réglage enregistré.");
+  const save = (p: { defaults?: Partial<Saved["defaults"]>; leadModel?: string; reviewModel?: string; idleMinutes?: number }) => run(actions.saveSettings(p), "Réglage enregistré.");
   const def = (p: Partial<Saved["defaults"]>) => save({ defaults: p });
   const stop = async () => {
     if (await confirmAction({ title: "Arrêter Agent Bridge ?", description: "Tous les agents en arrière-plan s'arrêtent et cette page se déconnecte. Relance avec la commande bridge : ils reprennent leur conversation.", action: "Arrêter", destructive: true })) { await run(actions.shutdown(), "Agent Bridge s'arrête."); onClose(); }
@@ -42,6 +42,7 @@ export function SettingsDialog({ open, tab, onTab, onClose, theme, onTheme }: { 
           </> })}
           {Panel({ id: "agents", children: <>
             <Field label="Modèle du chef d'équipe" hint="Découper et suivre demande un bon modèle. Un chef déjà créé garde le sien, modifiable dans ses réglages.">{(id) => <Pick id={id} value={s?.leadModel || ""} onChange={(leadModel) => save({ leadModel })} options={hub?.models || []} />}</Field>
+            <Field label="Relecteur" hint="Lit les modifications d'une tâche avant que tu l'acceptes, sans rien toucher. Un autre modèle que celui de tes agents repère d'autres erreurs. Seuls les modèles Claude indiquent leur coût.">{(id) => <Pick id={id} value={s?.reviewModel || ""} onChange={(reviewModel) => save({ reviewModel })} options={[...(hub?.models || []), ...(hub?.engines || []).filter((e) => e.id !== "claude" && e.installed && e.reviewer)]} />}</Field>
             <div className="border-t pt-5"><h3 className="text-[15px] font-semibold">Nouveaux agents</h3><p className="text-[12.5px] text-muted-foreground">Proposés par défaut au lancement, sans effet sur les agents existants.</p></div>
             <Field label="Modèle">{(id) => <Pick id={id} value={s?.defaults.model || ""} onChange={(model) => def({ model })} options={hub?.models || []} />}</Field>
             <Field label="Autorisations" hint={hub?.permissionModes.find((m) => m.id === s?.defaults.permissionMode)?.hint}>{(id) => <Pick id={id} value={s?.defaults.permissionMode || ""} onChange={(permissionMode) => def({ permissionMode })} options={hub?.permissionModes || []} />}</Field>

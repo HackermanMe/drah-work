@@ -1,14 +1,15 @@
 // Notes et contrats partagés du projet : liste, lecture en markdown, édition protégée contre la perte.
 import { useEffect, useState } from "react";
 import { cn } from "cn";
-import { NotebookPen, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { Check, ListPlus, Loader2, NotebookPen, Pencil, Plus, ScanSearch, Search, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { actions, useStore } from "@/lib/api";
-import { ago } from "@/lib/util";
+import { actions, useStore, type Note } from "@/lib/api";
+import { ago, displayName, money, plural } from "@/lib/util";
 import { confirmAction, Empty, Field, run } from "./shared";
 import { Markdown } from "./Markdown";
+import { useReviewerName } from "./Review";
 
 type Draft = { original: string | null; v: number; key: string; content: string; dirty: boolean };
 // Gardé hors du composant : changer de vue ne perd pas une note en cours d'écriture.
@@ -85,13 +86,32 @@ function NotesOf({ project, focus }: { project: string; focus: { key: string; no
             <header className="mb-6 flex flex-wrap items-center gap-3">
               <div className="min-w-0 flex-1 basis-48"><h2 className="truncate font-mono text-[15px] font-medium">{note.key}</h2>
                 <p className="text-[12.5px] text-muted-foreground">Version {note.v}, par {note.by || "toi"} {ago(note.updated)}{using > 0 && `. ${using} tâche${using > 1 ? "s" : ""} en cours l'implémente${using > 1 ? "nt" : ""}`}</p></div>
+              {(tasks.some((t) => t.contract === note.key) || /contra[ct]t?|api/i.test(note.key)) && <Button size="sm" variant="outline" disabled={note.check?.state === "running"} title="Compare ce contrat avec le code des services qui l'utilisent" onClick={() => run(actions.checkContract(note.key))}><ScanSearch />Vérifier le code</Button>}
               <Button size="sm" variant="outline" onClick={() => setDraft({ original: note.key, v: note.v, key: note.key, content: note.content, dirty: false })}><Pencil />Modifier</Button>
               <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => remove(note.key)}><Trash2 />Supprimer</Button>
             </header>
+            {note.check && <CheckResult note={note} />}
             <div className="page"><Markdown text={note.content} /></div>
           </article>
         ) : <Empty title={`« ${sel} » n'est pas encore écrite`} action={<Button size="sm" onClick={() => startNew(sel!)}><Pencil />L'écrire</Button>}>Une tâche s'y réfère déjà. L'agent chargé du contrat peut aussi la rédiger.</Empty>}
       </div>
     </div>
+  );
+}
+
+// Dernière vérification du contrat : ce qui, dans le code des deux côtés, ne lui correspond pas.
+function CheckResult({ note }: { note: Note }) {
+  const c = note.check!, gaps = c.gaps || [], who = useReviewerName(c.model);
+  const [busy, setBusy] = useState(false);
+  const fix = async () => { setBusy(true); await run(actions.checkContract(note.key, true), "Les agents concernés ont une tâche de correction."); setBusy(false); };
+  if (c.state === "running") return <p className="mb-6 flex items-center gap-2 rounded-lg border px-4 py-3 text-[13px] text-primary" role="status"><Loader2 size={14} className="animate-spin" />Compare le contrat avec le code des services…</p>;
+  if (c.state === "error") return <p className="mb-6 rounded-lg border px-4 py-3 text-[13px]" role="status"><span className="font-medium text-destructive">Vérification impossible.</span> {c.error}</p>;
+  return (
+    <section className="mb-6 grid gap-3 rounded-lg border px-4 py-3 text-[13px]" aria-label="Vérification du contrat">
+      <div><h3 className={cn("flex items-center gap-1.5 text-[14px] font-semibold", gaps.length ? "text-signal" : "text-ok")}>{!gaps.length && <Check size={15} />}{gaps.length ? `${plural(gaps.length, "écart")} avec le code` : "Le code respecte ce contrat"}</h3>
+        {c.summary && <p>{c.summary}</p>}<p className="text-[12px] text-muted-foreground">{c.sides?.map(displayName).join(", ")}. {who}, {ago(c.at)}{c.cost ? `, ${money(c.cost)}` : ""}</p></div>
+      {gaps.length > 0 && <ul className="grid gap-3">{gaps.map((g) => <li key={g.id}><p className={cn("font-medium", g.severity === "grave" && "text-destructive")}>{g.title}</p><p className="truncate font-mono text-[12px] text-muted-foreground" title={g.file}>{g.agent && displayName(g.agent)} : {g.file}{g.line ? `:${g.line}` : ""}</p><p className="text-pretty">{g.scenario}</p></li>)}</ul>}
+      {gaps.length > 0 && (c.tasks ? <p className="text-muted-foreground">{plural(c.tasks.length, "tâche")} de correction dans le tableau.</p> : <Button size="sm" className="w-fit" disabled={busy} onClick={fix}><ListPlus />Faire corriger par les agents</Button>)}
+    </section>
   );
 }

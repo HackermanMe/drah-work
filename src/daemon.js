@@ -6,6 +6,7 @@ import * as runtime from "./runtime.js";
 import { startHub, HUB_URL } from "./hub.js";
 import { startTelegram } from "./telegram.js";
 import * as peers from "./peers.js";
+import * as review from "./review.js";
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 process.on("uncaughtException", (e) => log("[uncaught]", e?.stack || e));
@@ -22,10 +23,11 @@ try {
 for (const a of store.agents().filter((x) => x.hosted)) store.upsertAgent(a.name, { runState: "stopped", now: "" });
 fs.writeFileSync(path.join(store.DIR, "daemon.pid"), String(process.pid));
 runtime.startDelivery();
+review.start();
 peers.start();
 if (!process.env.BRIDGE_NO_TELEGRAM) startTelegram();
 log(`Agent Bridge prêt sur ${HUB_URL}`);
 
-const shutdown = () => { runtime.stopAll(); setTimeout(() => process.exit(0), 1500); };
+const shutdown = () => { runtime.stopAll(); review.stopAll(); setTimeout(() => process.exit(0), 1500); };
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);

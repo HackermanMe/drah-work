@@ -11,6 +11,7 @@ import * as approvals from "./approvals.js";
 import * as telegram from "./telegram.js";
 import * as peers from "./peers.js";
 import * as autostart from "./autostart.js";
+import * as review from "./review.js";
 import { PORT, HUB_URL, TOKEN, VERSION } from "./client.js";
 
 export { PORT, HUB_URL };
@@ -33,8 +34,9 @@ const json = (res, code, v) => { res.writeHead(code, { "content-type": "applicat
 const proj = (v) => v || null;
 
 // Moteurs réellement installés, vérifiés une fois par démarrage du démon.
+// Sous Windows, Codex refait les droits de son bac à sable à chaque commande : plus de 3 minutes par relecture, il n'est pas proposé comme relecteur.
 let found = null;
-const engines = () => (found ??= runtime.ENGINES.map((e) => ({ ...e, installed: !!process.env.BRIDGE_CLAUDE_BIN || has(e.id) })));
+const engines = () => (found ??= runtime.ENGINES.map((e) => ({ ...e, installed: !!process.env.BRIDGE_CLAUDE_BIN || has(e.id), reviewer: !(e.id === "codex" && process.platform === "win32") })));
 
 function state() {
   const tg = telegram.config();
@@ -194,6 +196,7 @@ async function handle(req, res) {
     if (p === "/api/state") return json(res, 200, state());
     if (p === "/api/messages") return json(res, 200, store.allMessages().filter((m) => (m.project || null) === proj(q("project"))).slice(-1000));
     if (p === "/api/tasks") return json(res, 200, store.tasks(proj(q("project"))));
+    if (p === "/api/diff") return json(res, 200, review.taskDiff(proj(q("project")), q("id")));
     if (p === "/api/notes") return json(res, 200, store.noteList(proj(q("project"))).map((n) => ({ ...n, content: store.noteGet(proj(q("project")), n.key) })));
     if (p === "/api/activity") {
       const names = q("agent") ? [q("agent")] : store.agents().filter((a) => (a.project || null) === proj(q("project"))).map((a) => a.name);
@@ -218,6 +221,7 @@ async function handle(req, res) {
     case "POST /api/shutdown":
       json(res, 200, { ok: true });
       runtime.stopAll();
+      review.stopAll();
       setTimeout(() => process.exit(0), 800);
       return;
 
@@ -226,7 +230,7 @@ async function handle(req, res) {
       if (!b.name?.trim()) return json(res, 400, { error: "Donne un nom au projet." });
       return json(res, 200, { project: store.createProject(b.name) });
     case "POST /api/projects/update": {
-      const p = store.slug(b.name || ""), patch = runtime.cleanProfile(b), before = store.projectInfo(p).instructions;
+      const p = store.slug(b.name || ""), patch = { ...runtime.cleanProfile(b), ...(b.review === undefined ? {} : { review: b.review === "auto" ? "auto" : "" }) }, before = store.projectInfo(p).instructions;
       if (!store.updateProject(p, patch)) return json(res, 404, { error: "Projet inconnu." });
       if (patch.instructions !== undefined && patch.instructions !== before) for (const a of store.agents().filter((x) => x.hosted && !x.remote && x.project === p)) runtime.get(a.name).applyPrompt();
       return json(res, 200, store.projectInfo(p));
@@ -280,8 +284,8 @@ async function handle(req, res) {
       try { return json(res, 200, { autostart: autostart.setAutostart(!!b.on) }); }
       catch (e) { return json(res, 400, { error: e.message }); }
     case "POST /api/settings": {
-      const { leadModel, idleMinutes, defaults } = b;
-      const saved = store.saveSettings({ ...(typeof leadModel === "string" ? { leadModel } : {}), ...(Number(idleMinutes) >= 0 && idleMinutes != null ? { idleMinutes: Number(idleMinutes) } : {}),
+      const { leadModel, reviewModel, idleMinutes, defaults } = b;
+      const saved = store.saveSettings({ ...(typeof leadModel === "string" ? { leadModel } : {}), ...(typeof reviewModel === "string" ? { reviewModel } : {}), ...(Number(idleMinutes) >= 0 && idleMinutes != null ? { idleMinutes: Number(idleMinutes) } : {}),
         ...(defaults ? { defaults: runtime.cleanOptions(defaults) } : {}) });
       return json(res, 200, saved);
     }
@@ -316,8 +320,17 @@ async function handle(req, res) {
       return json(res, 200, t);
     }
     case "POST /api/tasks/update": {
-      return json(res, 200, store.changeTask(proj(b.project), b.id, b.patch || {}, "user")?.task || null);
+      const task = store.changeTask(proj(b.project), b.id, b.patch || {}, "user")?.task;
+      if (task?.status === "done") review.stop(proj(b.project), task.id); // acceptée : inutile de finir de la relire
+      if (task && ["done", "doing"].includes(b.patch?.status)) review.settle(proj(b.project), task, task.status === "done" ? `J'accepte la tâche #${task.id} en l'état.` : `Je reprends la tâche #${task.id}.`);
+      return json(res, 200, task || null);
     }
+    case "POST /api/tasks/review":
+      try { if (b.stop) review.stop(proj(b.project), Number(b.id)); else review.request(proj(b.project), b.id); return json(res, 200, {}); } catch (e) { return json(res, 400, { error: e.message }); }
+    case "POST /api/tasks/back":
+      try { return json(res, 200, review.sendBack(proj(b.project), b.id, { findings: b.findings, remarks: b.remarks, comment: b.comment })); } catch (e) { return json(res, 400, { error: e.message }); }
+    case "POST /api/notes/check":
+      try { return json(res, 200, { tasks: b.fix ? review.fixContract(proj(b.project), b.key) : review.checkContract(proj(b.project), b.key) || [] }); } catch (e) { return json(res, 400, { error: e.message }); }
     case "DELETE /api/tasks": {
       const t = store.tasks(proj(b.project)).find((x) => x.id === Number(b.id));
       store.deleteTask(proj(b.project), b.id);

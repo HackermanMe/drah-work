@@ -1,14 +1,16 @@
 // Tableau de l'équipe : colonnes, glisser-déposer, et une fiche complète pour créer ou modifier une tâche.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "cn";
 import { FileText, KanbanSquare, Link2, Plus, RotateCw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { actions, useStore, type Task, type TaskStatus } from "@/lib/api";
-import { ago, displayName, isActive, recipient } from "@/lib/util";
-import { AgentAvatar, confirmAction, Empty, Field, Pick, run } from "./shared";
+import { ago, displayName, isActive } from "@/lib/util";
+import { Delta, isReviewing, ReviewBadge, ReviewPane } from "./Review";
+import { AgentAvatar, confirmAction, Empty, Field, Pick, run, Toggle } from "./shared";
 
 export const COLS: { id: TaskStatus; label: string; dot: string }[] = [
   { id: "todo", label: "À faire", dot: "bg-idle" }, { id: "doing", label: "En cours", dot: "bg-primary" }, { id: "review", label: "À relire", dot: "bg-signal" },
@@ -41,7 +43,15 @@ function Card({ t, all, onOpen, onContract }: { t: Task; all: Task[]; onOpen: ()
             <FileText size={12} className="shrink-0" /><span className="truncate font-mono">{t.contract}</span>{note ? ` v${note.v}` : " à écrire"}
           </button>
         )}
+        {!!t.changes?.files && (t.status === "review" || t.status === "done") && <Delta {...t.changes} />}
+        <ReviewBadge t={t} />
       </div>
+      {t.status === "review" && !isReviewing(t) && (
+        <div className="mt-2.5 flex items-center gap-2 border-t pt-2 text-[12px] text-muted-foreground">
+          <span className="flex-1">Attend ton accord</span>
+          <Button size="xs" variant="outline" onClick={onOpen}>Voir</Button>
+        </div>
+      )}
       {stalled && (
         <div className="mt-2.5 flex items-center gap-2 border-t pt-2 text-[12px] text-muted-foreground">
           <span className="flex-1">{t.status === "doing" ? "À l'arrêt" : "Pas commencée"}</span>
@@ -63,8 +73,13 @@ export function TaskDialog({ task, assignee, open, onClose }: { task: Task | nul
   const crew = (hub?.agents || []).filter((a) => (a.project || null) === project);
   const [d, setD] = useState<Draft>(blank);
   const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState("details");
+  const start = useRef<Draft>(blank); // l'état à l'ouverture : on n'enregistre que ce que tu as changé, même si la tâche avance entre-temps
   useEffect(() => {
-    if (open) setD(task ? { title: task.title, details: task.details || "", assignee: task.assignee, status: task.status, contract: task.contract || "", depends_on: task.depends_on || [] } : { ...blank, assignee: assignee ?? crew.find((a) => !a.lead)?.name ?? "" });
+    if (!open) return;
+    start.current = task ? { title: task.title, details: task.details || "", assignee: task.assignee, status: task.status, contract: task.contract || "", depends_on: task.depends_on || [] } : { ...blank, assignee: assignee ?? crew.find((a) => !a.lead)?.name ?? "" };
+    setD(start.current);
+    setTab(task && (task.status === "review" || task.review?.state || (task.status === "done" && task.changes?.files)) ? "changes" : "details");
     // eslint-disable-next-line react-hooks/exhaustive-deps -- rempli à l'ouverture seulement : une mise à jour de l'équipe n'écrase pas la saisie
   }, [open, task?.id, assignee]);
   const put = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }));
@@ -75,7 +90,7 @@ export function TaskDialog({ task, assignee, open, onClose }: { task: Task | nul
     if (!d.title.trim() || !d.assignee) return;
     setBusy(true);
     const body = { ...d, title: d.title.trim(), contract: d.contract || null };
-    const patch = task && Object.fromEntries(Object.entries(body).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(task[k as keyof Task] ?? (k === "depends_on" ? [] : k === "details" ? "" : null))));
+    const patch = task && Object.fromEntries(Object.entries(body).filter(([k, v]) => JSON.stringify(v || "") !== JSON.stringify(start.current[k as keyof Draft])));
     const ok = await run((async () => { if (task) await actions.updateTask(task.id, patch as Partial<Task>); else await actions.addTask(body.title, body.assignee, body.details, body.depends_on, body.contract); return true; })(), task ? "Tâche enregistrée." : "Tâche créée.");
     setBusy(false);
     if (ok) onClose();
@@ -84,10 +99,9 @@ export function TaskDialog({ task, assignee, open, onClose }: { task: Task | nul
     if (!task || !(await confirmAction({ title: `Supprimer la tâche #${task.id} ?`, description: "Les tâches qui l'attendaient sont débloquées. Cette action est définitive.", action: "Supprimer la tâche", destructive: true }))) return;
     if (await run(actions.deleteTask(task.id).then(() => true), "Tâche supprimée.")) onClose();
   };
-  return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="flex max-h-[90dvh] flex-col sm:max-w-xl">
-        <DialogHeader><DialogTitle>{task ? `Tâche #${task.id}` : "Nouvelle tâche"}</DialogTitle><DialogDescription>{task ? `Créée par ${recipient(task.created_by)}, modifiée ${ago(task.updated)}` : "L'agent choisi est prévenu dès que la tâche est prête à être traitée."}</DialogDescription></DialogHeader>
+  const reading = !!task && tab === "changes", col = task && COLS.find((c) => c.id === task.status);
+  const form = (
+    <>
         <form id="task" className="relative -mx-1 grid min-h-0 gap-4 overflow-y-auto px-1 pb-1" onSubmit={(e) => { e.preventDefault(); save(); }}>
           <Field label="Titre">{(id) => <Input id={id} autoFocus={!task} value={d.title} onChange={(e) => put({ title: e.target.value })} />}</Field>
           <Field label="Détails">{(id) => <Textarea id={id} rows={5} className="min-h-28 max-h-64" value={d.details} onChange={(e) => put({ details: e.target.value })} placeholder="Ce qui est attendu, les fichiers concernés, comment vérifier" />}</Field>
@@ -115,6 +129,22 @@ export function TaskDialog({ task, assignee, open, onClose }: { task: Task | nul
           <Button variant="ghost" onClick={onClose}>Annuler</Button>
           <Button type="submit" form="task" disabled={busy || !d.title.trim() || !d.assignee}>{task ? "Enregistrer" : "Créer la tâche"}</Button>
         </DialogFooter>
+    </>
+  );
+  return (
+    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className={cn("flex max-h-[90dvh] flex-col", reading ? "h-[90dvh] max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none max-sm:border-0 max-sm:p-4 sm:max-w-[min(1180px,calc(100vw-3rem))]" : "sm:max-w-xl")}>
+        {task ? (
+          <>
+            <DialogHeader className="pr-6 text-left"><DialogTitle className="text-pretty leading-snug [overflow-wrap:anywhere]">{task.title}</DialogTitle>
+              <DialogDescription className="flex flex-wrap items-center gap-x-2.5 gap-y-1"><span className="font-mono">#{task.id}</span><span className="flex items-center gap-1.5"><span className={cn("size-2 rounded-full", col!.dot)} />{col!.label}</span>{task.assignee && <span className="flex items-center gap-1.5"><AgentAvatar name={task.assignee} size={14} />{displayName(task.assignee)}</span>}<span>modifiée {ago(task.updated)}</span></DialogDescription></DialogHeader>
+            <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-4">
+              <TabsList><TabsTrigger value="changes">Modifications</TabsTrigger><TabsTrigger value="details">Détails</TabsTrigger></TabsList>
+              <TabsContent value="changes" className="flex min-h-0 flex-col gap-4">{open && reading && <ReviewPane key={task.id} task={task} onClose={onClose} />}</TabsContent>
+              <TabsContent value="details" className="flex min-h-0 flex-col gap-4">{form}</TabsContent>
+            </Tabs>
+          </>
+        ) : <><DialogHeader><DialogTitle>Nouvelle tâche</DialogTitle><DialogDescription>L'agent choisi est prévenu dès que la tâche est prête à être traitée.</DialogDescription></DialogHeader>{form}</>}
       </DialogContent>
     </Dialog>
   );
@@ -123,6 +153,7 @@ export function TaskDialog({ task, assignee, open, onClose }: { task: Task | nul
 export function Board({ onOpenContract }: { onOpenContract: (k: string) => void }) {
   const tasks = useStore((s) => s.tasks);
   const project = useStore((s) => s.project);
+  const auto = useStore((s) => !!s.project && s.hub?.projectInfo[s.project]?.review === "auto");
   const [over, setOver] = useState<TaskStatus | null>(null);
   const [edit, setEdit] = useState<{ open: boolean; id: number | null }>({ open: false, id: null });
   const [who, setWho] = useState("");
@@ -138,7 +169,8 @@ export function Board({ onOpenContract }: { onOpenContract: (k: string) => void 
         <>
           <div className="flex shrink-0 flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
             <span className="text-[13px] text-muted-foreground">{open} ouverte{open > 1 ? "s" : ""}, {tasks.length - open} terminée{tasks.length - open > 1 ? "s" : ""}</span>
-            <div className="ml-auto w-44"><Pick label="Filtrer par agent" value={who} onChange={setWho} options={[{ id: "", label: "Tous les agents" }, ...people.map((p) => ({ id: p, label: displayName(p) }))]} /></div>
+            <div className="ml-auto" title="Avant de passer en « Terminé », chaque tâche est relue. Un problème grave repart une fois à l'agent, puis tu tranches. Compte une session courte de plus par tâche."><Toggle label="Relecture automatique" checked={auto} onChange={(on) => run(actions.updateProject(project!, { review: on ? "auto" : "" }), on ? "Chaque tâche sera relue avant d'être terminée." : "Relecture à la demande.")} /></div>
+            <div className="w-44"><Pick label="Filtrer par agent" value={who} onChange={setWho} options={[{ id: "", label: "Tous les agents" }, ...people.map((p) => ({ id: p, label: displayName(p) }))]} /></div>
             {add}
           </div>
           <div className="flex min-h-0 flex-1 snap-x gap-3 overflow-x-auto px-4 pb-4 sm:snap-none sm:px-6">
@@ -147,7 +179,7 @@ export function Board({ onOpenContract }: { onOpenContract: (k: string) => void 
               return (
                 <section key={c.id} aria-label={c.label} onDragOver={(e) => { e.preventDefault(); setOver(c.id); }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }}
                   onDrop={(e) => { e.preventDefault(); setOver(null); drop(Number(e.dataTransfer.getData("text/task")), c.id); }}
-                  className={cn("flex w-[80vw] shrink-0 snap-center flex-col rounded-xl bg-muted/60 transition-colors sm:w-56 sm:flex-1 sm:min-w-56", over === c.id && "bg-primary/10")}>
+                  className={cn("flex w-[80vw] shrink-0 snap-center flex-col rounded-xl bg-muted/60 transition-colors sm:w-52 sm:flex-1 sm:min-w-52", over === c.id && "bg-primary/10")}>
                   <h3 className="flex items-center gap-2 px-3 py-2.5 text-[13px] font-medium"><span className={cn("size-2 rounded-full", c.dot)} />{c.label}<span className="ml-auto font-normal text-muted-foreground">{items.length}</span></h3>
                   <div className="flex min-h-16 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2">
                     {items.map((t) => <Card key={t.id} t={t} all={tasks} onOpen={() => setEdit({ open: true, id: t.id })} onContract={onOpenContract} />)}

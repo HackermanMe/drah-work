@@ -267,7 +267,7 @@ server.registerTool("bridge_history", {
 });
 
 server.registerTool("bridge_task", {
-  description: "Kanban board of your project, watched live by the user. add: new card (assignee defaults to you; assigning a teammate notifies them; depends_on = ids of cards that must be done first: the card is delivered to its assignee only once they are). list: open cards (all=true to include done). update: status (todo|doing|review|blocked|done), title, details, assignee. Moving a card to done automatically notifies the owners of cards it was blocking. contract = key of the bridge_note the card implements: it is sent with the card, and its owner is notified automatically when it changes.",
+  description: "Kanban board of your project, watched live by the user. add: new card (assignee defaults to you; assigning a teammate notifies them; depends_on = ids of cards that must be done first: the card is delivered to its assignee only once they are). list: open cards (all=true to include done). update: status (todo|doing|review|blocked|done), title, details, assignee. Moving a card to done automatically notifies the owners of cards it was blocking. comment = short answer to a review, sent with status review. contract = key of the bridge_note the card implements: it is sent with the card, and its owner is notified automatically when it changes.",
   inputSchema: {
     action: z.enum(["add", "list", "update"]),
     id: z.number().optional(),
@@ -277,9 +277,10 @@ server.registerTool("bridge_task", {
     status: z.enum(["todo", "doing", "review", "blocked", "done"]).optional(),
     depends_on: z.array(z.number()).optional(),
     contract: z.string().optional().describe("Key of the contract note this card implements"),
+    comment: z.string().max(2000).optional().describe("With status=review after a review: what you fixed, what you reject and why"),
     all: z.boolean().optional(),
   },
-}, async ({ action, id, title, details, assignee, status, depends_on, contract, all }) => {
+}, async ({ action, id, title, details, assignee, status, depends_on, contract, comment, all }) => {
   const p = project();
   if (!p) return fail("Rejoins d'abord un projet (bridge_profile project=...).");
   if (action === "list") {
@@ -295,13 +296,14 @@ server.registerTool("bridge_task", {
     return text(`Tâche #${t.id} créée pour ${who}.${waitingOn.length ? ` Elle lui sera livrée quand ${waitingOn.map((d) => `#${d.id}`).join(", ")} sera terminée.` : ""}`);
   }
   if (!id) return fail("id requis.");
-  const patch = Object.fromEntries(Object.entries({ title, details, assignee, status, depends_on, contract }).filter(([, v]) => v !== undefined));
+  const patch = Object.fromEntries(Object.entries({ title, details, assignee, status, depends_on, contract, comment }).filter(([, v]) => v !== undefined));
   if (assignee && assignee !== ME && !store.agent(assignee)) return fail(`Agent inconnu : ${assignee}`);
   const r = store.changeTask(p, id, patch, ME);
   if (!r) return fail(`Tâche #${id} introuvable.`);
   const { task: t, unblocked } = r;
+  if (r.reviewing) return text(`Tâche #${id} en relecture automatique. N'attends pas : les corrections éventuelles t'arriveront comme un message, et elle passera seule en « done » si tout va bien.`);
   const extra = unblocked.length ? ` Débloquées et annoncées : ${unblocked.map((u) => `#${u.id} (${u.assignee})`).join(", ")}.` : "";
-  if (status === "done" && t.created_by && t.created_by !== ME && t.created_by !== "user" && !store.agent(t.created_by)?.lead)
+  if (t.status === "done" && status === "done" && t.created_by && t.created_by !== ME && t.created_by !== "user" && !store.agent(t.created_by)?.lead)
     return text(`Tâche #${id} terminée.${extra} Préviens ${t.created_by} (bridge_send type done) avec ce qui a été fait et comment le vérifier.`);
   return text(`Tâche #${id} mise à jour.${extra}`);
 });

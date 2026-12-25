@@ -19,7 +19,8 @@ export const tint = (name: string) => {
 };
 // Monogramme : début du dernier segment du nom (boutique-backend → BA), distinct entre agents d'un même projet.
 export const monogram = (name: string) => (name === "user" ? "Toi" : (name.split(/[-_]/).filter(Boolean).pop() || name).slice(0, 2).toUpperCase());
-export const displayName = (name: string) => (name === "user" ? "Toi" : agentOf(name)?.label || name);
+export const displayName = (name: string) => (name === "user" ? "Toi" : name === "relecteur" ? "Relecteur" : agentOf(name)?.label || name);
+export const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`;
 export const recipient = (name: string) => (name === "user" ? "toi" : name === "all" ? "tous" : displayName(name));
 export const ENGINE_LABEL: Record<string, string> = { gemini: "Gemini", codex: "Codex" };
 

@@ -17,7 +17,7 @@ export const TOKEN = fs.existsSync(TOKEN_FILE) ? fs.readFileSync(TOKEN_FILE, "ut
 export async function call(route, body, timeoutMs = 10_000) {
   const r = await fetch(`http://127.0.0.1:${PORT}${route}`, {
     method: body === undefined ? "GET" : "POST",
-    headers: { "content-type": "application/json", "x-bridge-token": TOKEN },
+    headers: { connection: "close", "content-type": "application/json", "x-bridge-token": TOKEN },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(timeoutMs),
   });

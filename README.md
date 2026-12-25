@@ -1,7 +1,7 @@
 # Agent Bridge
 
-Une équipe d'agents Claude Code, un par projet ou microservice, pilotée depuis une interface web.
-Tu soumets un problème, un chef d'équipe (Opus) le découpe en tâches sur un tableau kanban, les agents se les répartissent, se posent des questions au lieu d'inventer, et tu regardes tout en direct.
+Fini le copier-coller entre ton agent backend et ton agent frontend. Chaque projet garde son agent Claude Code, ils se mettent d'accord sur un contrat d'API, et le code des deux côtés est vérifié avant que tu l'acceptes.
+Pour un gros sujet, un chef d'équipe le découpe en tâches sur un tableau kanban ; les agents se posent des questions au lieu d'inventer, et tu suis tout en direct depuis une interface web.
 
 ## Installation
 
@@ -23,13 +23,27 @@ Le serveur MCP n'est déclaré que dans les dossiers membres d'un projet (scope 
 2. **Agents** : « Lancer un agent », choisis un dossier récent ou colle son chemin, un modèle et un mode d'autorisations. Le bouton + de l'équipe rattache aussi un agent existant sans projet.
 3. **Travail** : écris directement à tes agents avec @, ils se posent leurs questions et se renvoient leurs erreurs sans toi. À partir de trois agents, « Soumettre un problème » : le chef d'équipe crée les tâches, assigne les agents et suit l'avancement.
 4. **Suivi** : vues Discussion, Mind map, Tableau, Notes, Activité. L'équipe reste visible à gauche avec l'action en cours de chaque agent. Une tâche à l'arrêt propose « Relancer ».
-5. **Autorisations** : en mode « demander », chaque action sensible apparaît en bandeau en haut de l'écran, tous projets confondus, ou sur Telegram avec deux boutons.
-6. **Contrôles** : clique un agent (ou Ctrl+.) pour l'interrompre, le mettre en pause, le redémarrer, vider sa conversation, ouvrir son dossier, lui écrire et régler son modèle, ses autorisations, son effort, sa limite de contexte, son budget et son rôle.
-7. **Réglages** (en bas à gauche) : thème, pause automatique des agents inactifs, modèle du chef, valeurs par défaut des nouveaux agents, Telegram, machines reliées, arrêt du démon.
+5. **Relecture** : ouvre une tâche du tableau pour voir ce qui a changé, la faire relire, l'accepter ou la renvoyer.
+6. **Autorisations** : en mode « demander », chaque action sensible apparaît en bandeau en haut de l'écran, tous projets confondus, ou sur Telegram avec deux boutons.
+7. **Contrôles** : clique un agent (ou Ctrl+.) pour l'interrompre, le mettre en pause, le redémarrer, vider sa conversation, ouvrir son dossier, lui écrire et régler son modèle, ses autorisations, son effort, sa limite de contexte, son budget et son rôle.
+8. **Réglages** (en bas à gauche) : thème, pause automatique des agents inactifs, modèle du chef, relecteur, valeurs par défaut des nouveaux agents, Telegram, machines reliées, arrêt du démon.
 
 ### Mind map
 
 Le projet au centre, ses agents autour, leurs tâches en branches, les contrats en dessous ; elle se met à jour en direct. Survole un élément pour voir ce qui lui est lié, clique pour l'ouvrir, glisse une tâche sur un autre agent pour la lui confier (sur téléphone, change l'agent en ouvrant la tâche).
+
+### Relire le travail d'un agent
+
+Ouvre une tâche dans le Tableau : l'onglet Modifications montre les fichiers changés depuis le début de la tâche, y compris ceux qui ne sont pas commités.
+
+- **Commenter** : clique un numéro de ligne, écris ta remarque, puis « Renvoyer ». L'agent reçoit tout en un seul message.
+- **Relire** : une session courte, en lecture seule, cherche ce qui casse (5 problèmes au plus, chacun avec un cas concret). Tu décoches ceux que tu ne retiens pas.
+- **Relecture automatique** (interrupteur du Tableau, désactivé par défaut) : chaque tâche rendue est relue. Rien de grave, elle passe en « Terminé ». Un problème grave repart une seule fois à l'agent, puis c'est toi qui tranches.
+- **Vérifier le code** (sur un contrat, dans Notes) : compare le contrat avec le code des services qui l'utilisent et liste les écarts. « Faire corriger par les agents » crée une tâche par service concerné.
+
+Le relecteur se choisit dans Réglages → Agents (Sonnet par défaut) ; son coût s'ajoute à celui de l'agent relu. Compte quelques centimes pour une petite tâche, davantage pour une grosse, avec un plafond de 2 $ par relecture. Codex n'est pas proposé sous Windows, où une relecture prend plus de 3 minutes.
+
+Il faut un dépôt git, mais rien n'y est écrit : l'état de départ est gardé 30 jours dans `~/.agent-bridge/snapshots`. Les fichiers ignorés par git et les secrets courants (`.env`, clés privées) en sont exclus.
 
 ### Personnalisation
 
@@ -140,6 +154,6 @@ Les données sont dans `~/.agent-bridge`.
 
 ```bash
 npm run build      # construit ui/dist (React, Vite, Tailwind)
-npm test           # tests e2e et de charge
+npm test           # tests e2e, de charge et de relecture
 npm run test:live  # test avec de vrais agents (coûte environ 0,7 $)
 ```

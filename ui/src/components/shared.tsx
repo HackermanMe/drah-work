@@ -78,7 +78,7 @@ export function Pick({ id, value, onChange, options, placeholder, disabled, labe
 export function Toggle({ label, hint, checked, onChange, disabled }: { label: string; hint?: ReactNode; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   const id = useId();
   return (
-    <div className="flex items-start gap-3">
+    <div className={cn("flex gap-3", hint ? "items-start" : "items-center")}>
       <div className="grid flex-1 gap-1"><Label htmlFor={id}>{label}</Label>{hint && <p className="text-[12.5px] text-muted-foreground">{hint}</p>}</div>
       <Switch id={id} checked={checked} onCheckedChange={onChange} disabled={disabled} />
     </div>

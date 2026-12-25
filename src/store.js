@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import * as scope from "./scope.js";
+import { diff, snapshot, tally } from "./git.js";
 
 export const DIR = process.env.BRIDGE_DIR || path.join(os.homedir(), ".agent-bridge");
 const LOG = path.join(DIR, "messages.jsonl");
@@ -13,6 +14,8 @@ const TASKS = path.join(DIR, "tasks");
 export const WAITERS = path.join(DIR, "waiters");
 const PROJECTS = path.join(DIR, "projects.json");
 for (const d of [DIR, AGENTS, CURSORS, NOTES, TASKS, WAITERS]) fs.mkdirSync(d, { recursive: true });
+
+export const REVIEWER = "relecteur"; // expéditeur des relectures automatiques : ce n'est pas un agent
 
 const HEARTBEAT_STALE_MS = 60_000;
 const LOOP_WINDOW_MS = 10 * 60_000;
@@ -120,7 +123,7 @@ export function resolveName(cwd) {
   if (mine) return mine.name;
   const all = agents();
   const base = slug(path.basename(cwd));
-  const taken = (n) => ["user", "all", "tous", "moi"].includes(n) || all.some((a) => a.name === n);
+  const taken = (n) => ["user", "all", "tous", "moi", REVIEWER].includes(n) || all.some((a) => a.name === n);
   if (!taken(base)) return base;
   const withParent = `${slug(path.basename(path.dirname(cwd)))}-${base}`;
   if (!taken(withParent)) return withParent;
@@ -192,7 +195,7 @@ export function updateProject(project, patch) {
   const p = slug(project);
   return mutate(PROJECTS, {}, (all) => (all[p] ? { ...Object.assign(all[p], patch) } : null));
 }
-export const projectInfo = (project) => { const { label = "", color = "", icon = "", instructions = "" } = projects()[project] || {}; return { label, color, icon, instructions }; };
+export const projectInfo = (project) => { const { label = "", color = "", icon = "", instructions = "", review = "" } = projects()[project] || {}; return { label, color, icon, instructions, review }; };
 
 // Un dossier n'appartient qu'à un projet à la fois.
 export function joinProject(project, cwd) {
@@ -465,11 +468,19 @@ export function openDeps(project, t, all = tasks(project)) {
 
 const cardText = (project, t) => `tâche #${t.id} : ${t.title}${t.details ? `\n${t.details}` : ""}${t.contract ? `\n\n${contractText(project, t.contract)}` : ""}`;
 
+// Dossier dans lequel la tâche est faite, s'il est sur cette machine.
+const workFolder = (t) => { const a = t.assignee && agent(t.assignee); return a && !a.remote && !a.lead ? a.cwd : null; };
+const photo = (t) => { const tree = snapshot(workFolder(t)); return tree && { tree, at: new Date().toISOString() }; };
+// Photo du dossier avant que l'agent commence : elle permet de montrer ensuite ce que la tâche a changé.
+const markStart = (project, t) => { const base = photo(t); if (base) updateTask(project, t.id, { base }); };
+
 // Livre une tâche à son agent, sauf si elle attend encore d'autres tâches : le réveiller pour lui dire
 // d'attendre coûterait un tour complet. Il la recevra, contrat à jour compris, quand elle sera prête.
 export function announceTask(project, t, by) {
   const waiting = openDeps(project, t);
-  if (!waiting.length && t.assignee && t.assignee !== by && t.status !== "done")
+  if (waiting.length || !t.assignee || t.status === "done") return waiting;
+  markStart(project, t);
+  if (t.assignee !== by)
     send({ from: by, to: [t.assignee], type: "request", auto: true, project, text: `Nouvelle ${cardText(project, t)}` });
   return waiting;
 }
@@ -480,6 +491,7 @@ export function notifyUnblocked(project, done, by, how = "terminée") {
   const ready = all.filter((x) => ["todo", "blocked"].includes(x.status) && (x.depends_on || []).map(Number).includes(done.id) && !openDeps(project, x, all).length);
   for (const x of ready) {
     if (x.status === "blocked") updateTask(project, x.id, { status: "todo" });
+    markStart(project, x);
     if (x.assignee && x.assignee !== by) send({ from: by, to: [x.assignee], type: "request", auto: true, project,
       text: `La tâche #${done.id} « ${done.title} » est ${how} : tu peux commencer ta ${cardText(project, x)}` });
   }
@@ -488,11 +500,33 @@ export function notifyUnblocked(project, done, by, how = "terminée") {
 
 // Modifie une tâche et prévient qui de droit : nouvel assigné, et tâches débloquées si elle vient de se terminer.
 export function changeTask(project, id, patch, by) {
-  const before = tasks(project).find((x) => x.id === Number(id));
-  const task = before && updateTask(project, id, patch);
+  const all = tasks(project), before = all.find((x) => x.id === Number(id));
+  if (!before) return null;
+  const to = patch.status !== before.status && patch.status;
+  // Il commence seulement maintenant : ce qu'il a fait entre-temps pour une autre tâche n'appartient pas à celle-ci.
+  if (to === "doing" && ["todo", "blocked"].includes(before.status) && (!before.base || all.some((x) => x.id !== before.id && x.assignee === before.assignee && (x.status === "doing" || x.updated > before.base.at)))) {
+    const base = photo(before);
+    if (base) patch = { ...patch, base };
+  }
+  if ((to === "done" || to === "review") && by !== REVIEWER) patch = finish(project, before, patch, by);
+  const task = updateTask(project, id, patch);
   if (!task) return null;
   if (patch.assignee && patch.assignee !== before.assignee) announceTask(project, task, by);
-  return { task, unblocked: task.status === "done" && before.status !== "done" ? notifyUnblocked(project, task, by) : [] };
+  return { task, reviewing: ["queued", "running"].includes(task.review?.state), unblocked: task.status === "done" && before.status !== "done" ? notifyUnblocked(project, task, by) : [] };
+}
+
+// Travail rendu : on garde ce qui a changé, et le relecteur passe avant « Terminé » si le projet l'a choisi
+// ou si la tâche revient d'une correction. L'utilisateur, lui, termine une tâche quand il veut.
+function finish(project, t, patch, by) {
+  if (by !== "user" && ["queued", "running"].includes(t.review?.state)) return { ...patch, status: "review" };
+  const cwd = workFolder(t), d = cwd && diff(cwd, t.base?.tree, null);
+  if (!d) return patch;
+  const out = { ...patch, end: { tree: d.tree, at: new Date().toISOString() }, changes: tally(d.files) };
+  const { sent, asked, manual } = t.review || {};
+  if (by === "user" || !(sent || (projectInfo(project).review === "auto" && !asked && d.files.length))) return out;
+  // Ce code exact a déjà été relu et l'agent n'y a rien changé : ne pas payer une deuxième fois.
+  if (!sent && t.review?.state === "done" && t.review.tree === d.tree) return { ...out, status: manual ? "review" : "done" };
+  return { ...out, status: "review", review: { ...(sent ? t.review : {}), state: "queued", round: sent ? 2 : 1, sent: false, ...(manual ? { manual } : {}) } };
 }
 
 export function deleteTask(project, id) {
@@ -510,7 +544,7 @@ export function noteList(project) {
   return fs.readdirSync(d).filter((f) => f.endsWith(".md")).map((f) => {
     const key = f.slice(0, -3);
     const st = fs.statSync(path.join(d, f));
-    return { key, size: st.size, updated: st.mtime.toISOString(), by: meta[key]?.by || null, v: meta[key]?.v || 1 };
+    return { key, size: st.size, updated: st.mtime.toISOString(), by: meta[key]?.by || null, v: meta[key]?.v || 1, check: meta[key]?.check || null };
   }).sort((a, b) => b.updated.localeCompare(a.updated));
 }
 
@@ -526,6 +560,9 @@ export function noteSet(project, key, content, by = null) {
   mutate(path.join(d, "_meta.json"), {}, (meta) => { meta[k] = { by, at: new Date().toISOString(), v: (meta[k]?.v || 0) + 1 }; });
   return k;
 }
+
+// Résultat de la dernière vérification du contrat. Une nouvelle version du contrat l'efface.
+export const noteCheck = (project, key, check) => mutate(path.join(notesDir(project), "_meta.json"), {}, (meta) => { if (meta[slug(key)]) meta[slug(key)].check = check; });
 
 export const noteVersion = (project, key) => readJson(path.join(notesDir(project), "_meta.json"), {})[slug(key)]?.v || 0;
 
@@ -586,7 +623,7 @@ export function activity(name, limit = 200) {
 // ---------- Réglages de l'interface : valeurs par défaut des nouveaux agents, chef d'équipe, pause automatique ----------
 
 const SETTINGS = path.join(DIR, "settings.json");
-const DEFAULTS = { defaults: { model: "claude-sonnet-5-6", permissionMode: "auto", effort: "", autocompact: 0, light: false }, leadModel: "claude-opus-5-6", idleMinutes: 0 };
+const DEFAULTS = { defaults: { model: "claude-sonnet-5-6", permissionMode: "auto", effort: "", autocompact: 0, light: false }, leadModel: "claude-opus-5-6", reviewModel: "claude-sonnet-5-6", idleMinutes: 0 };
 export function settings() {
   let s = {};
   try { s = readJson(SETTINGS, {}); } catch { /* fichier corrompu : valeurs par défaut */ }

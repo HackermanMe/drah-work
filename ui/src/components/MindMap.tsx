@@ -10,6 +10,7 @@ import { actions, useStore, type Agent, type Note } from "@/lib/api";
 import { displayName, isActive, openQuestions, projectLabel, STATUS, tint } from "@/lib/util";
 import { ProjectTile } from "./Appearance";
 import { COLS, TaskDialog, waitingFor } from "./Board";
+import { isReviewing, ReviewBadge } from "./Review";
 import { AgentAvatar, Empty, IconAction, run } from "./shared";
 
 type Data = { kind: "project" | "agent" | "task" | "note" | "done"; side: 1 | -1 | 0; dim?: boolean; drop?: boolean; content: ReactNode };
@@ -98,7 +99,7 @@ function Map({ onAgent, onContract, onLaunch, onQuestion }: Props) {
           place(tid, "task", side, X.task, ty, (
             <button className={cn(press, "block px-3 py-2")} onClick={() => setEdit({ open: true, id: t.id })}>
               <span className="block truncate text-[13px] font-medium">{t.title}</span>
-              <span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted-foreground"><span className={cn("size-2 shrink-0 rounded-full", col.dot)} /><span className={cn("truncate", !waits.length && "shrink-0")}>{waits.length ? `Attend ${waits.map((w) => w.title).join(", ")}` : col.label}</span>{!waits.length && t.contract && <span className="ml-auto flex min-w-0 items-center gap-1"><FileText size={11} className="shrink-0" /><span className="truncate font-mono text-[11.5px]">{t.contract}</span></span>}</span>
+              <span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted-foreground"><span className={cn("size-2 shrink-0 rounded-full", col.dot)} /><span className={cn("truncate", !waits.length && "shrink-0")}>{waits.length ? `Attend ${waits.map((w) => w.title).join(", ")}` : (t.status === "review" || isReviewing(t)) && t.review?.state ? <ReviewBadge t={t} /> : col.label}</span>{!waits.length && t.contract && <span className="ml-auto flex min-w-0 items-center gap-1"><FileText size={11} className="shrink-0" /><span className="truncate font-mono text-[11.5px]">{t.contract}</span></span>}</span>
             </button>
           ), true);
           links.push({ id: tid, source: id, sourceHandle: "out", target: tid, targetHandle: "in", style: { stroke: tint(b.name), strokeWidth: 1.5 } });
@@ -118,10 +119,10 @@ function Map({ onAgent, onContract, onLaunch, onQuestion }: Props) {
     // Contrats et notes : colonne centrale, sous le projet. Un contrat attendu mais pas écrit apparaît en pointillés.
     const keys: { key: string; note?: Note }[] = [...notes.map((n) => ({ key: n.key, note: n })), ...[...new Set(open.map((t) => t.contract).filter((k): k is string => !!k && !notes.some((n) => n.key === k)))].map((key) => ({ key }))];
     keys.forEach(({ key, note }, i) => {
-      const id = `n:${key}`;
+      const id = `n:${key}`, gaps = note?.check?.gaps?.length ?? 0;
       place(id, "note", 0, -W.note / 2, 70 + i * 56, (
         <button className={cn(press, "flex items-center gap-2 px-3 py-2")} onClick={() => onContract(key)}>
-          <FileText size={15} className="shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 truncate font-mono text-[12.5px]">{key}</span><span className={cn("text-[12px] text-muted-foreground", !note && "text-signal")}>{note ? `v${note.v}` : "à écrire"}</span>
+          <FileText size={15} className="shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 truncate font-mono text-[12.5px]">{key}</span><span className={cn("text-[12px] text-muted-foreground", (!note || gaps > 0) && "text-signal")}>{!note ? "à écrire" : gaps ? `${gaps} écart${gaps > 1 ? "s" : ""}` : `v${note.v}`}</span>{note?.check?.state === "done" && !gaps && <CheckCheck size={13} className="shrink-0 text-ok" aria-label="Code vérifié" />}
         </button>
       ));
       links.push({ id, source: "project", sourceHandle: "b", target: id, targetHandle: "in", style: { stroke: "var(--input)", strokeWidth: 1.5 } });
