@@ -309,14 +309,15 @@ export function mentionsIn(text, project) {
     const n = raw.toLowerCase().replace(/-+$/, "");
     if (n === "all" || n === "tous") { if (project) for (const a of all) if (a.project === project) out.add(a.name); }
     else if (n === "user" || n === "moi") out.add("user");
-    else if (all.some((a) => a.name === n)) out.add(n);
+    else { const a = all.find((x) => x.name === n) || all.find((x) => x.label && slug(x.label) === n); if (a) out.add(a.name); } // nom technique, ou nom affiché
   }
   return [...out];
 }
 
 // quiet : destinataires déjà servis autrement (réponse /btw rendue directement) — visibles dans le fil, sans réveil.
 // wake : seuls ces destinataires sont réveillés, les autres liront le message à leur prochain tour.
-const MORE = ["on", "off", "choice", "until", "wake", "voice", "advice"];
+// about : tâche ou contrat annoncé, que l'interface résume en une ligne au lieu d'afficher tout le texte. via : écrit depuis Telegram.
+const MORE = ["on", "off", "choice", "until", "wake", "voice", "advice", "about", "via"];
 export function send({ from, to, text, type = "request", reply_to = null, skills = [], files = [], project = null, quiet = [], btw = false, by = null, options = [], auto = false, ...more }) {
   const recipients = [...new Set([...[].concat(to || []), ...(quiet.length || !isTalk({ type }) || type === "vote" ? [] : mentionsIn(text, project))])].filter((t) => t && t !== from);
   const msg = { id: nextId(), ts: new Date().toISOString(), project, from, to: recipients, type, text,
@@ -337,14 +338,14 @@ const EMOJI = /^(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}[\uFE0F\u{
 export const isEmoji = (s) => EMOJI.test(s || "");
 
 // Réagit à un message. L'auteur le voit à son prochain tour, personne n'est réveillé.
-// toggle : un deuxième clic retire la réaction (interface) ; sans lui, réagir deux fois ne fait rien (agents).
-export function react({ from, on, emoji, toggle = false, by = null }) {
+// toggle : un deuxième clic retire la réaction (interface) ; sans lui, réagir deux fois ne fait rien (agents). off : la retire si elle y est (Telegram).
+export function react({ from, on, emoji, toggle = false, off = false, by = null }) {
   const all = allMessages(), m = all.find((x) => x.id === Number(on));
   if (!m || !isTalk(m)) throw new Error("Message introuvable.");
   if (!isEmoji(emoji)) throw new Error("Une réaction est un seul émoji.");
   const last = all.findLast((x) => x.type === "react" && x.on === m.id && x.from === from && x.text === emoji);
   const active = !!last && !last.off;
-  if (active && !toggle) return last;
+  if (active ? !toggle && !off : off) return last;
   return send({ from, to: [m.from], type: "react", text: emoji, on: m.id, project: m.project, wake: [], by, ...(active ? { off: true } : {}) });
 }
 
@@ -465,7 +466,7 @@ export function formatDelivery(name, msgs) {
     const asked = m.from === "user" && m.reply_to ? allMessages().find((x) => x.id === m.reply_to && x.type === "help") : null;
     const from = m.from === "user" ? (m.by ? `l'humain ${m.by}` : "l'utilisateur (humain)") : m.from;
     const extra = [m.reply_to && `réponse à ton message #${m.reply_to}${asked ? ` « ${clip(asked.text.replace(/\s+/g, " "), 160)} »` : ""}`, m.skills?.length && `skills à utiliser : ${m.skills.join(", ")}`,
-      m.voice && "note vocale transcrite automatiquement : un mot peut être mal reconnu", m.files?.length && `fichiers joints (ouvre-les avec l'outil Read, les images s'affichent) : ${m.files.join(", ")}`,
+      m.voice && "note vocale transcrite automatiquement : un mot peut être mal reconnu", m.via === "telegram" && "écrit depuis son téléphone : réponds court", m.files?.length && `fichiers joints (ouvre-les avec l'outil Read, les images s'affichent) : ${m.files.join(", ")}`,
       m.to.length > 1 && `aussi envoyé à : ${m.to.filter((t) => t !== name).join(", ")}`]
       .filter(Boolean).join(" ; ");
     const urgent = m.btw && m.type === "question"
@@ -546,7 +547,7 @@ export function announceTask(project, t, by) {
   if (waiting.length || !t.assignee || t.status === "done") return waiting;
   markStart(project, t);
   if (t.assignee !== by)
-    send({ from: by, to: [t.assignee], type: "request", auto: true, project, text: `Nouvelle ${cardText(project, t)}` });
+    send({ from: by, to: [t.assignee], type: "request", auto: true, project, about: { task: t.id }, text: `Nouvelle ${cardText(project, t)}` });
   return waiting;
 }
 
@@ -557,7 +558,7 @@ export function notifyUnblocked(project, done, by, how = "terminée") {
   for (const x of ready) {
     if (x.status === "blocked") updateTask(project, x.id, { status: "todo" });
     markStart(project, x);
-    if (x.assignee && x.assignee !== by) send({ from: by, to: [x.assignee], type: "request", auto: true, project,
+    if (x.assignee && x.assignee !== by) send({ from: by, to: [x.assignee], type: "request", auto: true, project, about: { task: x.id, after: done.id },
       text: `La tâche #${done.id} « ${done.title} » est ${how} : tu peux commencer ta ${cardText(project, x)}` });
   }
   return ready;
@@ -694,7 +695,7 @@ export function notifyContractChange(project, key, by) {
   // Seules les lignes modifiées sont envoyées quand c'est nettement plus court que le contrat entier.
   const full = contractText(project, k), d = noteDiff(project, k), patch = d?.from ? patchText(d.lines) : "";
   const short = patch && patch.length < full.length * 0.6;
-  send({ from: by || SYSTEM, to: who, type: "request", auto: true, project, text: `Le contrat a changé. Adapte ton travail.\n\n${short ? `Contrat « ${k} » v${d.v}, lignes modifiées depuis la v${d.from} (en entier : bridge_note get ${k}) :\n\`\`\`diff\n${patch}\n\`\`\`` : full}` });
+  send({ from: by || SYSTEM, to: who, type: "request", auto: true, project, about: { note: k, v: noteVersion(project, k) }, text: `Le contrat a changé. Adapte ton travail.\n\n${short ? `Contrat « ${k} » v${d.v}, lignes modifiées depuis la v${d.from} (en entier : bridge_note get ${k}) :\n\`\`\`diff\n${patch}\n\`\`\`` : full}` });
   return who;
 }
 

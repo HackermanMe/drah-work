@@ -132,7 +132,7 @@ function outbound(projects, { offset, since }) {
     ...(m.options ? { options: m.options } : {}), ...(m.auto ? { auto: true } : {}),
     ...(m.btw ? { btw: true } : {}), ...(m.quiet ? { quiet: m.quiet.map((q) => outUser(q, me)) } : {}),
     ...(m.on ? { on: localToRid.get(m.on) || m.on } : {}), ...(m.off ? { off: true } : {}), ...(m.advice ? { advice: true } : {}), ...(Number.isInteger(m.choice) ? { choice: m.choice } : {}),
-    ...(m.until ? { until: m.until } : {}), ...(m.wake ? { wake: m.wake.map((w) => outUser(w, me)) } : {}), ...pack(m),
+    ...(m.until ? { until: m.until } : {}), ...(m.wake ? { wake: m.wake.map((w) => outUser(w, me)) } : {}), ...(m.about ? { about: m.about } : {}), ...pack(m),
   }));
   const agents = store.agents().filter((a) => !a.remote && projects.includes(a.project)).map((a) => ({
     name: a.name, project: a.project, role: a.role || "", stack: a.stack || "", status: a.status, now: a.now || "", engine: a.engine || "claude", lead: !!a.lead,
@@ -180,6 +180,7 @@ function ingest(peer, projects, ev) {
       ...(m.btw ? { btw: true } : {}), ...(Array.isArray(m.quiet) ? { quiet: m.quiet.slice(0, 50).map((q) => inUser(name(q), me, peer)) } : {}),
       ...(m.on ? { on: ridToLocal.get(m.on) || m.on } : {}), ...(m.off ? { off: true } : {}), ...(m.advice ? { advice: true } : {}), ...(Number.isInteger(m.choice) ? { choice: m.choice } : {}),
       ...(m.until ? { until: clip(m.until, 40) } : {}), ...(Array.isArray(m.wake) ? { wake: m.wake.slice(0, 50).map((w) => inUser(name(w), me, peer)) } : {}), ...(files.length ? { files } : {}),
+      ...(Number(m.about?.task) ? { about: { task: Number(m.about.task), ...(Number(m.about.after) ? { after: Number(m.about.after) } : {}) } } : m.about?.note ? { about: { note: store.slug(clip(m.about.note, 80)), v: Number(m.about.v) || 1 } } : {}),
     });
     ridToLocal.set(m.rid, msg.id); localToRid.set(msg.id, m.rid);
   }

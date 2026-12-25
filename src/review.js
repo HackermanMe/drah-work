@@ -4,7 +4,8 @@ import { spawn } from "node:child_process";
 import * as store from "./store.js";
 import * as runtime from "./runtime.js";
 import { diff, prune, snapshot, tally } from "./git.js";
-import { createParser, reviewCommand } from "./engines.js";
+import { createParser, engineOf, reviewCommand } from "./engines.js";
+import * as usage from "./usage.js";
 
 const ME = store.REVIEWER;
 const MAX_RUNNING = 2;
@@ -89,6 +90,7 @@ function read(id, { cwd, dirs = [], prompt, schema }) {
   const c = reviewCommand(model, { dirs: [...new Set(dirs)], schema });
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (k.startsWith("BRIDGE_") && k !== "BRIDGE_REVIEW_OUT") delete env[k]; // ce n'est pas un agent de l'équipe
+  env.BRIDGE_REVIEWER = "1";
   return new Promise((resolve, reject) => {
     const t0 = Date.now(), parse = c.engine !== "claude" && createParser(c.engine);
     const proc = spawn(c.cmd, c.args, { cwd, env, shell: c.shell, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
@@ -98,7 +100,8 @@ function read(id, { cwd, dirs = [], prompt, schema }) {
     proc.stdout.on("data", (d) => { out += d; });
     proc.stderr.on("data", (d) => { err = (err + d).slice(-1000); });
     proc.stdin.on("error", () => { /* processus déjà terminé */ });
-    proc.stdin.end(c.engine === "claude" ? prompt : `${prompt}\n\nTermine par un seul objet JSON, sans autre texte, conforme à ce schéma :\n${JSON.stringify(schema)}`);
+    const full = c.engine === "claude" ? prompt : `${prompt}\n\nTermine par un seul objet JSON, sans autre texte, conforme à ce schéma :\n${JSON.stringify(schema)}`;
+    proc.stdin.end(c.encode ? c.encode(full) : full);
     const timer = setTimeout(() => { proc.late = true; proc.kill(); }, TIMEOUT);
     const failure = () => err.split("\n").filter((l) => l.trim() && !/^\s*(warning|at |ripgrep is not)/i.test(l)).join(" ").trim();
     proc.on("error", (e) => { clearTimeout(timer); reject(new Error(`Impossible de lancer le relecteur : ${e.message}`)); });
@@ -114,7 +117,12 @@ function read(id, { cwd, dirs = [], prompt, schema }) {
       let data = r?.structured_output;
       if (!data && r?.result) { const s = String(r.result), i = s.indexOf("{"), j = s.lastIndexOf("}"); try { data = JSON.parse(s.slice(i, j + 1)); } catch { /* réponse sans JSON */ } }
       const cost = Number(r?.total_cost_usd) || 0;
-      if (!data || r?.is_error) return reject(Object.assign(new Error(String(r?.is_error && r.result || failure() || `Le relecteur s'est arrêté sans réponse exploitable (code ${code}).`).replace(/\s+/g, " ").slice(0, 300)), { cost }));
+      if (!data || r?.is_error) {
+        const why = String(r?.is_error && r.result || failure() || `Le relecteur s'est arrêté sans réponse exploitable (code ${code}).`).replace(/\s+/g, " ").slice(0, 300);
+        if (!usage.isLimit(why, !!r?.is_error || !data)) return reject(Object.assign(new Error(why), { cost }));
+        const l = usage.hit({ engine: c.engine, model: c.engine === "claude" ? model : "" }, why);
+        return reject(Object.assign(new Error(`La limite de l'abonnement ${engineOf(c.engine).label} est atteinte. Relance la relecture après ${new Date(l.until).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}, ou choisis un autre relecteur dans les réglages.`), { cost }));
+      }
       resolve({ data, cost, ms: Date.now() - t0, model });
     });
   }).finally(() => active.delete(id));
@@ -178,7 +186,7 @@ function follow(project, t, open) {
   const grave = open.filter((f) => f.severity === "grave");
   if (!grave.length) {
     store.changeTask(project, t.id, { status: "done" }, ME);
-    if (t.created_by && !["user", t.assignee].includes(t.created_by) && !store.agent(t.created_by)?.lead) store.send({ from: ME, to: [t.created_by], type: "done", auto: true, project, text: `La tâche #${t.id} « ${t.title} » de ${t.assignee} est terminée et relue.` });
+    if (t.created_by && !["user", t.assignee].includes(t.created_by) && !store.agent(t.created_by)?.lead) store.send({ from: ME, to: [t.created_by], type: "done", auto: true, project, about: { task: t.id }, text: `La tâche #${t.id} « ${t.title} » de ${t.assignee} est terminée et relue.` });
   } else if (t.review.round < 2) sendBack(project, t.id, { by: ME, findings: open.map((f) => f.id) });
   else {
     store.send({ from: ME, to: [t.assignee], type: "info", auto: true, project, text: `Il reste des problèmes sur ta tâche #${t.id} après correction. L'utilisateur décide de la suite.\n\n${listFindings(open)}` });

@@ -8,7 +8,7 @@ export const MAX_ATTACHMENT = 15 * 1024 * 1024; // envoyé par le navigateur
 const MAX_SHARED = 50 * 1024 * 1024; // copié depuis le disque par un agent (limite d'un bot Telegram)
 
 const SHOWN = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif", ".svg": "image/svg+xml",
-  ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".weba": "audio/webm", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav",
+  ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".weba": "audio/webm", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav",
   ".pdf": "application/pdf" };
 const SAVED = new Set([".zip", ".gz", ".tar", ".docx", ".xlsx", ".pptx", ".odt", ".ods"]);
 const TEXT = new Set(["txt", "log", "md", "mdx", "csv", "tsv", "json", "jsonl", "yaml", "yml", "toml", "ini", "conf", "xml", "sql", "graphql", "proto", "prisma", "diff", "patch",
@@ -28,10 +28,10 @@ function target(name, ext) {
 // Nom d'origine, sans la date et le suffixe ajoutés au rangement.
 export const shownName = (f) => path.basename(f).replace(/^\d{4}(-\d\d){5}-/, "").replace(/-[a-z0-9]{1,4}(\.\w+)$/, "$1");
 
-export function saveAttachment(name, buffer) {
+export function saveAttachment(name, buffer, max = MAX_ATTACHMENT) {
   const ext = path.extname(name || "").toLowerCase() || ".png"; // capture collée sans nom
   if (!accepted(ext)) throw new Error(`Type de fichier non accepté : ${ext}`);
-  if (buffer.length > MAX_ATTACHMENT) throw new Error("Fichier trop gros (15 Mo max).");
+  if (buffer.length > max) throw new Error(`Fichier trop gros (${max / 1048576} Mo max).`);
   const file = target(name, ext);
   fs.writeFileSync(file, buffer);
   return file;

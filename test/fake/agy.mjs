@@ -1,0 +1,30 @@
+// Faux Antigravity CLI : rejoue un flux stream-json réaliste et note ce qu'il a reçu.
+import fs from "node:fs";
+const args = process.argv.slice(2), arg = (n) => { const i = args.indexOf(n); return i < 0 ? null : args[i + 1]; };
+if (args[0] === "--version") { console.log(`agy ${process.env.FAKE_AGY_VERSION || "1.6.4"}`); process.exit(0); }
+let raw = "";
+process.stdin.on("data", (d) => (raw += d));
+process.stdin.on("end", () => {
+  const msg = JSON.parse(raw.trim()), prompt = msg.message.content;
+  fs.appendFileSync(process.env.FAKE_OUT, JSON.stringify({ bin: "agy", args, event: msg.event, prompt, settings: JSON.parse(fs.readFileSync(arg("--settings"), "utf8")) }) + "\n");
+  const id = arg("--conversation") || "agy-conv-1", out = (o) => console.log(JSON.stringify(o));
+  const step = (step_index, state, step_type, more = {}) => out({ event: "step_update", step_update: { conversation_id: id, step_index, state, step_type, ...more } });
+  const result = (o) => out({ event: "result", result: { conversation_id: id, status: "SUCCESS", response: "", duration_seconds: 1.5, num_turns: 1, usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 }, ...o } });
+  if (arg("--conversation") === "perdue") { console.error('Error: conversation "perdue" not found'); process.exit(1); }
+  if (prompt.includes("[déconnecté]")) { console.error("Error: authentication required. Run `agy login`."); process.exit(1); }
+  out({ event: "init", conversation_id: id, init: { cwd: process.cwd(), tools: ["run_command"], permission_mode: "auto", ...(arg("--model") ? { model: arg("--model") } : {}) } });
+  if (prompt.includes("[quota]")) { result({ status: "ERROR", error: "You have exhausted your quota on this model. Your quota will reset after 2h30m0s." }); process.exitCode = 3; return; }
+  step(0, "DONE", "user_input");
+  step(1, "DONE", "agent_response", { text_delta: "Je regarde." });
+  step(2, "ACTIVE", "tool", { tool_name: "read_file", tool_info: { name: "read_file", parameters: { Path: "/p/src/panier.ts" } } });
+  step(2, "DONE", "tool", { tool_name: "read_file", tool_info: { name: "read_file", parameters: { Path: "/p/src/panier.ts" }, output: "export {}" } });
+  step(3, "DONE", "tool", { tool_name: "run_command", tool_info: { name: "run_command", parameters: { CommandLine: "npm test" }, error: { type: "PERMISSION", message: "denied" } } });
+  step(4, "DONE", "tool", { tool_name: "call_mcp_tool", tool_info: { name: "call_mcp_tool", parameters: { ServerName: "bridge", ToolName: "bridge_task", Arguments: '{"action":"list"}' }, output: "rien" } });
+  step(5, "DONE", "tool", { tool_name: "mcp_bridge_bridge_note", tool_info: { name: "mcp_bridge_bridge_note", parameters: { action: "get", key: "contrat" }, output: "…" } });
+  step(6, "ACTIVE", "agent_response", { text_delta: "Le panier " });
+  setTimeout(() => { // assez long pour qu'on lise la réponse pendant qu'elle s'écrit
+    step(6, "DONE", "agent_response", { text_delta: "est corrigé.\n", usage: { input_tokens: 278, output_tokens: 4, cache_read_tokens: 30214 } });
+    step(7, "DONE", "checkpoint");
+    result({ response: "Je regarde.Le panier est corrigé.\n" });
+  }, 300);
+});

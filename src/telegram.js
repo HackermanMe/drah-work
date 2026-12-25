@@ -1,46 +1,47 @@
-// Pont Telegram : les messages adressés à l'utilisateur arrivent sur Telegram ; on répond depuis Telegram.
+// Pont Telegram : l'équipe dans une conversation, sur le téléphone. Messages, fichiers, vocaux, réactions et décisions passent dans les deux sens.
 // Le chat relié peut être un groupe à plusieurs humains : chacun est invité par un code et peut suivre des agents.
 // Tourne dans le processus qui héberge le hub (une seule instance sur la machine).
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import * as store from "./store.js";
+import * as runtime from "./runtime.js";
 import * as approvals from "./approvals.js";
 import * as presence from "./presence.js";
-import { isImage, shownName } from "./files.js";
+import * as votes from "./votes.js";
+import * as usage from "./usage.js";
+import { transcribe } from "./transcribe.js";
+import { changes, watch } from "./watch.js";
+import { clip, esc, fromEntities, fromRich, fromRichText, mdEsc, needsRich, split, toHtml, toRich } from "./telegram-text.js";
 
 const CFG = path.join(store.DIR, "telegram.json");
+const LINKS = path.join(store.DIR, "telegram-links.json");
 const BASE = process.env.BRIDGE_TELEGRAM_API || "https://api.telegram.org";
-const API = (token, method) => `${BASE}/bot${token}/${method}`;
+const RETRY_MS = Number(process.env.BRIDGE_RETRY_MS) || 5000; // réseau coupé : délai avant de réessayer
+const MAX_IN = 20 * 1024 * 1024; // limite de Telegram pour ce qu'un bot peut recevoir
 
 export const config = () => { try { return JSON.parse(fs.readFileSync(CFG, "utf8")); } catch { return {}; } };
 const save = (patch) => { const c = { ...config(), ...patch }; fs.writeFileSync(CFG, JSON.stringify(c, null, 2)); return c; };
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function call(token, method, body, timeoutMs = 35_000) {
-  const r = await fetch(API(token, method), {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}), signal: AbortSignal.timeout(timeoutMs),
-  });
-  const j = await r.json();
-  if (!j.ok) throw new Error(j.description || `Telegram ${method} a échoué`);
-  return j.result;
+// refused : Telegram a répondu non, réessayer ne changerait rien. Sinon c'est le réseau.
+async function call(token, method, body = {}, { timeout = 35_000, patient = true } = {}) {
+  const form = body instanceof FormData;
+  const r = await fetch(`${BASE}/bot${token}/${method}`, { method: "POST", headers: form ? {} : { "content-type": "application/json" }, body: form ? body : JSON.stringify(body), signal: AbortSignal.timeout(timeout) });
+  if (r.status >= 500) throw new Error(`Telegram ne répond pas (${r.status})`);
+  const j = await r.json(), wait = j.parameters?.retry_after;
+  if (j.ok) return j.result;
+  if (patient && wait <= 60) { await pause(wait * 1000); return call(token, method, body, { timeout, patient: false }); }
+  throw Object.assign(new Error(j.description || `Telegram ${method} a échoué`), { refused: true });
 }
 
-// Fichier d'un agent : en photo si c'est une image raisonnable, en document sinon.
-async function sendFile(token, chatId, file) {
-  const photo = isImage(file) && fs.statSync(file).size < 9e6, form = new FormData();
-  form.set("chat_id", String(chatId));
-  form.set(photo ? "photo" : "document", new Blob([fs.readFileSync(file)]), shownName(file));
-  const r = await fetch(API(token, photo ? "sendPhoto" : "sendDocument"), { method: "POST", body: form, signal: AbortSignal.timeout(120_000) });
-  const j = await r.json();
-  if (!j.ok) throw new Error(j.description || "Envoi du fichier refusé");
-  return j.result;
-}
+// ---------- Réglage et personnes ----------
 
 // Appelé par `bridge telegram <token>` : vérifie le jeton et prépare l'appairage.
 export async function configure(token) {
-  const me = await call(token, "getMe", {}, 15_000);
+  const me = await call(token, "getMe", {}, { timeout: 15_000 });
   const pairCode = crypto.randomBytes(3).toString("hex");
-  save({ token, bot: me.username, pairCode, chatId: null, humans: [], invites: [], mirror: config().mirror ?? false });
+  save({ token, bot: me.username, pairCode, chatId: null, humans: [], invites: [], menu: 0, mirror: config().mirror ?? false });
   return { bot: me.username, pairCode, readsGroups: !!me.can_read_all_group_messages };
 }
 
@@ -71,174 +72,433 @@ export const humanOf = (c, u) => (!(c.humans || []).length ? (u ? who(u) : null)
 const tag = (h) => (h.username ? `@${h.username}` : h.name);
 const followers = (c, agent) => (c.humans || []).filter((h) => (h.follows || []).includes(agent));
 
-export const disable = () => { try { fs.rmSync(CFG); } catch { /* déjà désactivé */ } };
+export const disable = () => { for (const f of [CFG, LINKS]) try { fs.rmSync(f); } catch { /* déjà désactivé */ } };
 export const setMirror = (on) => save({ mirror: on });
 
-const ICON = { bug: "🐞", done: "✅", help: "🙋", question: "❓", answer: "💬", request: "📨", info: "ℹ️", vote: "🗳️", verdict: "🗳️" };
-const clip = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
-const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+// ---------- Liens entre messages Telegram et messages du bridge ----------
 
-// Markdown des agents → HTML de Telegram (b, i, code, pre, a). Code et tableaux sont mis à l'abri avant tout le reste.
-export function toHtml(md) {
-  const kept = [];
-  const keep = (html) => `\u0000${kept.push(html) - 1}\u0000`;
-  let s = md.replace(/```[\w-]*\n?([\s\S]*?)```/g, (_, code) => keep(`<pre>${esc(code.replace(/\n$/, ""))}</pre>`));
-  s = s.replace(/(?:^\|.*\|[ \t]*(?:\n|$))+/gm, (t) => keep(`<pre>${esc(t.split("\n").filter((l) => l.trim() && !/^\|?[\s:|-]+\|?$/.test(l)).join("\n"))}</pre>\n`));
-  s = s.replace(/`([^`\n]+)`/g, (_, c) => keep(`<code>${esc(c)}</code>`));
-  s = esc(s)
-    .replace(/^#{1,6}\s+(.+)$/gm, "<b>$1</b>")
-    .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
-    .replace(/(^|[\s(])[*_]([^*_\n]+)[*_](?=[\s).,!?:;]|$)/gm, "$1<i>$2</i>")
-    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2">$1</a>')
-    .replace(/^(\s*)[-*+]\s+/gm, "$1• ");
-  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => kept[i]);
+// Une réponse ou une réaction retrouve son message, même après un redémarrage. cards : boutons encore affichés (question ou vote → message Telegram).
+let links = new Map(), cards = new Map(), latest = 0; // latest : dernier message de la conversation
+const loadLinks = () => { let l = {}; try { l = store.readJson(LINKS, {}); } catch { /* illisible : on repart sans */ } links = new Map(l.links || []); cards = new Map(l.cards || []); };
+const saveLinks = () => { while (links.size > 600) links.delete(links.keys().next().value); try { fs.writeFileSync(LINKS, JSON.stringify({ links: [...links], cards: [...cards].slice(-60) })); } catch { /* le prochain message réessaiera */ } };
+const link = (tg, id) => { links.set(tg, id); latest = Math.max(latest, tg); saveLinks(); };
+const byId = (id) => (id ? store.allMessages().find((m) => m.id === Number(id)) : null) || null;
+const toTg = (id) => (id ? [...links].find(([, x]) => x === id)?.[0] : null) || null;
+
+// ---------- Ce qu'on envoie ----------
+
+const nameOf = (n) => (n === "user" ? "toi" : n === store.REVIEWER ? "Relecteur" : n === store.SYSTEM ? "Agent Bridge" : n.startsWith("user@") ? n.slice(5) : store.card(n)?.label || n);
+const projectName = (p) => store.projectInfo(p).label || p;
+const VERB = { help: ["🙋", "te demande"], question: ["❓", "te demande"], done: ["✅", "a terminé"], bug: ["🐞", "signale un problème"] };
+
+// Première ligne d'un message : qui parle, et pourquoi si ce n'est pas une simple réponse.
+const headline = (icon, name, tail = "") => ({ html: `${icon ? `${icon} ` : ""}<b>${esc(name)}</b>${esc(tail)}`, md: `${icon ? `${icon} ` : ""}**${mdEsc(name)}**${mdEsc(tail)}`, plain: `${icon ? `${icon} ` : ""}${name}${tail}` });
+function headOf(m, ping = []) {
+  const mine = m.to.includes("user"), [icon, verb] = (mine && VERB[m.type]) || ["", ""];
+  return headline(icon, nameOf(m.from), `${verb && ` ${verb}`}${mine ? "" : ` → ${m.to.map(nameOf).join(", ") || "l'équipe"}`}${m.project && Object.keys(store.projects()).length > 1 ? ` · ${projectName(m.project)}` : ""}${ping.length ? ` · ${ping.join(" ")}` : ""}`);
 }
 
-function helpText() {
-  const list = store.agents().filter((a) => a.status !== "offline" || a.project)
-    .map((a) => `• @${a.name} — ${store.statusText(a)}${a.project ? ` (${a.project})` : ""}`);
-  return `Écris « @agent ton message », ou réponds directement au message d'un agent.\nToute l'équipe : « @all nom-du-projet … »\n/agents : qui est en ligne · /suivre @agent : être mentionné quand il a besoin de toi · /humains\n\n${list.join("\n") || "Aucun agent."}`;
+const rowsOf = (buttons, n) => buttons.reduce((rows, b, i) => { if (i % n) rows.at(-1).push(b); else rows.push([b]); return rows; }, []);
+const button = (text, data, style) => ({ text, callback_data: data, ...(style ? { style } : {}) });
+
+// Un bouton par réponse, la conseillée en bleu. Les réponses longues ou expliquées sont d'abord écrites en entier.
+function choicesOf(m) {
+  const long = m.options.some((o) => o.detail || o.label.length > 30), short = m.options.every((o) => o.label.length <= 12);
+  return {
+    text: long ? `\n\n${m.options.map((o, i) => `${i + 1}. **${mdEsc(o.label)}**${o.recommended ? " (conseillé)" : ""}${o.detail ? `\n${o.detail}` : ""}`).join("\n")}` : "",
+    keyboard: rowsOf(m.options.map((o, i) => button(long ? `${i + 1}. ${clip(o.label, 38)}` : `${o.label}${o.recommended && !short ? " (conseillé)" : ""}`, `re:${m.id}:${i}`, o.recommended && "primary")), short && m.options.length === 2 ? 2 : 1),
+  };
 }
+
+const KIND = [[/\.gif$/i, "animation"], [/\.(png|jpe?g|webp)$/i, "photo"], [/\.mp4$/i, "video"], [/\.(ogg|oga|opus)$/i, "voice"], [/\.(mp3|m4a)$/i, "audio"]];
+const kindOf = (f) => { const k = KIND.find(([re]) => re.test(f))?.[1] || "document"; return k === "photo" && fs.statSync(f).size > 9e6 ? "document" : k; };
+
+function toForm(fields, files) {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) form.set(k, typeof v === "object" ? JSON.stringify(v) : String(v));
+  for (const [k, f] of Object.entries(files)) form.set(k, new Blob([fs.readFileSync(f)]), store.shownName(f));
+  return form;
+}
+async function sendFile(token, fields, file) {
+  const kind = kindOf(file), go = (k) => call(token, `send${k[0].toUpperCase()}${k.slice(1)}`, toForm(fields, { [k]: file }), { timeout: 120_000 });
+  try { return await go(kind); } catch (e) { if (kind === "document" || !e.refused) throw e; return go("document"); } // image trop haute, son d'un autre format…
+}
+const sendAlbum = (token, fields, files, caption = {}) => call(token, "sendMediaGroup",
+  toForm({ ...fields, media: files.map((f, i) => ({ type: kindOf(f), media: `attach://f${i}`, ...(i ? {} : caption) })) }, Object.fromEntries(files.map((f, i) => [`f${i}`, f]))), { timeout: 180_000 });
+
+async function sendText(token, fields, head, text, markup) {
+  if (needsRich(text)) try {
+    return [await call(token, "sendRichMessage", { ...fields, rich_message: { markdown: clip([head?.md, toRich(text)].filter(Boolean).join("\n\n"), 32_000) }, ...markup })];
+  } catch (e) { if (!e.refused) throw e; }
+  const parts = split(text), shown = parts.length ? parts.slice(0, 4) : [""], out = [];
+  for (const [i, part] of shown.entries()) {
+    const last = i === shown.length - 1, base = { ...fields, ...(last ? markup : {}), link_preview_options: { is_disabled: true } };
+    const lines = (head, body) => [i ? "" : head, body, last && parts.length > shown.length ? "… La suite est dans Agent Bridge." : ""].filter(Boolean).join("\n");
+    out.push(await call(token, "sendMessage", { ...base, parse_mode: "HTML", text: lines(head?.html, toHtml(part)) })
+      .catch((e) => { if (!e.refused) throw e; return call(token, "sendMessage", { ...base, text: lines(head?.plain, part) }); })); // mise en forme refusée : le texte tel quel
+  }
+  return out;
+}
+
+// Un message et ses fichiers : une seule bulle quand le texte tient en légende, sinon le texte puis les fichiers. Renvoie les messages créés.
+async function post(c, { head = null, text = "", files = [], keyboard = null, reply = null, silent = false }) {
+  const fields = { chat_id: c.chatId, ...(silent ? { disable_notification: true } : {}), ...(reply ? { reply_parameters: { message_id: reply, allow_sending_without_reply: true } } : {}) };
+  const markup = keyboard?.length ? { reply_markup: { inline_keyboard: keyboard } } : {}, out = [];
+  const html = [head?.html, toHtml(text)].filter(Boolean).join("\n"), caption = { caption: html, parse_mode: "HTML" };
+  const seen = files.filter((f) => ["photo", "video"].includes(kindOf(f))).slice(0, 10);
+  let rest = files;
+  if (seen.length && html.length <= 1000 && !needsRich(text) && (seen.length === 1 || !keyboard)) try {
+    out.push(...[].concat(seen.length > 1 ? await sendAlbum(c.token, fields, seen, caption) : await sendFile(c.token, { ...fields, ...caption, ...markup }, seen[0])));
+    rest = files.filter((f) => !seen.includes(f));
+  } catch (e) { if (!e.refused) throw e; }
+  if (!out.length) out.push(...await sendText(c.token, fields, head, text, markup));
+  try { // le texte est arrivé : un fichier qui échoue ne le fait pas repartir
+    const album = rest.filter((f) => seen.includes(f));
+    if (album.length > 1) try { out.push(...await sendAlbum(c.token, fields, album)); rest = rest.filter((f) => !album.includes(f)); } catch (e) { if (!e.refused) throw e; }
+    for (const f of rest) out.push(await sendFile(c.token, fields, f));
+  } catch { /* le fichier reste dans l'interface */ }
+  return out;
+}
+
+// Émojis que Telegram accepte en réaction : les plus courants des agents qui n'y sont pas sont remplacés par un proche.
+const NEAR = { "✅": "👌", "☑": "👌", "✔": "👌", "🚀": "🔥", "😂": "🤣", "🙌": "👏", "💪": "👍", "😊": "😁", "🎯": "💯", "❌": "👎", "👋": "🤗", "☕": "👌" };
+const forTelegram = (e) => { const bare = e.replace(/[\uFE0F\u{1F3FB}-\u{1F3FF}]/gu, ""); return NEAR[bare] || bare; };
+const fromTelegram = (e) => (/^\p{Extended_Pictographic}$/u.test(e) && !/\p{Emoji_Presentation}/u.test(e) ? `${e}\uFE0F` : e); // « ❤ » en couleur
+
+// ---------- Ce qu'on reçoit ----------
+
+// Photos, vidéos et fichiers d'un message, y compris ceux glissés entre les paragraphes d'un message riche.
+function mediaOf(x) {
+  const [f, name] = x.photo?.length ? [x.photo.at(-1), "photo.jpg"] : x.animation ? [x.animation, "animation.mp4"] : x.video ? [x.video, "video.mp4"] : x.video_note ? [x.video_note, "video.mp4"] : x.audio ? [x.audio, "audio.mp3"] : x.document ? [x.document, "document.txt"] : [];
+  const inside = [...(x.rich_message?.blocks || x.blocks || []), ...(x.items || []).flatMap((i) => i.blocks || [])].flatMap(mediaOf);
+  return f ? [{ id: f.file_id, size: f.file_size || 0, name: !f.file_name ? name : path.extname(f.file_name) ? f.file_name : `${f.file_name}.txt` }, ...inside] : inside;
+}
+async function download(c, f) {
+  if (f.size > MAX_IN) throw new Error("Telegram limite à 20 Mo ce qu'un bot reçoit. Dépose-le dans Agent Bridge.");
+  const { file_path } = await call(c.token, "getFile", { file_id: f.id }, { timeout: 15_000 });
+  const r = await fetch(`${BASE}/file/bot${c.token}/${file_path}`, { signal: AbortSignal.timeout(90_000) });
+  if (!r.ok) throw new Error(`téléchargement impossible (${r.status})`);
+  return store.saveAttachment(f.name, Buffer.from(await r.arrayBuffer()), MAX_IN);
+}
+
+// Avec qui il parlait il y a moins d'une heure : sa dernière demande et le dernier message reçu désignent la même personne, sinon on demande.
+function lastContacts() {
+  const all = store.allMessages().slice(-400).filter((m) => store.isTalk(m) && !m.auto && Date.now() - Date.parse(m.ts) < 3_600_000 && (m.from === "user" || m.to.includes("user")));
+  const people = (m) => (m ? (m.from === "user" ? m.to : [m.from]).filter((n) => store.card(n)) : []), a = people(all.at(-1)), b = people(all.findLast((m) => m.from === "user"));
+  return { sure: a.length && (!b.length || (b.length === a.length && a.every((n) => b.includes(n)))) ? a : [], maybe: [...new Set([...a, ...b])] };
+}
+
+const STATE = { idle: ["🟢", "disponible"], paused: ["🟢", "disponible"], starting: ["🟡", "démarre"], busy: ["🟠", "travaille"], disconnected: ["⚪️", "déconnecté"], offline: ["⚪️", "hors ligne"] };
+const canStart = (a) => !a.remote && a.status === "offline";
+// « à 15:45 », « lundi à 00:00 »
+const when = (t) => { const d = new Date(t), today = d.toDateString() === new Date().toDateString(); return `${today ? "" : `${d.toLocaleDateString("fr-FR", { weekday: "long" })} `}à ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`; };
+const handle40 = (a) => a.name.length <= 40; // un bouton porte 64 octets au plus
+
+const limitText = (a) => { const l = a.hosted && !a.remote && a.status !== "busy" && usage.limitOf(a); return l ? `limite de l'abonnement, reprend ${when(l.until)}` : ""; };
+const named = (names) => names.map((n) => `**${mdEsc(nameOf(n))}**`).join(names.length === 2 ? " et " : ", ");
+function teamView() {
+  const by = new Map();
+  for (const a of store.agents()) if (a.project || a.status !== "offline") by.set(a.project, [...(by.get(a.project) || []), a]);
+  const list = [...by.values()].flat().filter(handle40);
+  return {
+    text: [...by].map(([p, l]) => `**${p ? mdEsc(projectName(p)) : "Sans projet"}**\n${l.map((a) => `${STATE[a.status][0]} ${mdEsc(nameOf(a.name))}${nameOf(a.name) === a.name ? "" : ` (\`@${a.name}\`)`} : ${limitText(a) || mdEsc(a.status === "busy" && a.now ? a.now : STATE[a.status][1])}`).join("\n")}`).join("\n\n") || "Personne pour l'instant : installe un premier agent dans Agent Bridge.",
+    keyboard: rowsOf([...list.filter((a) => a.hosted && a.status === "busy").map((a) => button(`⏹ Arrêter ${nameOf(a.name)}`, `stop:${a.name}`)), ...list.filter(canStart).map((a) => button(`▶ Lancer ${nameOf(a.name)}`, `go:${a.name}`))].slice(0, 8), 2),
+  };
+}
+
+const STEPS = [["review", "À valider"], ["doing", "En cours"], ["blocked", "Bloqué"], ["todo", "À faire"]];
+const boardView = () => Object.keys(store.projects()).map((p) => {
+  const all = store.tasks(p), parts = STEPS.map(([s, title]) => { const l = all.filter((t) => t.status === s); return l.length ? `_${title}_\n${l.slice(0, 8).map((t) => `- ${mdEsc(t.title)}${t.assignee ? ` · ${mdEsc(nameOf(t.assignee))}` : ""}`).join("\n")}${l.length > 8 ? `\n- et ${l.length - 8} de plus` : ""}` : ""; }).filter(Boolean);
+  return parts.length ? `**${mdEsc(projectName(p))}**\n${parts.join("\n")}` : "";
+}).filter(Boolean).join("\n\n") || "Aucune tâche en attente.";
+
+const MENU = 1; // à augmenter quand la liste change
+const COMMANDS = [["agents", "Qui fait quoi"], ["taches", "Où en est le travail"], ["stop", "Arrêter quelqu'un"], ["suivre", "Être mentionné quand un agent a besoin d'aide"], ["humains", "Qui peut parler aux agents"], ["aide", "Comment ça marche"]];
+const helpText = (group) => `**Écris comme dans n'importe quelle discussion.**
+${group ? "Commence par `@nom`, ou réponds au message d'un agent : le reste, je ne le lis pas." : "Ton message part à la dernière personne avec qui tu parlais. `@nom` pour choisir quelqu'un, `@all` pour toute l'équipe."}
+
+- **Réponds** à un message pour répondre à son auteur
+- **Réagis** pour dire que c'est vu, sans réveiller personne${group ? " (nomme-moi administrateur pour que je voie les réactions)" : ""}
+- Photos, fichiers et **vocaux** passent dans les deux sens
+
+/agents · /taches · /stop`;
 
 let running = false;
 export function startTelegram() {
   if (running) return;
   running = true;
-  let token = null;
-  let offset = store.readFrom(0).offset;
-  let updateId = 0;
-  const msgMap = new Map(); // id du message Telegram → message bridge (pour les réponses)
-  const mine = new Map(); // message de l'utilisateur dans le bridge → id du message Telegram (pour les réactions)
+  loadLinks();
+  let token = null, updateId = 0, offset = store.readFrom(0).offset;
   let held = []; // questions retenues pendant que l'utilisateur est devant l'interface
+  const asks = new Map(), dictations = new Map(), albums = new Map(); // « À qui ? » en attente, vocaux à écrire, photos d'un même envoi
+  const by = (c, human) => ((c.humans || []).length > 1 ? human.name : null);
+  const quietly = (p) => p.catch(() => null);
+  const note = (c, text, more = {}) => quietly(post(c, { text, ...more }));
+  const mark = (c, tg, emoji) => quietly(call(c.token, "setMessageReaction", { chat_id: c.chatId, message_id: tg, reaction: emoji ? [{ type: "emoji", emoji: forTelegram(emoji) }] : [] }));
 
-  async function reply(c, text) { try { await call(c.token, "sendMessage", { chat_id: c.chatId, text }); } catch { /* ignoré */ } }
+  // ---------- Vers Telegram ----------
 
-  // Sortant : messages pour l'utilisateur (et tout le groupe si mirror) → Telegram.
-  let sending = false;
-  setInterval(async () => {
-    if (sending) return;
+  const fromPhone = (id) => { const m = byId(id); return m?.from === "user" && m.via === "telegram"; };
+
+  // « Seulement quand je suis loin » : devant l'interface, seules les réponses à un message écrit depuis le téléphone partent.
+  // Les questions restées ouvertes suivent dès qu'il s'éloigne.
+  function choose(msgs) {
+    if (!store.settings().awayOnly) return msgs;
+    if (presence.away()) { const late = held.filter((m) => store.isOpenQuestion(m)); held = []; return [...late, ...msgs]; }
+    const now = msgs.filter((m) => m.from === "user" || m.type === "react" || fromPhone(m.reply_to));
+    held.push(...msgs.filter((m) => m.type === "help" && m.to.includes("user") && !now.includes(m)));
+    return now;
+  }
+
+  // Question réglée ou décision changée, ici ou dans l'interface : les boutons laissent place au choix retenu.
+  async function settle(c, m) {
+    for (const [id, tg] of [...cards]) {
+      const q = byId(id), label = m.type === "verdict" ? m.on === id && q?.options[m.choice]?.label : q?.type === "help" && !store.isOpenQuestion(q) && (store.allMessages().find((x) => x.from === "user" && x.reply_to === id && store.isTalk(x))?.text || "Répondu");
+      if (!label) continue;
+      cards.delete(id);
+      saveLinks();
+      const edit = (keyboard) => call(c.token, "editMessageReplyMarkup", { chat_id: c.chatId, message_id: tg, reply_markup: { inline_keyboard: keyboard } });
+      await quietly(edit([[{ text: `✓ ${clip(label.replace(/\s+/g, " "), 40)}`, disabled: {} }]]).catch(() => edit([])));
+    }
+  }
+
+  async function forward(c, m) {
+    if (m.type === "react") { const tg = m.from !== "user" && byId(m.on)?.from === "user" && toTg(m.on); if (tg) await mark(c, tg, m.off ? null : m.text); return; }
+    if (m.from === "user") return settle(c, m);
+    if (m.type === "ballot") return;
+    if (m.type === "verdict") { // l'équipe a tranché seule : le résultat, et de quoi en changer
+      const v = !m.advice && byId(m.on);
+      if (!v?.options?.[m.choice]) return;
+      const lines = [...votes.ballotsOf(v)].map(([n, b]) => `- ${mdEsc(nameOf(n))} : ${mdEsc(v.options[b.choice].label)}${b.why ? ` (${b.why})` : ""}`);
+      const [sent] = await post(c, { head: headline("🗳️", "Vote terminé", m.project && Object.keys(store.projects()).length > 1 ? ` · ${projectName(m.project)}` : ""), text: `${v.text}\n**${mdEsc(v.options[m.choice].label)}**\n\n${lines.join("\n")}`, silent: true,
+        keyboard: v.options.flatMap((o, i) => (i === m.choice ? [] : [[button(clip(`Plutôt ${o.label}`, 44), `vote:${v.id}:${i}`)]])) });
+      cards.set(v.id, sent.message_id);
+      return link(sent.message_id, v.id);
+    }
+    const mine = m.to.includes("user");
+    if (!mine && !(c.mirror && m.project)) return;
+    // Qui mentionner : l'humain à qui l'agent répond, sinon ceux qui suivent cet agent quand il a besoin d'aide.
+    const asked = mine && byId(m.reply_to), person = asked?.by && (c.humans || []).filter((h) => h.name === asked.by);
+    const ping = mine ? (person || (["help", "question", "bug"].includes(m.type) ? followers(c, m.from) : [])).map(tag) : [];
+    const choice = mine && m.options?.length && store.isOpenQuestion(m) ? choicesOf(m) : null, head = headOf(m, ping);
+    const files = (m.files || []).filter((f) => store.isAttachment(f) && fs.existsSync(f)).slice(0, 20);
+    const reply = toTg(m.reply_to), quote = reply && (c.chatId < 0 || reply !== latest) ? reply : null; // en privé, inutile de citer le message juste au-dessus
+    if (!mine) { // échange entre agents : court, silencieux, replié s'il est long
+      const text = m.about ? m.text.split("\n")[0] : m.text, body = toHtml(text), folded = body.length > 500 ? `<blockquote expandable>${clip(body.replace(/<[^>]+>/g, ""), 3500).replace(/&[a-z]*…$/, "…")}</blockquote>` : body;
+      const sent = await call(c.token, "sendMessage", { chat_id: c.chatId, disable_notification: true, parse_mode: "HTML", link_preview_options: { is_disabled: true }, text: `${head.html}\n${folded}`, ...(reply ? { reply_parameters: { message_id: reply, allow_sending_without_reply: true } } : {}) });
+      return link(sent.message_id, m.id);
+    }
+    const sent = await post(c, { head, text: `${m.text}${choice?.text || ""}`, files, keyboard: choice?.keyboard, reply: quote, silent: m.type === "info" });
+    if (choice) cards.set(m.id, sent.find((x) => x.reply_markup)?.message_id || sent.at(-1).message_id);
+    for (const s of sent) link(s.message_id, m.id);
+  }
+
+  // Réseau coupé : les messages attendent et repartent dans l'ordre.
+  const outbox = [];
+  let sending = false, notBefore = 0;
+  async function pump() {
+    if (sending || Date.now() < notBefore) return;
     sending = true;
     try {
-      const c = config();
-      const r = store.readFrom(offset);
+      const c = config(), r = store.readFrom(offset);
       offset = r.offset;
-      if (!c.token || !c.chatId) return;
-      let out = r.msgs;
-      if (store.settings().awayOnly) {
-        // Il a tout sous les yeux : seules ses questions restées sans réponse partent, quand il s'absente.
-        if (!presence.away()) { held.push(...out.filter((m) => m.type === "help")); out = out.filter((m) => m.type === "react"); }
-        else if (held.length) { out = [...held.filter((m) => store.isOpenQuestion(m)), ...out]; held = []; }
-      }
-      for (const m of out) {
-        if (m.type === "react" && m.from !== "user" && mine.has(m.on)) {
-          // Émoji refusé par Telegram (liste limitée) : la réaction reste visible dans l'interface.
-          await call(c.token, "setMessageReaction", { chat_id: c.chatId, message_id: mine.get(m.on), reaction: m.off ? [] : [{ type: "emoji", emoji: m.text }] }).catch(() => {});
-          continue;
-        }
-        if (m.from === "user" || m.type === "react" || m.type === "ballot" || !(m.to.includes("user") || (c.mirror && m.project))) continue;
-        // Qui mentionner : l'humain à qui l'agent répond, sinon ceux qui suivent cet agent.
-        const asked = m.reply_to && m.to.includes("user") ? store.allMessages().find((x) => x.id === m.reply_to && x.by) : null;
-        const ping = m.to.includes("user") ? [...new Set([...(asked ? (c.humans || []).filter((h) => h.name === asked.by) : []), ...(asked ? [] : followers(c, m.from))].map(tag))] : [];
-        const head = `${ICON[m.type] || "📨"} ${m.from} → ${m.to.map((t) => (t === "user" ? "toi" : t)).join(", ")}${m.project ? ` (${m.project})` : ""}${ping.length ? ` · ${ping.join(" ")}` : ""}`;
-        try {
-          const body = clip(m.text, 3500);
-          // Une question avec propositions : un bouton par réponse, la recommandée en premier.
-          const buttons = m.options?.length && m.to.includes("user") ? { reply_markup: { inline_keyboard: m.options.map((o, i) => [{ text: `${o.recommended ? "⭐ " : ""}${o.label}`, callback_data: `re:${m.id}:${i}` }]) } } : {};
-          // Formatage refusé (balise coupée par la limite de longueur…) : on renvoie le texte brut.
-          const sent = await call(c.token, "sendMessage", { chat_id: c.chatId, parse_mode: "HTML", text: `<b>${esc(head)}</b>\n\n${toHtml(body)}`, ...buttons })
-            .catch(() => call(c.token, "sendMessage", { chat_id: c.chatId, text: `${head}\n\n${body}`, ...buttons }));
-          msgMap.set(sent.message_id, m);
-          for (const f of (m.files || []).filter((x) => store.isAttachment(x) && fs.existsSync(x)).slice(0, 10)) msgMap.set((await sendFile(c.token, c.chatId, f)).message_id, m);
-          while (msgMap.size > 500) msgMap.delete(msgMap.keys().next().value);
-        } catch { /* réseau : le message reste visible dans l'interface web */ }
+      if (!c.token || !c.chatId) { outbox.length = 0; return; }
+      outbox.push(...choose(r.msgs));
+      outbox.splice(0, outbox.length - 100);
+      while (outbox.length) {
+        try { await forward(c, outbox[0]); } catch (e) { if (!e.refused) { notBefore = Date.now() + RETRY_MS; setTimeout(pump, RETRY_MS + 20).unref(); break; } }
+        outbox.shift();
       }
     } catch { /* journal momentanément illisible */ } finally { sending = false; }
-  }, 1500).unref();
+    if (store.logSize() > offset && Date.now() >= notBefore) setImmediate(pump); // arrivés pendant l'envoi
+  }
+  changes.on("change", pump);
+  watch();
 
-  // Photo ou document envoyé depuis Telegram : téléchargé dans les pièces jointes du bridge.
-  async function download(c, fileId, name) {
-    const f = await call(c.token, "getFile", { file_id: fileId }, 15_000);
-    const r = await fetch(`${BASE}/file/bot${c.token}/${f.file_path}`, { signal: AbortSignal.timeout(60_000) });
-    return store.saveAttachment(name || path.basename(f.file_path), Buffer.from(await r.arrayBuffer()));
+  // Limite d'abonnement : qui attend, jusqu'à quand, et un bouton pour passer sur un autre moteur. Les agents bloqués ensemble sont annoncés ensemble.
+  const told = () => { const c = config(); return c.token && c.chatId && !(store.settings().awayOnly && !presence.away()) ? c : null; };
+  usage.events.on("hit", (l) => setTimeout(() => {
+    const c = told(), now = runtime.subscriptions().limits.find((x) => x.engine === l.engine && x.scope === l.scope), names = now?.waiting || [], many = names.length > 1;
+    if (!c || !now) return;
+    void note(c, `⏳ **La limite de ton abonnement ${runtime.engineOf(l.engine).label} est atteinte.**\n${names.length ? `${named(names)} ${many ? "reprendront tout seuls" : "reprendra tout seul"}` : "Le travail reprendra tout seul"} ${when(l.until)}. Rien n'est perdu.`,
+      { keyboard: now.others.map((id) => [button(`Passer sur ${runtime.engineOf(id).label}`, `lim:${l.engine}:${l.scope}:${id}`)]) });
+  }, 1500).unref());
+  usage.events.on("lifted", (l) => {
+    const c = told(), label = runtime.engineOf(l.engine).label, names = store.agents().filter((a) => a.hosted && !a.remote && (a.engine || "claude") === l.engine && store.shouldWake(store.unread(a.name), a.name)).map((a) => a.name);
+    const back = runtime.subscriptions().back.find((x) => x.engine === l.engine)?.agents || [];
+    if (!c || !(names.length || back.length)) return;
+    void note(c, `✅ **Ton abonnement ${label} est de nouveau disponible.**${names.length ? `\n${named(names)} ${names.length > 1 ? "reprennent" : "reprend"}.` : ""}${back.length ? `\nJe remets ${named(back)} dessus ?` : ""}`,
+      { silent: !back.length, keyboard: back.length ? [[button(`Remettre sur ${label}`, `back:${l.engine}`, "primary")], [button("Laisser comme ça", `stay:${l.engine}`)]] : null });
+  });
+
+  // Réponse en train de s'écrire à un message envoyé du téléphone : elle apparaît au fil des mots, avec un bouton pour l'arrêter.
+  let live = null, noDraftUntil = 0;
+  runtime.events.on("agent", (e) => {
+    if (e.type !== "draft") return;
+    if (e.text === null) { if (live?.agent === e.agent) { clearTimeout(live.timer); live = null; } return; }
+    if (live && live.agent !== e.agent) return; // une seule à la fois
+    live ??= { agent: e.agent, id: (Date.now() % 2e9) + 1, at: 0, timer: null, phone: store.allMessages().findLast((m) => m.from === "user" && m.to.includes(e.agent) && store.isTalk(m))?.via === "telegram" };
+    if (!live.phone) return;
+    live.text = e.text;
+    live.timer ??= setTimeout(show, Math.max(0, live.at + 1000 - Date.now()), live);
+  });
+  async function show(l) {
+    const c = config(), head = headline("", nameOf(l.agent));
+    Object.assign(l, { timer: null, at: Date.now() });
+    if (l !== live || !c.token || !c.chatId) return;
+    if (c.chatId < 0 || Date.now() < noDraftUntil) { l.at += 3500; return void quietly(call(c.token, "sendChatAction", { chat_id: c.chatId, action: "typing" }, { patient: false })); }
+    const base = { chat_id: c.chatId, draft_id: l.id, can_stop: true };
+    try {
+      if (needsRich(l.text)) await call(c.token, "sendRichMessageDraft", { ...base, rich_message: { markdown: clip(`${head.md}\n\n${toRich(l.text)}`, 32_000) } }, { patient: false });
+      else await call(c.token, "sendMessageDraft", { ...base, parse_mode: "HTML", text: `${head.html}\n${toHtml(l.text)}` }, { patient: false });
+    } catch (e) { if (e.refused) noDraftUntil = Date.now() + 600_000; }
+  }
+
+  // ---------- Depuis Telegram ----------
+
+  // Transmet aux agents. Un 👀 sous le message suffit comme accusé de réception ; on n'écrit que s'il doit attendre.
+  async function deliver(c, { to, project, text, files = [], voice = null, replied = null, human, tg }) {
+    const asked = replied?.to.includes("user") && ["question", "help"].includes(replied.type);
+    const m = store.send({ from: "user", to, text, project, reply_to: replied?.id || null, type: asked ? "answer" : "request", files, voice, via: "telegram", by: by(c, human) });
+    link(tg, m.id);
+    await mark(c, tg, "👀");
+    const late = m.to.map((n) => store.agent(n)).filter((a) => a && (["offline", "disconnected"].includes(a.status) || runtime.overBudget(a)));
+    if (late.length) await note(c, late.map((a) => `**${mdEsc(nameOf(a.name))}** ${runtime.overBudget(a) ? "a atteint son budget" : a.remote ? "est sur une machine éteinte" : a.status === "offline" ? "n'est pas lancé" : "est déconnecté (`/mcp` dans sa session)"} : ton message l'attend.`).join("\n"),
+      { reply: tg, keyboard: rowsOf(late.filter((a) => canStart(a) && handle40(a)).map((a) => button(`▶ Lancer ${nameOf(a.name)}`, `go:${a.name}`)), 2) });
+    return m;
+  }
+
+  // Destinataire sûr : on envoie. Sinon un bouton par personne, les plus probables d'abord.
+  async function hand(c, p) {
+    if (p.to.length) return deliver(c, p);
+    const list = [...new Set([...lastContacts().maybe, ...store.agents().filter((a) => a.project || a.status !== "offline").map((a) => a.name)])].slice(0, 8);
+    if (!list.length) return note(c, "Personne pour l'instant : installe un premier agent dans Agent Bridge.", { reply: p.tg });
+    const sent = await note(c, "À qui ?", { reply: p.tg, silent: true, keyboard: rowsOf(list.map((n, i) => button(nameOf(n), `to:${i}`)), 2) });
+    if (sent) asks.set(sent[0].message_id, { ...p, list });
+    return null;
+  }
+
+  // À qui : les @mentions, sinon l'auteur du message auquel on répond, sinon la personne avec qui on parlait.
+  function route(text, replied, group) {
+    const projs = Object.keys(store.projects()), word = text.match(/@(?:all|tous)\s+([a-z0-9-]+)/i)?.[1]?.toLowerCase();
+    const project = replied?.project || (projs.includes(word) ? word : projs.length === 1 ? projs[0] : null);
+    let to = store.mentionsIn(text, project).filter((t) => t !== "user");
+    if (!to.length && replied) to = (replied.from === "user" ? replied.to : [replied.from]).filter((n) => store.card(n));
+    if (!to.length && !group) to = lastContacts().sure;
+    return { to, project: replied?.project || store.agent(to[0])?.project || project };
+  }
+
+  // Vocal : écrit par une fenêtre ouverte de l'interface, sinon on demande le texte. L'enregistrement reste à écouter dans la discussion.
+  async function hear(c, msg, p) {
+    const voice = { file: await download(c, { id: msg.voice.file_id, size: msg.voice.file_size || 0, name: "vocal.ogg" }), seconds: Math.round(msg.voice.duration || 0), peaks: [] };
+    if (p.text) return hand(c, { ...p, voice });
+    await mark(c, p.tg, "✍");
+    const heard = await transcribe(voice);
+    if (!heard) {
+      await mark(c, p.tg, null);
+      const [sent] = await call(c.token, "sendMessage", { chat_id: c.chatId, reply_parameters: { message_id: p.tg, allow_sending_without_reply: true }, reply_markup: { force_reply: true, input_field_placeholder: "Ce que tu dis" },
+        text: "Vocal reçu, mais aucune fenêtre d'Agent Bridge n'est ouverte pour l'écrire. Réponds ici avec ce que tu dis : le micro de ton clavier l'écrit tout seul." }).then((m) => [m], () => []);
+      for (const id of [sent?.message_id, p.tg]) if (id) dictations.set(id, { ...p, voice });
+      return;
+    }
+    const m = await hand(c, { ...p, text: heard.text, voice: { ...voice, peaks: heard.peaks || [] } });
+    // Ce qui a été compris, sous le vocal : répondre à ce message corrige.
+    const [echo] = (await quietly(call(c.token, "sendMessage", { chat_id: c.chatId, disable_notification: true, parse_mode: "HTML", text: `<blockquote expandable>${esc(clip(heard.text, 3800))}</blockquote>`, reply_parameters: { message_id: p.tg, allow_sending_without_reply: true } }).then((x) => [x]))) || [];
+    if (echo && m) link(echo.message_id, m.id);
+  }
+
+  async function take(c, msgs, human, group) {
+    const first = msgs[0], said = msgs.find((m) => m.caption || m.text || m.rich_message) || first, tg = first.message_id, above = first.reply_to_message?.message_id;
+    const bot = c.bot && new RegExp(`(^|\\s)@${c.bot}\\b`, "i"), full = said.rich_message ? fromRich(said.rich_message.blocks) : fromEntities(said.text || said.caption || "", said.entities || said.caption_entities);
+    const called = !!bot && bot.test(full), text = (called ? full.replace(bot, "$1") : full).trim(), owed = dictations.get(above);
+    if (owed && text) { for (const [k, v] of dictations) if (v.voice === owed.voice) dictations.delete(k); return hand(c, { ...owed, text, tg }); }
+    const replied = byId(links.get(above)), r = route(text, replied, group && !called);
+    if (group && !called && !r.to.length) return; // discussion entre humains
+    if (first.sticker) { if (replied && first.sticker.emoji) try { store.react({ from: "user", on: replied.id, emoji: fromTelegram(first.sticker.emoji), by: by(c, human) }); } catch { /* émoji inconnu */ } return; }
+    const quote = first.quote && (first.quote.text || fromRichText(first.quote.rich_texts)), p = { ...r, replied, human, tg };
+    const words = quote && text ? `${quote.trim().replace(/^/gm, "> ")}\n\n${text}` : text;
+    if (first.voice) return void hear(c, first, { ...p, text: words }).catch((e) => note(c, `Je n'ai pas pu prendre ton vocal : ${e.message}`, { reply: tg })); // sans bloquer les messages suivants
+    const files = [], lost = [];
+    for (const f of msgs.flatMap(mediaOf)) try { files.push(await download(c, f)); } catch (e) { lost.push(`\`${f.name}\` : ${e.message}`); }
+    if (lost.length) await note(c, `Pas transmis :\n${lost.map((l) => `- ${l}`).join("\n")}`, { reply: tg });
+    if (!words && !files.length) return ["location", "contact", "poll", "venue", "story", "checklist"].some((k) => first[k]) ? note(c, "Je transmets du texte, des photos, des fichiers et des vocaux.", { reply: tg }) : null;
+    await hand(c, { ...p, text: words || (files.length > 1 ? "Fichiers joints." : "Fichier joint."), files });
+  }
+
+  const stopped = (names) => `⏹ ${names.map((n) => `**${mdEsc(nameOf(n))}**`).join(", ")} s'arrête${names.length > 1 ? "nt" : ""}.`;
+  async function command(c, text, human) {
+    const [cmd] = text.split(/\s/), group = c.chatId < 0;
+    if (["/start", "/aide", "/help"].includes(cmd)) await note(c, helpText(group));
+    else if (cmd === "/agents") await note(c, teamView().text, { keyboard: teamView().keyboard });
+    else if (cmd === "/taches") await note(c, boardView());
+    else if (cmd === "/humains") await note(c, (c.humans || []).map((h) => `- ${mdEsc(h.name)}${h.follows?.length ? ` suit ${h.follows.map(nameOf).join(", ")}` : ""}`).join("\n") || "Personne.");
+    else if (cmd === "/suivre") {
+      const names = store.mentionsIn(text, null).filter((t) => t !== "user");
+      save({ humans: (c.humans?.length ? c.humans : [{ ...human, follows: [] }]).map((h) => (h.id === human.id ? { ...h, follows: names } : h)) });
+      await note(c, names.length ? `Tu seras mentionné quand ${names.map((n) => `**${mdEsc(nameOf(n))}**`).join(", ")} a besoin d'un humain.` : "Tu ne suis plus personne. Pour suivre quelqu'un : `/suivre @nom`");
+    } else if (cmd === "/stop") {
+      const busy = store.agents().filter((a) => a.hosted && !a.remote && a.status === "busy"), named = store.mentionsIn(text, null), who = named.length ? busy.filter((a) => named.includes(a.name)) : busy.length === 1 ? busy : [];
+      for (const a of who) runtime.get(a.name).interrupt();
+      if (who.length) await note(c, stopped(who.map((a) => a.name)));
+      else await note(c, busy.length ? "Arrêter qui ?" : "Personne ne travaille en ce moment.", { keyboard: rowsOf(busy.filter(handle40).slice(0, 8).map((a) => button(nameOf(a.name), `stop:${a.name}`)), 2) });
+    } else return false;
+    return true;
   }
 
   async function handle(msg, c) {
-    if (!msg) return;
-    const files = [];
-    const human = c.chatId && msg.chat.id === c.chatId ? humanOf(c, msg.from) : null;
-    if (human && (msg.voice || msg.audio || msg.video_note)) return reply(c, "Je ne sais pas écouter un vocal Telegram : utilise la dictée de ton clavier (le micro à côté de la barre d'espace), ou enregistre-le dans l'application Agent Bridge, qui le transcrit.");
-    if (human) {
-      try {
-        if (msg.photo?.length) files.push(await download(c, msg.photo[msg.photo.length - 1].file_id, "capture-telegram.jpg"));
-        else if (msg.document) files.push(await download(c, msg.document.file_id, msg.document.file_name));
-      } catch (e) { await reply(c, `✗ Pièce jointe refusée : ${e.message}`); return; }
-    }
-    // Dans un groupe, les commandes arrivent sous la forme « /start@nom_du_bot ».
-    const text = (msg.text || msg.caption || (files.length ? "Fichier joint." : "")).trim().replace(/^(\/\w+)@\w+/, "$1");
-    if (!text) return;
-    const group = msg.chat.type === "group" || msg.chat.type === "supergroup";
-    if (!c.chatId) {
-      if (c.pairCode && text === `/start ${c.pairCode}`) {
-        save({ chatId: msg.chat.id, pairCode: null, humans: [who(msg.from)], invites: [] });
-        await reply({ ...c, chatId: msg.chat.id }, `✓ Connecté à Agent Bridge${group ? ` dans ce groupe. Pour ajouter quelqu'un : bridge telegram invite` : ""}.\n\n${helpText()}`);
-      }
-      return; // tout autre chat est ignoré tant que l'appairage n'est pas fait
+    if (!msg?.chat) return;
+    const group = /group$/.test(msg.chat.type), text = (msg.text || "").trim().replace(/^(\/\w+)@\w+/, "$1"); // dans un groupe : « /start@nom_du_bot »
+    if (!c.chatId) { // tout autre chat est ignoré tant que l'appairage n'est pas fait
+      if (!c.pairCode || text !== `/start ${c.pairCode}`) return;
+      links.clear();
+      cards.clear();
+      const paired = save({ chatId: msg.chat.id, pairCode: null, humans: [who(msg.from)], invites: [] });
+      return note(paired, `✓ Relié à Agent Bridge.\n\n${helpText(group)}`);
     }
     if (msg.chat.id !== c.chatId) return;
+    if (msg.migrate_to_chat_id) { links.clear(); cards.clear(); save({ chatId: msg.migrate_to_chat_id }); return; } // le groupe est devenu un « supergroupe »
+    latest = Math.max(latest, msg.message_id);
     const invited = text.match(/^\/start ([0-9a-f]{6})$/)?.[1];
     if (invited && (c.invites || []).includes(invited)) {
       const h = who(msg.from);
-      const humans = (c.humans || []).filter((x) => x.id !== h.id);
-      save({ humans: [...humans, { ...h, follows: [] }], invites: c.invites.filter((x) => x !== invited) });
-      return reply(c, `✓ ${h.name} peut parler aux agents.\n\n${helpText()}`);
+      save({ humans: [...(c.humans || []).filter((x) => x.id !== h.id), { ...h, follows: [] }], invites: c.invites.filter((x) => x !== invited) });
+      return note(c, `✓ **${mdEsc(h.name)}** peut parler aux agents.\n\n${helpText(group)}`);
     }
+    const human = humanOf(c, msg.from);
     if (!human) return; // membre du groupe non invité : ignoré
-    // Ancienne configuration en chat privé : on enregistre son propriétaire.
-    if (!(c.humans || []).length && !group) save({ humans: [{ ...human, follows: [] }] });
-    if (["/agents", "/start", "/aide", "/help"].includes(text)) return reply(c, helpText());
-    if (text === "/humains") return reply(c, (config().humans || []).map((h) => `• ${h.name}${h.follows?.length ? ` suit ${h.follows.join(", ")}` : ""}`).join("\n") || "Personne.");
-    if (/^\/suivre\b/.test(text)) {
-      const names = store.mentionsIn(text, null).filter((t) => t !== "user");
-      const cur = config();
-      const humans = (cur.humans?.length ? cur.humans : [{ ...human, follows: [] }]).map((h) => (h.id === human.id ? { ...h, follows: names } : h));
-      save({ humans });
-      return reply(c, names.length ? `✓ ${human.name} sera mentionné quand ${names.join(", ")} a besoin d'un humain.` : `✓ ${human.name} ne suit plus aucun agent.`);
-    }
+    if (!(c.humans || []).length && !group) save({ humans: [{ ...human, follows: [] }] }); // ancienne configuration en chat privé : son propriétaire
+    if (text.startsWith("/") && await command(config(), text, human)) return;
+    if (!msg.media_group_id) return take(c, [msg], human, group);
+    // Plusieurs photos envoyées d'un coup arrivent une par une : elles forment un seul message.
+    const a = albums.get(msg.media_group_id) || { msgs: [] };
+    albums.set(msg.media_group_id, a);
+    a.msgs.push(msg);
+    clearTimeout(a.timer);
+    a.timer = setTimeout(() => { albums.delete(msg.media_group_id); quietly(take(config(), a.msgs, human, group)); }, 900);
+  }
 
-    const replied = msg.reply_to_message && msgMap.get(msg.reply_to_message.message_id);
-    const projectWord = text.match(/@(?:all|tous)\s+([a-z0-9-]+)/i)?.[1]?.toLowerCase();
-    const project = replied?.project || (projectWord && store.projects()[projectWord] ? projectWord : null);
-    let to = store.mentionsIn(text, project).filter((t) => t !== "user");
-    if (!to.length && replied && replied.from !== "user") to = [replied.from];
-    if (!to.length) return reply(c, `À qui ?\n\n${helpText()}`);
-    const proj = project || store.agent(to[0])?.project || null;
-    const type = replied && ["question", "help"].includes(replied.type) ? "answer" : "request";
-    const m = store.send({ from: "user", to, text, project: proj, reply_to: replied?.id || null, type, files, by: (c.humans || []).length > 1 ? human.name : null });
-    mine.set(m.id, msg.message_id);
-    if (mine.size > 300) mine.delete(mine.keys().next().value);
-    const states = m.to.map((t) => store.agent(t)).filter(Boolean).map((a) => `${a.name} (${store.statusText(a)})`);
-    await reply(c, `✓ Envoyé à ${states.join(", ")}`);
+  function reacted(r, c) {
+    const human = r.chat.id === c.chatId && r.user && humanOf(c, r.user), on = links.get(r.message_id);
+    if (!human || !on) return;
+    const list = (l) => (l || []).filter((x) => x.type === "emoji").map((x) => fromTelegram(x.emoji)), was = list(r.old_reaction), now = list(r.new_reaction);
+    for (const [emojis, off] of [[was.filter((e) => !now.includes(e)), true], [now.filter((e) => !was.includes(e)), false]]) for (const emoji of emojis) try { store.react({ from: "user", on, emoji, off, by: by(c, human) }); } catch { /* message sans réaction possible */ }
   }
 
   // Autorisations : une demande d'agent arrive avec deux boutons ; la réponse débloque l'agent.
-  const approvalMsgs = new Map();
-  const decidedBy = new Map();
+  const approvalMsgs = new Map(), decidedBy = new Map();
   approvals.events.on("change", async ({ added, decided }) => {
     const c = config();
     if (!c.token || !c.chatId) return;
     try {
       if (added) {
-        const ping = followers(c, added.agent).map(tag);
-        const sent = await call(c.token, "sendMessage", {
-          chat_id: c.chatId,
-          text: `🔐 ${added.agent} demande l'autorisation${ping.length ? ` · ${ping.join(" ")}` : ""}\n\n${added.summary}\n\n${clip(added.detail, 900)}`,
-          reply_markup: { inline_keyboard: [[{ text: "✅ Autoriser", callback_data: `ok:${added.id}` }, { text: "⛔ Refuser", callback_data: `no:${added.id}` }]] },
-        });
+        const ping = followers(c, added.agent).map(tag), detail = added.detail === added.summary ? "" : `\n<pre>${esc(clip(added.detail, 900))}</pre>`;
+        const sent = await call(c.token, "sendMessage", { chat_id: c.chatId, parse_mode: "HTML", text: `🔐 <b>${esc(nameOf(added.agent))}</b> demande ton accord${ping.length ? ` · ${esc(ping.join(" "))}` : ""}\n${esc(added.summary)}${detail}`,
+          reply_markup: { inline_keyboard: [[button("Autoriser", `ok:${added.id}`, "success"), button("Refuser", `no:${added.id}`, "danger")]] } });
         approvalMsgs.set(added.id, sent.message_id);
       }
       if (decided && approvalMsgs.has(decided.id)) {
-        await call(c.token, "editMessageText", { chat_id: c.chatId, message_id: approvalMsgs.get(decided.id),
-          text: `${decided.allow ? "✅ Autorisé" : "⛔ Refusé"}${decidedBy.get(decided.id) ? ` par ${decidedBy.get(decided.id)}` : ""} : ${decided.agent} — ${decided.summary}` });
+        const person = decidedBy.get(decided.id);
+        await call(c.token, "editMessageText", { chat_id: c.chatId, message_id: approvalMsgs.get(decided.id), text: `${decided.allow ? "✅ Autorisé" : "⛔ Refusé"}${person ? ` par ${person}` : ""} : ${nameOf(decided.agent)}, ${decided.summary}` });
         decidedBy.delete(decided.id);
         approvalMsgs.delete(decided.id);
       }
@@ -246,39 +506,63 @@ export function startTelegram() {
   });
 
   async function onCallback(cb, c) {
-    if (!cb || cb.message?.chat?.id !== c.chatId) return;
-    const human = humanOf(c, cb.from);
-    if (!human) { try { await call(c.token, "answerCallbackQuery", { callback_query_id: cb.id, text: "Seuls les humains invités peuvent décider." }); } catch { /* ignoré */ } return; }
-    const [verb, id, n] = String(cb.data || "").split(":");
+    if (cb.message?.chat?.id !== c.chatId) return;
+    const human = humanOf(c, cb.from), tg = cb.message.message_id, [verb, id, n, x] = String(cb.data || "").split(":");
+    const toast = (text) => quietly(call(c.token, "answerCallbackQuery", { callback_query_id: cb.id, text }));
+    if (!human) return toast("Seules les personnes invitées peuvent décider.");
     if (verb === "re") {
-      const q = store.allMessages().find((m) => m.id === Number(id)), choice = q?.options?.[Number(n)], open = choice && store.isOpenQuestion(q);
-      if (open) store.send({ from: "user", to: [q.from], text: choice.label, type: "answer", project: q.project, reply_to: q.id, by: (c.humans || []).length > 1 ? human.name : null });
-      try {
-        await call(c.token, "answerCallbackQuery", { callback_query_id: cb.id, text: open ? `Envoyé à ${q.from}.` : "Déjà répondu." });
-        await call(c.token, "editMessageReplyMarkup", { chat_id: c.chatId, message_id: cb.message.message_id, reply_markup: { inline_keyboard: [] } });
-        if (open) await reply(c, `✓ ${choice.label} → ${q.from}`);
-      } catch { /* ignoré */ }
-      return;
+      const q = byId(id), choice = q?.options?.[Number(n)], open = choice && store.isOpenQuestion(q);
+      if (open) store.send({ from: "user", to: [q.from], text: choice.label, type: "answer", project: q.project, reply_to: q.id, via: "telegram", by: by(c, human) });
+      return toast(open ? `Envoyé à ${nameOf(q.from)}.` : "Déjà répondu.");
+    }
+    if (verb === "vote") try { return toast(`C'est noté : ${byId(votes.decide({ id, choice: n, by: by(c, human) }).on).options[n].label}`); } catch { return toast("Ce vote n'est plus là."); }
+    if (["lim", "back", "stay"].includes(verb)) {
+      const done = verb === "lim" ? `Passé sur ${runtime.engineOf(x).label}` : verb === "back" ? `Remis sur ${runtime.engineOf(id).label}` : "Laissé comme ça";
+      try { runtime.limitAction({ engine: id, scope: n, action: verb === "lim" ? "switch" : verb, to: x }); } catch (e) { return toast(e.message); }
+      const edit = (keyboard) => call(c.token, "editMessageReplyMarkup", { chat_id: c.chatId, message_id: tg, reply_markup: { inline_keyboard: keyboard } });
+      await quietly(edit([[{ text: `✓ ${done}`, disabled: {} }]]).catch(() => edit([])));
+      return toast(`${done}.`);
+    }
+    if (verb === "to") {
+      const p = asks.get(tg), name = p?.list[Number(id)];
+      if (!name) return toast("Trop ancien : renvoie ton message.");
+      asks.delete(tg);
+      await Promise.all([toast(`Envoyé à ${nameOf(name)}.`), quietly(call(c.token, "deleteMessage", { chat_id: c.chatId, message_id: tg }))]);
+      return void await deliver(c, { ...p, to: [name], project: store.agent(name)?.project || null });
+    }
+    if (verb === "stop" || verb === "go") {
+      const a = store.agent(id);
+      if (!a || a.remote) return toast("Je ne peux pas le faire d'ici.");
+      if (verb === "stop") { runtime.get(id).interrupt(); return toast(`${nameOf(id)} s'arrête.`); }
+      store.upsertAgent(id, { hosted: true });
+      runtime.get(id).start();
+      return toast(`${nameOf(id)} démarre.`);
     }
     decidedBy.set(id, human.name);
     const ok = approvals.decide(id, verb === "ok", verb === "ok" ? undefined : "Refusé depuis Telegram.");
-    try { await call(c.token, "answerCallbackQuery", { callback_query_id: cb.id, text: ok ? "C'est noté." : "Déjà traitée." }); } catch { /* ignoré */ }
+    if (!ok) decidedBy.delete(id);
+    return toast(ok ? "C'est noté." : "Déjà traitée.");
   }
 
   // Entrant : long polling.
+  const MIND = ["message", "callback_query", "message_reaction", "stopped_message_generation"];
   (async function poll() {
     for (;;) {
       const c = config();
-      if (!c.token) { await new Promise((r) => setTimeout(r, 5000)); continue; }
+      if (!c.token) { await pause(5000); continue; }
       if (c.token !== token) { token = c.token; updateId = 0; }
-      try {
-        const updates = await call(token, "getUpdates", { offset: updateId, timeout: 25, allowed_updates: ["message", "callback_query"] });
-        for (const u of updates) {
-          updateId = u.update_id + 1;
+      if (c.chatId && c.menu !== MENU && await quietly(call(token, "setMyCommands", { commands: COMMANDS.map(([command, description]) => ({ command, description })) }))) save({ menu: MENU });
+      let updates;
+      try { updates = await call(token, "getUpdates", { offset: updateId, timeout: 25, allowed_updates: MIND }); } catch { await pause(5000); continue; }
+      for (const u of updates) {
+        updateId = u.update_id + 1;
+        try {
           if (u.callback_query) await onCallback(u.callback_query, config());
+          else if (u.message_reaction) reacted(u.message_reaction, config());
+          else if (u.stopped_message_generation) { if (live?.id === u.stopped_message_generation.draft_id) { const { agent } = live; runtime.get(agent).interrupt(); await note(config(), stopped([agent])); } }
           else await handle(u.message, config());
-        }
-      } catch { await new Promise((r) => setTimeout(r, 5000)); }
+        } catch { /* un message illisible n'arrête pas les suivants */ }
+      }
     }
   })();
 }

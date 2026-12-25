@@ -1,5 +1,19 @@
-// Faux Claude Code : note ses arguments et l'activation des agent teams, puis attend la fin de stdin.
+// Faux Claude Code : note ses arguments, l'activation des agent teams et ce qu'il reçoit, puis répond à chaque message.
+// FAKE_LIMIT désigne un fichier : tant qu'il existe, l'abonnement est épuisé jusqu'à l'heure (en secondes) qu'il contient.
 import fs from "node:fs";
-fs.appendFileSync(process.env.FAKE_OUT, JSON.stringify({ args: process.argv.slice(2), prompt: "", teams: process.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS || null }) + "\n");
-process.stdin.resume();
-process.stdin.on("end", () => process.exit(0));
+import readline from "node:readline";
+const note = (o) => fs.appendFileSync(process.env.FAKE_OUT, JSON.stringify(o) + "\n"), out = (o) => console.log(JSON.stringify(o)), args = process.argv.slice(2);
+note({ args, prompt: "", teams: process.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS || null });
+const id = args[Math.max(args.indexOf("--session-id"), args.indexOf("--resume")) + 1], limit = process.env.FAKE_LIMIT;
+const windows = (used, until) => ({ five_hour: { utilization: used, resetsAt: until, status: used < 1 ? "allowed" : "rejected" }, seven_day: { utilization: 0.22, resetsAt: until + 90_000, status: "allowed" } });
+readline.createInterface({ input: process.stdin }).on("line", (l) => {
+  const e = JSON.parse(l);
+  if (e.type !== "user") return;
+  note({ bin: "claude", session: id, prompt: e.message.content[0].text });
+  if (!limit) return;
+  out({ type: "system", subtype: "init", session_id: id, model: "claude-sonnet-5-6" });
+  const until = fs.existsSync(limit) ? Number(fs.readFileSync(limit, "utf8")) : 0;
+  out({ type: "rate_limit_event", rate_limit_info: { status: until ? "rejected" : "allowed", resetsAt: until || 1_900_000_000, rateLimitType: "five_hour", unifiedWindows: windows(until ? 1 : 0.38, until || 1_900_000_000) } });
+  if (until) out({ type: "result", subtype: "success", is_error: true, result: "You've hit your session limit · resets 3:45pm", total_cost_usd: 0 });
+  else out({ type: "result", subtype: "success", is_error: false, result: "Fait par Claude.", total_cost_usd: 0.01 });
+}).on("close", () => process.exit(0));

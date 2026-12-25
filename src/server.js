@@ -12,6 +12,9 @@ import { detectStack, detectRole, projectSkills, globalSkills } from "./detect.j
 import { ensureDaemon, call as hub, HUB_URL } from "./client.js";
 import { watch, changes } from "./watch.js";
 
+// Le relecteur travaille dans le dossier d'un agent et peut lire sa configuration : il ne doit jamais parler à sa place.
+if (process.env.BRIDGE_REVIEWER === "1") process.exit(0);
+
 const CWD = process.cwd();
 // Le lanceur `bridge` pose cette variable : la session accepte les events channel. Sinon les hooks réveillent l'agent.
 const CHANNELS = process.env.BRIDGE_CHANNELS === "1";
@@ -25,7 +28,7 @@ const ME = HOSTED && process.env.BRIDGE_AGENT ? process.env.BRIDGE_AGENT : store
 if (!FORK) store.dedupe(CWD, ME);
 const prev = store.agent(ME);
 const claim = () => FORK ? null : store.upsertAgent(ME, {
-  cwd: CWD,
+  ...(HOSTED ? {} : { cwd: CWD }), // hébergé : son dossier est déjà connu, et tous les outils ne nous lancent pas dedans
   pid: process.pid,
   claudePid: process.ppid,
   client: HOSTED ? "hosted" : process.env.CLAUDE_CODE_ENTRYPOINT || "cli",

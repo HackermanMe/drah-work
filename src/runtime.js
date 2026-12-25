@@ -10,9 +10,10 @@ import { fileURLToPath } from "node:url";
 import * as store from "./store.js";
 import { watch, changes } from "./watch.js";
 import { detectStack, detectRole, projectSkills } from "./detect.js";
-import { ENGINES, ENGINE_MODELS, turnCommand, createParser } from "./engines.js";
+import { ENGINES, ENGINE_MODELS, engineOf, installed, turnCommand, createParser } from "./engines.js";
+import * as usage from "./usage.js";
 
-export { ENGINES, ENGINE_MODELS };
+export { ENGINES, ENGINE_MODELS, engineOf };
 
 export const events = new EventEmitter();
 events.setMaxListeners(100);
@@ -97,6 +98,38 @@ const TEAMS_PROMPT = `Tu peux lancer une équipe Claude Code native (agent teams
 - Tes coéquipiers restent dans ton dossier et ne parlent pas au groupe Agent Bridge : c'est toi qui écris aux autres agents et qui tiens les tâches à jour.
 - Ferme l'équipe quand la tâche est terminée.`;
 
+// Consignes du dépôt : chaque outil a son fichier. On indique à l'agent celui des autres quand le sien manque.
+const READS = { claude: ["CLAUDE.md"], codex: ["AGENTS.md", "CLAUDE.md"], antigravity: ["AGENTS.md", "GEMINI.md"], gemini: ["GEMINI.md", "AGENTS.md", "CLAUDE.md"] };
+function repoRules(r) {
+  const has = (f) => fs.existsSync(path.join(r.cwd, f)), mine = READS[r.engine || "claude"];
+  const other = !mine.some(has) && ["CLAUDE.md", "AGENTS.md", "GEMINI.md"].find(has);
+  return other ? `\n\nLes consignes de ce dépôt sont dans ${other} : lis-le avant de modifier quoi que ce soit.` : "";
+}
+
+// Changement de moteur : ce que le nouveau doit savoir pour reprendre le poste. Le code en cours est déjà dans le dossier.
+function handover(r) {
+  const { from, since } = r.handover, line = (m) => `- ${m.from === "user" ? "l'utilisateur" : m.from} → ${m.to.map((t) => (t === "user" ? "l'utilisateur" : t)).join(", ")} : ${short(m.text, 280)}`;
+  const talk = store.allMessages().filter((m) => store.isTalk(m) && (m.from === r.name || m.to.includes(r.name)) && (!since || Date.parse(m.ts) > since)).slice(-10);
+  const tasks = r.project ? store.tasks(r.project).filter((t) => t.assignee === r.name && t.status !== "done").slice(0, 8) : [];
+  const notes = r.project ? store.noteList(r.project).slice(0, 12).map((n) => n.key) : [];
+  return [since ? `Tu reprends ton poste : pendant ton absence, ${engineOf(from).label} a travaillé à ta place dans ce dossier.` : `Tu reprends le poste de ${r.name}, tenu jusqu'ici par ${engineOf(from).label}. Continue son travail, ne le recommence pas.`,
+    "Regarde d'abord « git status » et « git diff » : les modifications en cours sont dans le dossier.",
+    tasks.length && `Tes tâches ouvertes :\n${tasks.map((t) => `- #${t.id} [${t.status}] ${t.title}`).join("\n")}`,
+    notes.length && `Notes et contrats du projet, à lire avec bridge_note au besoin : ${notes.join(", ")}.`,
+    talk.length && `Derniers messages, déjà traités :\n${talk.map(line).join("\n")}`].filter(Boolean).join("\n\n") + "\n\n---\n\n";
+}
+
+// Pannes courantes d'un moteur : la cause en français, et ce que l'utilisateur peut faire.
+function explain(engine, text) {
+  const e = engineOf(engine);
+  if (engine === "gemini" && /no longer supported|IneligibleTier/i.test(text)) return "Google n'accepte plus Gemini CLI avec un compte personnel. Passe-moi sur **Antigravity** dans mes réglages : c'est le même abonnement.";
+  if (/trop ancien|est illisible/.test(text)) return text;
+  if (/ENOENT|not recognized|introuvable/i.test(text)) return `${e.label} n'est pas installé sur cet ordinateur. Dans un terminal : \`${e.install}\``;
+  if (/\b(authenticat\w*|login|log in|logged (in|out)|sign in|signed (in|out)|credentials?|unauthori[sz]ed|401)\b/i.test(text)) return `${e.label} n'est pas connecté à ton compte. Dans un terminal, lance \`${e.login}\`, connecte-toi, puis réécris-moi.`;
+  if (/(model|selection)[^.\n]{0,80}(not (recognized|found|available|supported)|invalid|unknown)|invalid model|unknown model/i.test(text)) return "Ce modèle n'est pas disponible avec ton abonnement. Choisis-en un autre dans mes réglages.";
+  return null;
+}
+
 const LEAD_PROMPT = (project) => `Tu es le chef d'équipe du projet « ${project} » dans Agent Bridge. Tu ne codes pas : tu découpes, une fois.
 Quand l'utilisateur te soumet une feature :
 1. S'il manque une info sur un service, bridge_ask à son agent. Ne devine jamais.
@@ -151,6 +184,7 @@ class Hosted {
     this.typing = null; // à qui il écrit en ce moment (« … » tant que le destinataire n'est pas connu)
     this.draft = null; // réponse à l'utilisateur en train de s'écrire
     this.args = null; // début des arguments d'un message en cours d'écriture
+    this.swap = null; // changement de moteur à appliquer dès que le processus en cours est terminé
   }
 
   get record() { return store.agent(this.name); }
@@ -173,7 +207,7 @@ class Hosted {
 
   start() {
     if (this.proc) { if (this.stopping) this.again = true; return; } // en cours d'arrêt : on relance ensuite
-    if (this.turnMode) { if (this.state !== "busy") this.setState("idle"); return; }
+    if (this.turnMode) { if (this.state !== "busy") this.setState("idle"); setImmediate(() => flushQueue(this.name)); return; }
     this.applyFresh();
     const r = this.record;
     if (!r?.cwd || !fs.existsSync(r.cwd)) { this.log({ kind: "error", text: `Dossier introuvable : ${r?.cwd}` }); return; }
@@ -181,7 +215,7 @@ class Hosted {
     const promptFile = path.join(store.DIR, "runtime", `${this.name}.prompt.md`);
     fs.mkdirSync(path.dirname(promptFile), { recursive: true });
     const teams = !!r.teams && !r.lead;
-    fs.writeFileSync(promptFile, `${HOSTED_PROMPT}${r.lead ? `\n\n${LEAD_PROMPT(r.project)}` : teams ? `\n\n${TEAMS_PROMPT}` : ""}${custom(r)}`);
+    fs.writeFileSync(promptFile, `${HOSTED_PROMPT}${r.lead ? `\n\n${LEAD_PROMPT(r.project)}` : teams ? `\n\n${TEAMS_PROMPT}` : ""}${repoRules(r)}${custom(r)}`);
     this.refresh = false;
     const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
       "--permission-mode", r.permissionMode || "auto", "--permission-prompt-tool", "mcp__bridge__bridge_permission",
@@ -217,14 +251,15 @@ class Hosted {
       Object.assign(this, { proc: null, buf: "", pending: [], sentToUser: false, stopping: false, again: false });
       if (code && err.trim()) this.log({ kind: "error", text: short(err, 400) });
       // Arrêt non demandé (ou redémarrage) en plein travail : les messages en cours ne sont pas perdus.
-      if (pending.length && (!stopping || again)) {
+      if (pending.length && (!stopping || again || this.swap)) {
         store.markUnread(this.name, pending.map((m) => m.id));
-        if (!again) this.log({ kind: "error", text: `Arrêt inattendu (code ${code}) : le message en cours sera relivré au prochain démarrage.` });
+        if (!again && !this.swap) this.log({ kind: "error", text: `Arrêt inattendu (code ${code}) : le message en cours sera relivré au prochain démarrage.` });
       }
       // Une session reprise qui n'existe plus : on repart sur une session neuve.
       const lost = /No conversation found|session.*not found/i.test(err) && store.exists(this.name);
       if (lost) store.upsertAgent(this.name, { sessionId: null });
       this.setState("stopped");
+      if (this.applySwap()) return this.start();
       this.log({ kind: "system", text: "En pause" });
       if (again || lost) this.start();
       else if (stopping) flushQueue(this.name); // message arrivé pendant l'arrêt
@@ -289,6 +324,11 @@ class Hosted {
       if (e.session_id) store.upsertAgent(this.name, { sessionId: e.session_id, modelUsed: e.model });
       return;
     }
+    if (e.type === "rate_limit_event") return usage.note(this.record?.engine || "claude", e.rate_limit_info);
+    if (e.type === "partial") { // moteurs à un processus par tour : leur réponse à l'utilisateur se lit aussi pendant qu'elle s'écrit
+      if (!this.sentToUser && this.pending.some((p) => p.fromUser)) { this.setDraft(e.text); this.setTyping("user"); }
+      return;
+    }
     if (e.type === "assistant") {
       const u = !e.parent_tool_use_id && e.message?.usage; // les sous-agents ont leur propre contexte
       if (u) this.context = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0);
@@ -298,6 +338,7 @@ class Hosted {
         if (c.type === "thinking") { if (this.state === "busy") { this.now = "Réfléchit…"; this.emit("state"); } }
         else if (c.type === "text" && c.text.trim()) this.log({ kind: "say", text: c.text, ...(sub ? { sub } : {}) });
         else if (c.type === "tool_use") {
+          if (this.turnMode) this.quiet(); // ce n'était pas la réponse finale
           const summary = describeTool(c.name, c.input);
           if (c.name === "mcp__bridge__bridge_send" && c.input?.type !== "react" && [].concat(c.input?.to || []).includes("user")) this.sentToUser = true;
           if (c.name === "Task" || c.name === "Agent") this.subs.set(c.id, short(c.input?.description || c.input?.subagent_type || "sous-agent", 40));
@@ -316,6 +357,7 @@ class Hosted {
         const text = Array.isArray(c.content) ? c.content.map((x) => x.text || "").join("\n") : String(c.content ?? "");
         this.log({ kind: "tool_result", id: c.tool_use_id, ok: !c.is_error, text: short(text, 600), ...(sub ? { sub } : {}) });
       }
+      if (!sub) this.setTyping(null); // son message est parti
       return;
     }
     if (e.type === "result") {
@@ -326,10 +368,13 @@ class Hosted {
       const cost = seen === undefined || total < seen ? total : total - seen;
       if (rec) store.upsertAgent(this.name, { cost: (seen === undefined ? 0 : rec.cost || 0) + cost, sessionCost: total, turns: (rec.turns || 0) + 1, ...(this.context ? { context: this.context } : {}) });
       this.log({ kind: "turn", cost, ms: e.duration_ms, ok: !e.is_error, text: short(e.result, 300) });
+      if (usage.isLimit(e.result, !!e.is_error)) return this.limited(e.result);
+      if (!e.is_error) usage.answered(rec?.engine || "claude");
       // Réponse à l'utilisateur : son texte final est publié dans la conversation, sauf s'il lui a déjà écrit.
       const fromUser = this.pending.find((p) => p.fromUser);
-      const answer = !this.sentToUser && e.result?.trim();
-      if (fromUser && answer) {
+      const answer = !this.sentToUser && !e.is_error && e.result?.trim();
+      if (e.is_error) this.failed(e.result);
+      else if (fromUser && answer) {
         // Un émoji seul n'est pas un message : il devient une réaction sous la demande.
         if (store.isEmoji(answer)) store.react({ from: this.name, on: fromUser.id, emoji: answer });
         else store.send({ from: this.name, to: ["user"], text: answer, type: "answer", project: rec?.project || null, reply_to: fromUser.id });
@@ -344,11 +389,45 @@ class Hosted {
     }
   }
 
+  // Abonnement épuisé : les messages de ce tour attendent la reprise. Rien n'est perdu ni publié.
+  limited(text) {
+    const l = usage.hit(this.record, text), at = new Date(l.until), today = at.toDateString() === new Date().toDateString();
+    store.markUnread(this.name, this.pending.map((m) => m.id));
+    this.pending = [];
+    this.sentToUser = false;
+    this.quiet();
+    this.log({ kind: "system", text: `Limite de l'abonnement ${engineOf(l.engine).label} atteinte, reprise ${today ? "" : `${at.toLocaleDateString("fr-FR", { weekday: "long" })} `}à ${at.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}` });
+    this.setState("idle");
+  }
+
+  // Un tour raté se voit dans la discussion : l'utilisateur ne doit pas attendre une réponse qui ne viendra pas.
+  failed(text) {
+    if (this.killed || !this.pending.length) return; // interrompu par l'utilisateur
+    const ask = this.pending.find((p) => p.fromUser), r = this.record, engine = r?.engine || "claude", why = explain(engine, String(text || "")), detail = short(text, 240);
+    if (why && /connecté|n'accepte plus|trop ancien/.test(why)) usage.answered(engine, why);
+    if (ask && this.sentToUser) return;
+    store.send({ from: this.name, to: ["user"], type: "bug", project: r?.project || null, reply_to: ask?.id ?? null,
+      text: why || `${ask ? "Je n'ai pas pu répondre." : "Je me suis arrêté sans finir mon travail en cours."}${detail ? `\n\n\`${detail.replace(/`/g, "'")}\`` : ""}` });
+  }
+
+  // Applique le changement de moteur demandé. Rend vrai s'il y en avait un.
+  applySwap() {
+    const fn = this.swap;
+    if (!fn) return false;
+    this.swap = null;
+    this.context = 0;
+    fn();
+    return true;
+  }
+
   write(obj) { if (this.proc?.stdin.writable) this.proc.stdin.write(JSON.stringify(obj) + "\n"); }
 
   // Transmet des messages : même en plein travail, Claude Code les intègre au tour en cours.
   deliver(msgs) {
-    const text = store.formatDelivery(this.name, msgs);
+    const r = this.record;
+    const text = `${r?.handover ? handover(r) : ""}${store.formatDelivery(this.name, msgs)}`;
+    if (r?.handover) store.upsertAgent(this.name, { handover: null });
+    this.killed = false;
     const files = [...new Set(msgs.flatMap((m) => m.files || []))];
     this.pending.push(...msgs.map((m) => ({ id: m.id, fromUser: m.from === "user" && store.isTalk(m) })));
     if (this.turnMode) return this.runTurn(msgs, text, files);
@@ -365,13 +444,21 @@ class Hosted {
     store.markRead(this.name, msgs.map((m) => m.id));
     this.log({ kind: "inbox", from: [...new Set(msgs.map((m) => m.from))], text: short(msgs.map((m) => m.text).join(" · "), 300) });
     if (!r?.cwd || !fs.existsSync(r.cwd)) { this.log({ kind: "error", text: `Dossier introuvable : ${r?.cwd}` }); this.pending = []; return; }
-    const intro = r.sessionId && !this.refresh ? "" : `${r.lead ? `${HOSTED_PROMPT}\n\n${LEAD_PROMPT(r.project)}` : HOSTED_PROMPT}${custom(r)}\n\n`;
+    const intro = r.sessionId && !this.refresh ? "" : `${r.lead ? `${HOSTED_PROMPT}\n\n${LEAD_PROMPT(r.project)}` : HOSTED_PROMPT}${repoRules(r)}${custom(r)}\n\n`;
     this.refresh = false;
     const prompt = `${intro}[Agent Bridge] ${text}${files.length ? `\n\nFichiers joints à lire : ${files.join(", ")}` : ""}`;
     const env = { BRIDGE_HOSTED: "1", BRIDGE_AGENT: this.name, ...(process.env.BRIDGE_DIR ? { BRIDGE_DIR: process.env.BRIDGE_DIR } : {}), ...(process.env.BRIDGE_PORT ? { BRIDGE_PORT: process.env.BRIDGE_PORT } : {}) };
-    const { cmd, args, shell } = turnCommand(r.engine, { cwd: r.cwd, server: SERVER, env, model: r.model, mode: r.permissionMode || "auto", resume: r.sessionId, files });
+    let run;
+    try {
+      run = turnCommand(r.engine, { cwd: r.cwd, server: SERVER, env, model: r.model, mode: r.permissionMode || "auto", resume: r.sessionId, files, prompt, dir: path.join(store.DIR, "runtime"), attachments: store.ATTACHMENTS });
+    } catch (e) { // outil trop ancien, réglage du projet illisible
+      this.log({ kind: "error", text: e.message });
+      this.failed(e.message);
+      this.pending = [];
+      return;
+    }
+    const { cmd, args, shell, input } = run;
     this.parse = createParser(r.engine);
-    this.killed = false;
     this.setState("busy", "Lit ses messages…");
     const proc = spawn(cmd, args, { cwd: r.cwd, env: { ...process.env, ...env }, shell, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     this.proc = proc;
@@ -380,25 +467,42 @@ class Hosted {
     proc.stdout.on("data", (d) => this.onData(d));
     proc.stderr.on("data", (d) => { err = (err + d).slice(-2000); });
     proc.stdin.on("error", () => { /* processus déjà terminé */ });
-    proc.stdin.end(prompt);
-    proc.on("error", (e) => this.log({ kind: "error", text: `Impossible de lancer ${r.engine} : ${e.message}` }));
-    proc.on("exit", (code) => {
+    proc.stdin.end(input);
+    let over = false;
+    const gone = (code) => {
+      if (over) return;
+      over = true;
+      if (this.buf.trim()) this.onData("\n"); // dernière ligne sans retour
       this.proc = null;
       this.buf = "";
+      this.parse = null;
+      for (const l of err.split("\n")) if (/denied|not allowed|requires? (approval|permission)/i.test(l)) this.log({ kind: "error", text: `Action refusée : ${short(l, 300)}` });
       if (this.state === "busy") { // fin sans résultat : authentification refusée, interruption, plantage…
-        if (!this.killed) this.log({ kind: "error", text: short(err.trim() || `${r.engine} s'est arrêté sans réponse (code ${code})`, 400) });
+        const why = err.trim() || `${engineOf(r.engine).label} s'est arrêté sans réponse (code ${code})`;
+        const lost = r.sessionId && !this.killed && /(conversation|session|thread|rollout)[^\n]{0,80}not found|no (conversation|session|thread|rollout)[^\n]{0,40}found/i.test(why);
+        if (this.swap || this.again || lost) store.markUnread(this.name, this.pending.map((m) => m.id)); // repris par le nouveau moteur, ou dans une session neuve
+        if (lost) store.upsertAgent(this.name, { sessionId: null });
+        else if (!this.killed && usage.isLimit(why)) this.limited(why);
+        else if (!this.killed) { this.log({ kind: "error", text: short(why, 400) }); this.failed(why); }
         this.pending = [];
+        this.sentToUser = false;
+        this.quiet();
         this.setState("idle");
       }
       const pause = this.stopping && !this.again;
       this.stopping = this.again = false;
+      if (this.applySwap()) { this.setState("stopped"); return this.start(); }
       if (pause) this.setState("stopped"); else flushQueue(this.name);
-    });
+    };
+    proc.on("error", (e) => { err += `\n${e.code || ""} ${e.message}`; if (!proc.pid) gone(null); });
+    proc.on("close", gone); // les dernières lignes peuvent arriver après la fin du processus
+    proc.on("exit", (code) => setTimeout(() => gone(code), 1500).unref()); // un programme qu'il a laissé tourner garde parfois la sortie ouverte
   }
 
   interrupt() {
     if (!this.proc) return;
-    if (this.turnMode) { this.killed = true; this.log({ kind: "system", text: "Interrompu par l'utilisateur" }); this.proc.kill(); return; }
+    this.killed = true;
+    if (this.turnMode) { this.log({ kind: "system", text: "Interrompu par l'utilisateur" }); this.proc.kill(); return; }
     this.write({ type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "interrupt" } });
     this.log({ kind: "system", text: "Interrompu par l'utilisateur" });
   }
@@ -471,6 +575,51 @@ export function launch({ cwd, project, role = "", engine = "claude", teams = fal
   return name;
 }
 
+// Change le moteur d'un agent. Chaque moteur garde sa conversation : l'agent la retrouve s'il y revient.
+// relay : passage dicté par une limite d'abonnement, à défaire quand elle est levée.
+export function setEngine(name, engine, { relay = false } = {}) {
+  const r = store.agent(name), from = r?.engine || "claude", h = get(name);
+  if (!r?.hosted || r.remote) throw new Error("Cet agent ne tourne pas dans Agent Bridge sur cette machine.");
+  if (!ENGINES.some((e) => e.id === engine)) throw new Error("Moteur inconnu.");
+  if (from === engine) { if (h.swap) { h.swap = null; h.again = true; } return; } // changement annulé avant d'être appliqué
+  const apply = () => {
+    const now = store.card(name), kept = { ...now.kept }, old = kept[engine];
+    kept[from] = { sessionId: now.sessionId || null, sessionCost: now.sessionCost ?? 0, model: now.model || "", effort: now.effort || "", at: Date.now() };
+    delete kept[engine];
+    store.upsertAgent(name, { engine, kept, model: old?.model || "", effort: old?.effort || "", sessionId: old?.sessionId || null, sessionCost: old?.sessionCost ?? 0, modelUsed: "", context: 0,
+      handover: { from, since: old?.at || null }, relayFrom: relay ? from : null });
+    h.log({ kind: "system", text: `Passe sur ${engineOf(engine).label}` });
+  };
+  h.swap = apply;
+  if (h.proc) h.stop();
+  else { h.applySwap(); h.start(); }
+}
+
+// Autres abonnements utilisables tout de suite sur cet ordinateur.
+export const otherEngines = (engine) => ENGINES.filter((e) => e.id !== engine && installed(e.id) && !usage.refused(e.id) && !usage.limitOf({ engine: e.id }));
+
+// Abonnements : part utilisée, limites atteintes (avec les agents qui attendent) et agents à remettre sur leur moteur d'origine.
+export function subscriptions(all = store.agents()) {
+  const u = usage.state(), local = all.filter((a) => a.hosted && !a.remote), back = {};
+  for (const a of local) if (a.relayFrom && !u.limits.some((l) => l.engine === a.relayFrom)) (back[a.relayFrom] ??= []).push(a.name);
+  const limits = u.limits.map((l) => { const mine = local.filter((a) => usage.limitOf(a) === l); return { ...l, agents: mine.map((a) => a.name), waiting: mine.filter((a) => store.shouldWake(store.unread(a.name), a.name)).map((a) => a.name), others: otherEngines(l.engine).map((e) => e.id) }; });
+  return { plans: u.plans, refused: u.refused, limits, back: Object.entries(back).map(([engine, agents]) => ({ engine, agents })) };
+}
+
+// Ce que l'utilisateur décide face à une limite, dans l'interface ou sur Telegram.
+export function limitAction({ engine, scope = "", action, to }) {
+  const sub = subscriptions(), l = sub.limits.find((x) => x.engine === engine && x.scope === scope), back = sub.back.find((x) => x.engine === engine)?.agents || [];
+  if (action === "wait") return usage.seen(engine, scope);
+  if (action === "retry") return usage.lift(engine, scope);
+  if (action === "stay") { for (const n of back) store.upsertAgent(n, { relayFrom: null }); return; }
+  if (action === "back") { for (const n of back) setEngine(n, engine); return; }
+  if (action !== "switch") throw new Error("Action inconnue.");
+  if (!l) throw new Error("Cette limite est déjà levée.");
+  if (!l.others.includes(to)) throw new Error("Ce moteur n'est pas utilisable sur cet ordinateur.");
+  for (const n of l.waiting.length ? l.waiting : l.agents) setEngine(n, to, { relay: true });
+  usage.seen(engine, scope);
+}
+
 // Chef d'équipe d'un projet : agent hébergé dans un dossier de travail à lui, sur Opus, qui ne code pas.
 export function ensureLead(project) {
   const p = store.slug(project);
@@ -497,7 +646,7 @@ export function flushQueue(only) {
   for (const a of store.agents().filter((x) => x.hosted && (!only || x.name === only))) {
     const msgs = store.unread(a.name).filter((m) => !awaiting.get(a.name)?.has(m.from));
     if (!msgs.length) continue;
-    if (overBudget(a)) continue; // ses messages l'attendent, l'utilisateur est prévenu
+    if (overBudget(a) || usage.limitOf(a)) continue; // ses messages l'attendent, l'utilisateur est prévenu
     const h = get(a.name);
     // Rien d'urgent : on ne relance pas un tour pour un « done » ou une info, ils partiront avec le prochain message urgent.
     if (!store.shouldWake(msgs, a.name)) continue;
@@ -532,7 +681,8 @@ export function startDelivery() {
     } catch { /* journal momentanément illisible */ }
   });
   watch();
-  setInterval(pauseIdle, 30_000).unref();
+  usage.events.on("lifted", () => setImmediate(flushQueue)); // abonnement de nouveau disponible : le travail reprend tout seul
+  setInterval(() => { usage.tick(); pauseIdle(); }, 30_000).unref();
   flushQueue(); // messages arrivés pendant que le hub était arrêté
 }
 

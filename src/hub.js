@@ -9,10 +9,13 @@ import * as store from "./store.js";
 import * as runtime from "./runtime.js";
 import * as approvals from "./approvals.js";
 import * as telegram from "./telegram.js";
+import * as hearing from "./transcribe.js";
 import * as peers from "./peers.js";
 import * as autostart from "./autostart.js";
 import * as review from "./review.js";
 import * as votes from "./votes.js";
+import * as usage from "./usage.js";
+import { installed } from "./engines.js";
 import * as later from "./later.js";
 import * as presence from "./presence.js";
 import { fileHeaders } from "./files.js";
@@ -37,27 +40,31 @@ function body(req) {
 const json = (res, code, v) => { res.writeHead(code, { "content-type": "application/json; charset=utf-8" }); res.end(JSON.stringify(v)); };
 const proj = (v) => v || null;
 
-// Moteurs réellement installés, vérifiés une fois par démarrage du démon.
+// Moteurs installés sur cet ordinateur. Revus toutes les 20 s : un outil installé entre-temps apparaît tout seul.
 // Sous Windows, Codex refait les droits de son bac à sable à chaque commande : plus de 3 minutes par relecture, il n'est pas proposé comme relecteur.
-let found = null;
-const engines = () => (found ??= runtime.ENGINES.map((e) => ({ ...e, installed: !!process.env.BRIDGE_CLAUDE_BIN || has(e.id), reviewer: !(e.id === "codex" && process.platform === "win32") })));
+let found = { at: 0, list: [] };
+const engines = () => {
+  if (Date.now() - found.at > 20_000) found = { at: Date.now(), list: runtime.ENGINES.map((e) => ({ ...e, installed: installed(e.id), reviewer: !(e.id === "codex" && isWin) })) };
+  return found.list;
+};
 
 // Questions en attente d'une réponse de l'utilisateur, recalculées seulement quand le journal change.
 let asked = { log: null, ids: [] };
 function openQuestions() {
   const all = store.allMessages();
-  if (asked.log !== all) asked = { log: all, ids: all.slice(-2000).filter((m) => m.type === "help" && m.to.includes("user") && store.isOpenQuestion(m, all)).map((m) => ({ id: m.id, project: m.project || null })) };
+  if (asked.log !== all) asked = { log: all, ids: all.slice(-2000).filter((m) => m.type === "help" && m.to.includes("user") && store.isOpenQuestion(m, all)).map((m) => ({ id: m.id, project: m.project || null, from: m.from })) };
   return asked.ids;
 }
 
 function state() {
-  const tg = telegram.config(), projs = store.projects(), recent = store.allMessages().slice(-400), reminders = later.list();
-  const agents = store.agents().map((a) => ({
+  const tg = telegram.config(), projs = store.projects(), recent = store.allMessages().slice(-400), reminders = later.list(), all = store.agents();
+  const limitUntil = (a) => { const l = a.hosted && !a.remote && usage.limitOf(a); return l ? new Date(l.until).toISOString() : null; };
+  const agents = all.map((a) => ({
     name: a.name, cwd: a.cwd, stack: a.stack, role: a.role, project: a.project, status: a.status, statusText: store.statusText(a),
     stateSince: a.stateSince, client: a.client, hosted: !!a.hosted, lead: !!a.lead, model: a.model || "", modelUsed: a.modelUsed || "",
     label: a.label || "", color: a.color || "", icon: a.icon || "", look: a.look || "", instructions: a.instructions || "",
     typing: runtime.liveState(a.name).typing, waiting: a.remote ? [] : store.waiting(a.name, recent), back: reminders.filter((x) => x.by === a.name).map((x) => x.at).sort()[0] || null,
-    engine: a.engine || "claude", teams: !!a.teams, light: !!a.light, effort: a.effort || "", autocompact: a.autocompact || 0, budget: a.budget || 0, overBudget: runtime.overBudget(a), context: a.context || 0, remote: a.remote || null, permissionMode: a.permissionMode || "auto", now: a.status === "busy" || a.status === "starting" ? a.now || "" : "", cost: a.cost || 0, turns: a.turns || 0,
+    engine: a.engine || "claude", kept: Object.keys(a.kept || {}), limited: limitUntil(a), teams: !!a.teams, light: !!a.light, effort: a.effort || "", autocompact: a.autocompact || 0, budget: a.budget || 0, overBudget: runtime.overBudget(a), context: a.context || 0, remote: a.remote || null, permissionMode: a.permissionMode || "auto", now: a.status === "busy" || a.status === "starting" ? a.now || "" : "", cost: a.cost || 0, turns: a.turns || 0,
   })).sort((a, b) => Number(b.lead) - Number(a.lead) || a.name.localeCompare(b.name));
   return {
     version: VERSION,
@@ -70,6 +77,7 @@ function state() {
     telegram: { configured: !!tg.token, paired: !!tg.chatId, group: tg.chatId < 0, bot: tg.bot || null, mirror: !!tg.mirror, pairCode: tg.chatId ? null : tg.pairCode || null, humans: (tg.humans || []).map((h) => ({ id: h.id, name: h.name, follows: h.follows || [] })) },
     models: runtime.MODELS,
     engines: engines(),
+    usage: runtime.subscriptions(all),
     efforts: runtime.EFFORTS,
     contextLimits: runtime.CONTEXT_LIMITS,
     settings: store.settings(),
@@ -138,6 +146,8 @@ runtime.events.on("agent", (e) => {
   else soon ??= setTimeout(() => { soon = null; pump(); }, 25);
 });
 approvals.events.on("change", pump);
+usage.events.on("change", () => { soon ??= setTimeout(() => { soon = null; pump(); }, 25); });
+hearing.events.on("listen", (job) => broadcast("listen", JSON.stringify(job))); // vocal de Telegram : une fenêtre ouverte l'écrit
 changes.on("change", pump);
 
 function stream(req, res) {
@@ -213,9 +223,10 @@ function serveFile(req, res, f) {
 }
 
 // Note vocale : l'audio reste à écouter dans l'interface, l'agent reçoit la transcription.
+const peaksOf = (list) => [].concat(list || []).slice(0, 64).map((n) => Math.min(100, Math.max(0, Math.round(Number(n) || 0))));
 function voiceOf(v) {
   if (!v || !store.isAttachment(v.file) || !fs.existsSync(v.file)) return null;
-  return { file: v.file, seconds: Math.min(900, Math.max(0, Math.round(Number(v.seconds) || 0))), peaks: [].concat(v.peaks || []).slice(0, 64).map((n) => Math.min(100, Math.max(0, Math.round(Number(n) || 0)))) };
+  return { file: v.file, seconds: Math.min(900, Math.max(0, Math.round(Number(v.seconds) || 0))), peaks: peaksOf(v.peaks) };
 }
 
 function serveStatic(req, res, p) {
@@ -315,6 +326,7 @@ async function handle(req, res) {
       else if (b.action === "interrupt") h.interrupt();
       else if (b.action === "restart") h.restart();
       else if (b.action === "new-session") h.newSession();
+      else if (b.action === "engine") { try { runtime.setEngine(a.name, b.engine); } catch (e) { return json(res, 400, { error: e.message }); } }
       else if (b.action === "settings") {
         const patch = runtime.cleanOptions(b);
         store.upsertAgent(a.name, patch);
@@ -335,6 +347,10 @@ async function handle(req, res) {
       }
       return json(res, 200, {});
     }
+    case "POST /api/limits": // limite d'abonnement : attendre, réessayer, passer sur un autre moteur, revenir
+      try { runtime.limitAction(b); } catch (e) { return json(res, 400, { error: e.message }); }
+      pump();
+      return json(res, 200, { ok: true });
     case "POST /api/autostart":
       try { return json(res, 200, { autostart: autostart.setAutostart(!!b.on) }); }
       catch (e) { return json(res, 400, { error: e.message }); }
@@ -361,6 +377,11 @@ async function handle(req, res) {
       try { return json(res, 200, store.react({ from: "user", on: b.id, emoji: b.emoji, toggle: true })); } catch (e) { return json(res, 400, { error: e.message }); }
     case "POST /api/vote":
       try { return json(res, 200, votes.decide({ id: b.id, choice: b.choice })); } catch (e) { return json(res, 400, { error: e.message }); }
+    case "POST /api/transcribe": {
+      if (b.take) return json(res, 200, { ok: hearing.take(b.id) });
+      hearing.done(b.id, { text: String(b.text || "").slice(0, 20_000), peaks: peaksOf(b.peaks) });
+      return json(res, 200, {});
+    }
     case "DELETE /api/later": return json(res, later.remove(b.id) ? 200 : 404, {});
     case "POST /api/presence": if (b.active) presence.here(); else presence.gone(); return json(res, 200, {});
     case "POST /api/problem": {
