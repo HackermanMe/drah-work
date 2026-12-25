@@ -34,7 +34,7 @@ export function Reactions({ m, x }: { m: Message; x: Extra }) {
   return (
     <div className="relative -mt-1.5 flex flex-wrap gap-1 px-2">
       {x.reactions.map((r) => { const mine = r.from.includes("user"); return (
-        <Tip key={r.emoji} label={`${r.emoji === "📌" ? "Épinglé par " : ""}${listOf(r.from.map((n) => (n === "user" ? "toi" : displayName(n))))}`} side="bottom"><button onClick={() => react(m.id, r.emoji)} aria-pressed={mine} aria-label={`${r.emoji} ${r.from.length}`} className={cn("arrive flex h-[23px] items-center gap-1 rounded-full border bg-card px-2 text-[12px] font-medium shadow-lift transition-colors hover:bg-accent", mine && "border-primary/30 bg-mine hover:bg-mine")}><span className="text-[13px]">{r.emoji}</span>{r.from.length}</button></Tip>
+        <Tip key={r.emoji} label={`${r.emoji === "📌" ? "Épinglé par " : ""}${listOf(r.from.map((n) => (n === "user" ? "toi" : displayName(n))))}`} side="bottom"><button onClick={() => react(m.id, r.emoji)} aria-pressed={mine} aria-label={`${r.emoji} ${r.from.length}`} className={cn("arrive flex h-6 items-center gap-1 rounded-full border bg-card px-2 text-[12px] font-medium shadow-lift transition-colors hover:bg-accent", mine && "border-primary/30 bg-mine hover:bg-mine")}><span className="text-[13px]">{r.emoji}</span>{r.from.length}</button></Tip>
       ); })}
     </div>
   );

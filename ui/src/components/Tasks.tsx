@@ -37,7 +37,7 @@ function Card({ t, all }: { t: Task; all: Task[] }) {
       <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12.5px] text-muted-foreground">
         {t.assignee && <Tip label={`Confiée à ${displayName(t.assignee)}`} side="bottom"><span className="flex"><Face name={t.assignee} size={20} /></span></Tip>}
         {waiting.length > 0 && <span className="flex min-w-0 items-center gap-1" title={waiting.map((d) => d.title).join("\n")}><Link2 size={12} className="shrink-0" /><span className="truncate">attend {waiting.length > 1 ? plural(waiting.length, "tâche") : `« ${waiting[0].title} »`}</span></span>}
-        {t.contract && <button onClick={() => ui.openNote(t.contract!)} title={version ? "Lire l'accord" : "Accord pas encore écrit"} className="flex max-w-full items-center gap-1 rounded hover:text-foreground"><FileText size={12} className="shrink-0" /><span className="truncate">{t.contract}{version ? ` v${version}` : ", à écrire"}</span></button>}
+        {t.contract && <button onClick={() => ui.openNote(t.contract!)} title={version ? "Lire l'accord" : "Accord pas encore écrit"} className="hit flex max-w-full items-center gap-1 rounded hover:text-foreground"><FileText size={12} className="shrink-0" /><span className="truncate">{t.contract}{version ? ` v${version}` : ", à écrire"}</span></button>}
         {!!t.changes?.files && t.status !== "doing" && <Delta {...t.changes} />}<ReviewBadge t={t} />
       </div>
       {t.status === "doing" && working && <p className="mt-1.5 flex items-center gap-1.5 text-[12.5px] text-primary"><i className="working size-1.5 shrink-0 rounded-full bg-primary" /><span className="truncate">{doing(agent).text}</span></p>}
@@ -56,7 +56,7 @@ function QuickAdd() {
   const submit = (e: FormEvent) => { e.preventDefault(); if (!clean) return; setTitle(""); setWho(assignee); run(actions.addTask(clean, assignee).then(() => true)).then((ok) => { if (!ok) setTitle(title); }); };
   return (
     <form onSubmit={submit} className="flex items-center gap-1 rounded-xl border border-dashed border-input py-1 pr-1 pl-1.5 focus-within:border-solid focus-within:border-ring focus-within:bg-card">
-      <Tip label={`Pour ${displayName(assignee)}. Changer`}><button type="button" aria-label={`Pour ${displayName(assignee)}. Changer`} className="rounded-[29%]" onClick={(e) => openMenuAt(e.currentTarget, crew.map((a) => ({ label: displayName(a.name), face: a.name, hint: a.lead ? "chef d'équipe" : undefined, on: a.name === assignee, run: () => setWho(a.name) })))}><Face name={assignee} size={22} /></button></Tip>
+      <Tip label={`Pour ${displayName(assignee)}. Changer`}><button type="button" aria-label={`Pour ${displayName(assignee)}. Changer`} className="hit rounded-[29%]" onClick={(e) => openMenuAt(e.currentTarget, crew.map((a) => ({ label: displayName(a.name), face: a.name, hint: a.lead ? "chef d'équipe" : undefined, on: a.name === assignee, run: () => setWho(a.name) })))}><Face name={assignee} size={22} /></button></Tip>
       <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ajouter une tâche" aria-label="Titre de la nouvelle tâche" className="h-7 min-w-0 flex-1 bg-transparent px-1.5 text-[13.5px] outline-none placeholder:text-muted-foreground" />
       {clean ? <Key className="mr-1">Entrée</Key> : <IconAction label="Fiche complète" keys="T" className="size-7 text-muted-foreground" onClick={() => ui.openTask(null, { assignee })}><Maximize2 /></IconAction>}
     </form>

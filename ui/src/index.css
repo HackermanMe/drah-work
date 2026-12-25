@@ -70,6 +70,9 @@
 /* Ce qui flotte : un filet et une ombre, déclarés une seule fois pour les menus, fiches et dialogues. */
 @utility float { box-shadow: 0 0 0 1px color-mix(in oklch, var(--foreground) 9%, transparent), 0 12px 32px -6px oklch(0.2 0.05 var(--h) / 0.22), 0 3px 8px oklch(0.2 0.05 var(--h) / 0.1); }
 
+/* Petit bouton facile à viser : la zone qui répond dépasse le dessin. */
+@utility hit { position: relative; &::after { content: ""; position: absolute; inset: -5px; } }
+
 /* Dessins pixel : agrandis sans flou. */
 .pixel { image-rendering: pixelated; }
 
@@ -102,6 +105,8 @@
 @keyframes flash { 0%, 40% { background: color-mix(in oklch, var(--primary) 16%, transparent); } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
 .calm .dots i, .calm .working { animation: none; }
+
+.react-flow .react-flow__attribution a { color: var(--muted-foreground); }
 
 /* Une longue discussion ne coûte que ce qui est à l'écran. */
 .row { content-visibility: auto; contain-intrinsic-size: auto 72px; overflow-clip-margin: 8px; } /* laisse voir l'ombre et le contour des bulles */

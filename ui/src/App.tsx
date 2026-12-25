@@ -44,7 +44,7 @@ function Bar({ wide }: { wide: boolean }) {
       {(!wide || !rail) && <IconAction label="Étages et équipe" keys={wide ? "Ctrl B" : undefined} side="bottom" className="mr-1" onClick={() => (wide ? ui.rail() : ui.drawer(true))}><Menu /></IconAction>}
       <h1 className="mr-3 min-w-0 truncate @max-3xl:mr-1 text-[17px] font-[620] tracking-[-0.01em]" data-menu={project && !alone ? `project:${project}` : undefined}>{alone ?? label}</h1>
       {wide && !alone && project && <nav aria-label="Vues" className="flex gap-0.5">
-        {TABS.map((t) => <button key={t.id} onClick={() => ui.go(t.id)} aria-current={current(view, t.id) ? "page" : undefined} title={t.keys} className={cn("flex h-8 items-center gap-2 rounded-lg px-3 @max-3xl:px-2 text-[14px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground", current(view, t.id) && "bg-mine font-medium text-foreground hover:bg-mine")}><t.icon size={16} className="@max-3xl:hidden" />{t.label}{t.id === "board" && left > 0 && <span className="text-[13px] opacity-75">{left}</span>}</button>)}
+        {TABS.map((t) => <button key={t.id} onClick={() => ui.go(t.id)} aria-current={current(view, t.id) ? "page" : undefined} title={t.keys} className={cn("flex h-8 items-center gap-2 rounded-lg px-3 @max-3xl:px-2 text-[14px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground", current(view, t.id) && "bg-mine font-medium text-foreground hover:bg-mine")}><t.icon size={16} className="@max-3xl:hidden" />{t.label}{t.id === "board" && left > 0 && <span className="text-[13px]">{left}</span>}</button>)}
       </nav>}
       <div className="ml-auto flex shrink-0 items-center gap-1">
         <Tray />
