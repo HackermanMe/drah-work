@@ -66,7 +66,7 @@ await until("api prêt", () => runtime.get(api).state === "idle");
   assert.equal(final.text, "Voilà la réponse complète.");
   await until("fin du brouillon", () => seen.slice(from).filter((x) => x.ev === "draft" && x.data.text === null).length === 2);
   const mine = seen.slice(from), drafts = mine.filter((x) => x.ev === "draft").map((x) => x.data.text);
-  assert.ok(drafts.includes("Je regarde le code") && drafts.some((t) => t && t.startsWith("Voilà la réponse")), JSON.stringify(drafts));
+  assert.ok(drafts[0]?.startsWith("Je regarde") && drafts.some((t) => t?.startsWith("Voilà la réponse")), JSON.stringify(drafts));
   assert.ok(mine.findIndex((x) => x.ev === "message" && x.data.id === final.id) < mine.findLastIndex((x) => x.ev === "draft"), "pas de trou entre le brouillon et le message");
   const typing = mine.filter((x) => x.ev === "agents").flatMap((x) => x.data.set).filter((a) => a.name === api).map((a) => a.typing);
   assert.ok(typing.includes("user") && typing.includes("web"), `écrit à : ${typing}`);

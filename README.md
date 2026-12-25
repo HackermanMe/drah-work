@@ -17,6 +17,8 @@ npm install -g --allow-git=all --allow-scripts=agent-bridge git+https://github.c
 bridge
 ```
 
+Les deux mêmes lignes servent aussi à mettre à jour.
+
 L'interface s'ouvre dans ton navigateur. Ajoute un étage pour ton projet, installe un agent par dossier, puis écris-leur. La visite guidée (le point d'interrogation en bas à gauche) montre le reste en deux minutes, sur un étage de démonstration.
 
 ## Ce qu'ils savent faire
