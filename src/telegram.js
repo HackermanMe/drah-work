@@ -195,13 +195,15 @@ const when = (t) => { const d = new Date(t), today = d.toDateString() === new Da
 const handle40 = (a) => a.name.length <= 40; // un bouton porte 64 octets au plus
 
 const limitText = (a) => { const l = a.hosted && !a.remote && a.status !== "busy" && usage.limitOf(a); return l ? `limite de l'abonnement, reprend ${when(l.until)}` : ""; };
+// Part utilisée, par abonnement : ce qu'il reste ne se devine pas du téléphone.
+const shares = (engines) => { const plans = usage.state().plans; return [...new Set(engines)].flatMap((id) => { const l = (plans[id] || []).filter((q) => !q.group); return l.length ? [`${runtime.engineOf(id).name} à ${Math.round(Math.max(...l.map((q) => q.used)) * 100)} %`] : []; }); };
 const named = (names) => names.map((n) => `**${mdEsc(nameOf(n))}**`).join(names.length === 2 ? " et " : ", ");
 function teamView() {
-  const by = new Map();
+  const by = new Map(), used = shares(store.agents().filter((a) => a.hosted && !a.remote).map((a) => a.engine || "claude"));
   for (const a of store.agents()) if (a.project || a.status !== "offline") by.set(a.project, [...(by.get(a.project) || []), a]);
   const list = [...by.values()].flat().filter(handle40);
   return {
-    text: [...by].map(([p, l]) => `**${p ? mdEsc(projectName(p)) : "Sans projet"}**\n${l.map((a) => `${STATE[a.status][0]} ${mdEsc(nameOf(a.name))}${nameOf(a.name) === a.name ? "" : ` (\`@${a.name}\`)`} : ${limitText(a) || mdEsc(a.status === "busy" && a.now ? a.now : STATE[a.status][1])}`).join("\n")}`).join("\n\n") || "Personne pour l'instant : installe un premier agent dans Agent Bridge.",
+    text: ([...by].map(([p, l]) => `**${p ? mdEsc(projectName(p)) : "Sans projet"}**\n${l.map((a) => `${STATE[a.status][0]} ${mdEsc(nameOf(a.name))}${nameOf(a.name) === a.name ? "" : ` (\`@${a.name}\`)`} : ${limitText(a) || mdEsc(a.status === "busy" && a.now ? a.now : STATE[a.status][1])}`).join("\n")}`).join("\n\n") || "Personne pour l'instant : installe un premier agent dans Agent Bridge.") + (used.length ? `\n\n_${used.length > 1 ? "Abonnements utilisés" : "Abonnement utilisé"} : ${used.join(", ")}_` : ""),
     keyboard: rowsOf([...list.filter((a) => a.hosted && a.status === "busy").map((a) => button(`⏹ Arrêter ${nameOf(a.name)}`, `stop:${a.name}`)), ...list.filter(canStart).map((a) => button(`▶ Lancer ${nameOf(a.name)}`, `go:${a.name}`))].slice(0, 8), 2),
   };
 }
@@ -318,9 +320,9 @@ export function startTelegram() {
   // Limite d'abonnement : qui attend, jusqu'à quand, et un bouton pour passer sur un autre moteur. Les agents bloqués ensemble sont annoncés ensemble.
   const told = () => { const c = config(); return c.token && c.chatId && !(store.settings().awayOnly && !presence.away()) ? c : null; };
   usage.events.on("hit", (l) => setTimeout(() => {
-    const c = told(), now = runtime.subscriptions().limits.find((x) => x.engine === l.engine && x.scope === l.scope), names = now?.waiting || [], many = names.length > 1;
+    const c = told(), now = runtime.subscriptions().limits.find((x) => x.engine === l.engine && x.scope === l.scope), names = now?.waiting || [], many = names.length > 1, used = shares(now?.others || []);
     if (!c || !now) return;
-    void note(c, `⏳ **La limite de ton abonnement ${runtime.engineOf(l.engine).name} est atteinte.**\n${names.length ? `${named(names)} ${many ? "reprendront tout seuls" : "reprendra tout seul"}` : "Le travail reprendra tout seul"} ${when(l.until)}. Rien n'est perdu.`,
+    void note(c, `⏳ **La limite de ton abonnement ${runtime.engineOf(l.engine).name} est atteinte.**\n${names.length ? `${named(names)} ${many ? "reprendront tout seuls" : "reprendra tout seul"}` : "Le travail reprendra tout seul"} ${when(l.until)}. Rien n'est perdu.${used.length ? `\nDéjà utilisé${used.length > 1 ? "s" : ""} : ${used.join(", ")}.` : ""}`,
       { keyboard: now.others.map((id) => [button(`Passer sur ${runtime.engineOf(id).name}`, `lim:${l.engine}:${l.scope}:${id}`)]) });
   }, 1500).unref());
   usage.events.on("lifted", (l) => {

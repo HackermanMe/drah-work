@@ -145,7 +145,7 @@ store.markRead(web, store.unread(web).map((m) => m.id)); // sinon la reprise lui
 usage.lift("antigravity");
 
 // ---- Part utilisée : ChatGPT se lit dans ses fichiers de session, Gemini répond à une commande
-const { startHub } = await import("../src/hub.js"), { call, TOKEN, HUB_URL } = await import("../src/client.js"), quota = await import("../src/quota.js");
+const { startHub } = await import("../src/hub.js"), { call } = await import("../src/client.js"), quota = await import("../src/quota.js");
 await startHub();
 const plan = (id) => runtime.subscriptions().plans[id], readings = () => calls().filter((x) => x.bin === "agy" && x.args[0] === "usage"), alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const began = Date.now();
@@ -170,10 +170,9 @@ await quota.refresh(["codex"]);
 assert.deepEqual(plan("codex").map((w) => [w.id, w.used]), [["five_hour", 0.37], ["seven_day", 0.124]], "le relevé le plus récent, même dans une vieille session reprise");
 const later = sec(400);
 session("20", 0, line(0, { primary: { used_percent: 82, window_minutes: 43_200, resets_at: later } }));
-const page = await fetch(`${HUB_URL}/api/events?t=${TOKEN}`), gpt = runtime.launch({ cwd: repo("gpt"), engine: "codex" });
+const gpt = runtime.launch({ cwd: repo("gpt"), engine: "codex" });
 await ask(gpt, "Bonjour");
-await until("relevé après un tour, une page étant ouverte", () => plan("codex")[0]?.id === "month" && plan("codex")[0].used === 0.82, 4000);
-await page.body.cancel();
+await until("relevé après un tour", () => plan("codex")[0]?.id === "month" && plan("codex")[0].used === 0.82, 4000);
 assert.equal(usage.hit({ engine: "codex" }, "You’ve hit your usage limit. Try again later.").until, later * 1000, "sans heure dans le message, celle du relevé");
 usage.lift("codex");
 session("20", 0, line(0, { primary: { used_percent: 82, window_minutes: 43_200, resets_at: sec(-1) } }));

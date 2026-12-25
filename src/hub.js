@@ -145,7 +145,7 @@ let soon = null;
 runtime.events.on("agent", (e) => {
   if (e.type === "activity") {
     broadcast("activity", JSON.stringify(e.event));
-    if (e.event.kind === "turn" && streams.size) setTimeout(() => quota.refresh([store.agent(e.agent)?.engine]), 1500).unref(); // Codex finit d'écrire sa session juste après
+    if (e.event.kind === "turn") setTimeout(() => quota.refresh([store.agent(e.agent)?.engine]), 1500).unref(); // Codex finit d'écrire sa session juste après
   } else if (e.type === "draft") { if (e.text === null) pump(); broadcast("draft", JSON.stringify({ agent: e.agent, text: e.text })); } // le message final part avant la fin du brouillon
   else soon ??= setTimeout(() => { soon = null; pump(); }, 25);
 });

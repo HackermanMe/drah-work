@@ -360,9 +360,10 @@ await until("personne à arrêter", () => /Personne ne travaille/.test(last()));
 // Limite d'abonnement : annoncée une fois, avec un bouton par autre abonnement. Quand elle est levée, on propose de revenir.
 store.upsertAgent("front", { hosted: true, runState: "idle", engine: "claude" });
 store.send({ from: "user", to: ["front"], text: "refais le total", project: "shop" });
+usage.set("codex", [{ id: "five_hour", used: 0.12, until: Date.now() + 36e5 }, { id: "seven_day", used: 0.41, until: Date.now() + 6e8 }]);
 usage.hit(store.agent("front"), "You've hit your weekly limit · resets in 3 hours");
 const limit = await until("limite annoncée", () => sent().find((c) => /limite de ton abonnement Claude est atteinte/.test(c.body.text)));
-assert.match(limit.body.text, /<b>Site &lt;Front&gt;<\/b> reprendra tout seul (\S+ )?à \d\d:\d\d/);
+assert.match(limit.body.text, /<b>Site &lt;Front&gt;<\/b> reprendra tout seul (\S+ )?à \d\d:\d\d\. Rien n'est perdu\.\nDéjà utilisé : ChatGPT à 41 %\./, "de quoi choisir la suite");
 assert.deepEqual(limit.body.reply_markup.inline_keyboard.flat().map((b) => b.text), ["Passer sur ChatGPT", "Passer sur Gemini", "Passer sur Gemini entreprise"]);
 say(ALICE, "/agents");
 await until("la limite se voit dans l'équipe", () => /limite de l'abonnement, reprend/.test(last()));
@@ -373,6 +374,8 @@ usage.lift("claude");
 const lifted = await until("abonnement revenu", () => sent().find((c) => /de nouveau disponible/.test(c.body.text)));
 tap(ALICE, lifted.body.reply_markup.inline_keyboard[1][0].callback_data, lifted.id);
 await until("laissé sur Codex", () => !store.agent("front").relayFrom && store.agent("front").engine === "codex");
+say(ALICE, "/agents");
+await until("part utilisée des abonnements au travail", () => /<i>Abonnement utilisé : ChatGPT à 41 %<\/i>/.test(last()));
 
 // Coupure du réseau : le message attend et part une seule fois ; les liens entre messages survivent à un redémarrage.
 down = true;
