@@ -18,10 +18,10 @@ events.setMaxListeners(100);
 
 export const MODELS = [
   { id: "", label: "Modèle par défaut" },
-  { id: "claude-opus-5-5", label: "Opus 5.5" },
-  { id: "claude-sonnet-5-5", label: "Sonnet 5.5" },
+  { id: "claude-opus-5-6", label: "Opus 5.6" },
+  { id: "claude-sonnet-5-6", label: "Sonnet 5.6" },
   { id: "claude-haiku-5-5", label: "Haiku 5.5" },
-  { id: "claude-fable-5-1", label: "Fable 5.1" },
+  { id: "claude-fable-5-2", label: "Fable 5.2" },
 ];
 export const PERMISSION_MODES = [
   { id: "auto", label: "Auto", hint: "Le classifieur de Claude Code valide les actions sûres et bloque les dangereuses." },
@@ -30,32 +30,76 @@ export const PERMISSION_MODES = [
   { id: "plan", label: "Lecture seule", hint: "Lit et planifie, ne modifie rien." },
   { id: "bypassPermissions", label: "Tout autoriser", hint: "Aucune question. À réserver aux dossiers jetables." },
 ];
-const LEAD_MODEL = "claude-opus-5-5";
+export const EFFORTS = [
+  { id: "", label: "Par défaut" }, { id: "low", label: "Faible", hint: "Rapide et économe." }, { id: "medium", label: "Moyen" },
+  { id: "high", label: "Élevé" }, { id: "xhigh", label: "Très élevé" }, { id: "max", label: "Maximal", hint: "Le plus lent et le plus cher." },
+];
+// Taille à partir de laquelle Claude Code résume la conversation. 100 000 est son minimum.
+export const CONTEXT_LIMITS = [0, 100_000, 150_000, 200_000, 400_000];
+
+// Personnalisation d'un agent ou d'un projet : nom affiché, teinte (0 à 359), icône, consignes.
+const text = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : undefined);
+const known = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+export const cleanProfile = (o) => known({
+  label: text(o.label, 40), instructions: text(o.instructions, 4000),
+  color: /^([0-9]|[1-9][0-9]|[12][0-9]{2}|3[0-5][0-9])?$/.test(o.color) ? o.color : undefined,
+  icon: /^[a-z0-9-]{0,24}$/.test(o.icon) && typeof o.icon === "string" ? o.icon : undefined,
+});
+// Réglages qui changent la session elle-même : les autres s'appliquent sans redémarrer l'agent.
+export const needsRestart = (patch) => Object.keys(patch).some((k) => !["budget", "role", "label", "color", "icon"].includes(k));
+
+// Ne garde que les réglages connus, avec des valeurs valides.
+export function cleanOptions(o) {
+  const pick = {
+    ...cleanProfile(o),
+    model: typeof o.model === "string" ? o.model : undefined,
+    permissionMode: PERMISSION_MODES.some((m) => m.id === o.permissionMode) ? o.permissionMode : undefined,
+    effort: EFFORTS.some((e) => e.id === o.effort) ? o.effort : undefined,
+    autocompact: CONTEXT_LIMITS.includes(Number(o.autocompact)) && o.autocompact != null ? Number(o.autocompact) : undefined,
+    budget: o.budget != null && Number(o.budget) >= 0 ? Number(o.budget) : undefined,
+    role: typeof o.role === "string" ? o.role.slice(0, 200) : undefined,
+    teams: o.teams === undefined ? undefined : !!o.teams,
+    light: o.light === undefined ? undefined : !!o.light,
+  };
+  return known(pick);
+}
+export const overBudget = (a) => !!a?.budget && (a.cost || 0) >= a.budget;
+// Profil léger : sans les serveurs MCP, plugins, skills et hooks de l'utilisateur, relus à chaque appel du modèle.
+// Le dossier des pièces jointes est normalement autorisé dans ces réglages : on le redonne.
+const LIGHT = () => ["--strict-mcp-config", "--setting-sources", "project,local", "--add-dir", store.ATTACHMENTS];
 // Serveur MCP de cette version du bridge : remplace l'entrée « bridge » de la config utilisateur dans les sessions hébergées.
 const SERVER = path.join(path.dirname(fileURLToPath(import.meta.url)), "server.js");
-const MCP_CONFIG = JSON.stringify({ mcpServers: { bridge: { command: process.execPath, args: [SERVER] } } });
+// alwaysLoad : outils disponibles d'emblée, sans l'appel ToolSearch que chaque agent faisait en début de session.
+const MCP_CONFIG = JSON.stringify({ mcpServers: { bridge: { command: process.execPath, args: [SERVER], alwaysLoad: true } } });
 
 const HOSTED_PROMPT = `Tu es un agent hébergé par Agent Bridge : tu tournes en arrière-plan, sans terminal. Personne ne lit ton texte de sortie directement.
 - Quand tu réponds à un message de l'utilisateur, ta réponse finale lui est transmise automatiquement : reste bref et concret.
 - Tes messages sont affichés en markdown : une première ligne courte, puis une liste ou un tableau, une idée par ligne.
 - Pour parler à un coéquipier, utilise bridge_send. Pour une question dont tu as besoin de la réponse tout de suite, bridge_ask : il répond même s'il est occupé.
+- S'il te faut une décision de l'utilisateur, ne la pose pas dans ta réponse finale : bridge_send(to="user", type="help", options=[…]) avec 2 à 4 réponses courtes dont une recommandée, puis arrête-toi ou avance sur ce qui n'en dépend pas.
 - Ne devine jamais le comportement d'un autre service : demande à son agent avec bridge_ask.
-- Tiens tes cartes du tableau à jour (bridge_task) : l'utilisateur te regarde travailler.`;
+- Tiens tes tâches du tableau à jour (bridge_task) : l'utilisateur te regarde travailler.`;
+
+// Consignes de l'utilisateur : celles du projet, communes à l'équipe, puis celles de l'agent.
+function custom(r) {
+  const p = r.project ? store.projectInfo(r.project).instructions : "";
+  return [p && `Consignes de l'utilisateur pour tout le projet :\n${p}`, r.instructions && `Consignes de l'utilisateur pour toi :\n${r.instructions}`].filter(Boolean).map((t) => `\n\n${t}`).join("");
+}
 
 // Agent teams natifs : l'agent peut se faire aider par des coéquipiers Claude dans son propre dossier.
-const TEAMS_PROMPT = `Tu peux lancer une équipe Claude Code native (agent teams) pour une carte large qui se découpe en parties indépendantes dans ton dossier (ex. : tests, UI, migration).
+const TEAMS_PROMPT = `Tu peux lancer une équipe Claude Code native (agent teams) pour une tâche large qui se découpe en parties indépendantes dans ton dossier (ex. : tests, UI, migration).
 - N'en lance pas pour une petite tâche : chaque coéquipier coûte une session complète.
-- Tes coéquipiers restent dans ton dossier et ne parlent pas au groupe Agent Bridge : c'est toi qui écris aux autres agents et qui tiens les cartes à jour.
-- Ferme l'équipe quand la carte est terminée.`;
+- Tes coéquipiers restent dans ton dossier et ne parlent pas au groupe Agent Bridge : c'est toi qui écris aux autres agents et qui tiens les tâches à jour.
+- Ferme l'équipe quand la tâche est terminée.`;
 
 const LEAD_PROMPT = (project) => `Tu es le chef d'équipe du projet « ${project} » dans Agent Bridge. Tu ne codes pas : tu découpes, une fois.
 Quand l'utilisateur te soumet une feature :
 1. S'il manque une info sur un service, bridge_ask à son agent. Ne devine jamais.
 2. Écris le contrat commun (endpoints, payloads, erreurs) avec bridge_note.
-3. Crée les cartes avec bridge_task add : une carte = un agent = un résultat testable, contract=<clé de la note>, et depends_on quand une carte en attend une autre. Le contrat part avec chaque carte : inutile de le répéter.
-4. Un seul message bridge_send(to="all") : qui fait quoi + clé de la note du contrat. Puis arrête-toi.
-Le déblocage des cartes est automatique : ne suis pas l'avancement, ne relaie pas les « done ». Tu n'interviens de nouveau que si on te sollicite.
-Décision humaine nécessaire : bridge_send(to="user", type="help") en une ou deux phrases.`;
+3. Crée les tâches avec bridge_task add : une tâche = un agent = un résultat testable, contract=<clé de la note>, et depends_on quand une tâche en attend une autre. Le contrat part avec chaque tâche : inutile de le répéter.
+4. N'écris pas aux agents : chaque tâche leur est livrée toute seule dès qu'elle est prête. Termine par un court résumé (qui fait quoi), transmis à l'utilisateur. Puis arrête-toi.
+Le déblocage des tâches est automatique : ne suis pas l'avancement, ne relaie pas les « done ». Tu n'interviens de nouveau que si on te sollicite.
+Décision humaine nécessaire : bridge_send(to="user", type="help", options=[…]) en une ou deux phrases, avec 2 à 4 réponses courtes dont une recommandée.`;
 
 const TOOL_VERBS = {
   Read: "Lit", Write: "Écrit", Edit: "Modifie", MultiEdit: "Modifie", NotebookEdit: "Modifie", Bash: "Exécute", PowerShell: "Exécute",
@@ -71,7 +115,7 @@ export function describeTool(name, input = {}) {
     const t = name.slice(13);
     if (t === "bridge_send") return `Écrit à ${[].concat(input.to || []).join(", ")}`;
     if (t === "bridge_ask") return `Demande à ${input.to}`;
-    if (t === "bridge_task") return input.action === "add" ? `Crée la carte « ${short(input.title, 50)} »` : input.action === "update" ? `Met à jour la carte #${input.id}` : "Consulte le tableau";
+    if (t === "bridge_task") return input.action === "add" ? `Crée la tâche « ${short(input.title, 50)} »` : input.action === "update" ? `Met à jour la tâche #${input.id}` : "Consulte le tableau";
     if (t === "bridge_note") return input.action === "set" ? `Écrit la note ${input.key}` : "Lit les notes";
     if (t === "bridge_history") return "Relit la conversation";
     return t.replace("bridge_", "");
@@ -90,6 +134,11 @@ class Hosted {
     this.pending = []; // origine des messages du tour en cours
     this.sentToUser = false;
     this.buf = "";
+    this.stopping = false; // arrêt demandé, processus pas encore terminé
+    this.again = false; // relancer dès que le processus est terminé
+    this.fresh = false; // repartir d'une session neuve au prochain démarrage
+    this.context = 0; // tokens relus à chaque appel du modèle
+    this.idleSince = 0;
   }
 
   get record() { return store.agent(this.name); }
@@ -100,55 +149,77 @@ class Hosted {
   emit(type, data = {}) { events.emit("agent", { type, agent: this.name, state: this.state, now: this.now, ...data }); }
 
   setState(state, now = this.now) {
+    if (state === "idle" && this.state !== "idle") this.idleSince = Date.now();
     this.state = state;
     this.now = state === "idle" || state === "stopped" ? "" : now;
-    store.upsertAgent(this.name, { runState: state, now: this.now, state: state === "busy" ? "busy" : "idle", stateSince: Date.now() });
+    if (store.exists(this.name)) store.upsertAgent(this.name, { runState: state, now: this.now, state: state === "busy" ? "busy" : "idle", stateSince: Date.now() });
     this.emit("state");
+    if (state === "idle" && this.refresh && !this.turnMode) setImmediate(() => this.applyPrompt());
   }
 
   log(event) { const e = store.logActivity(this.name, event); this.emit("activity", { event: e }); return e; }
 
   start() {
-    if (this.proc) return;
+    if (this.proc) { if (this.stopping) this.again = true; return; } // en cours d'arrêt : on relance ensuite
     if (this.turnMode) { if (this.state !== "busy") this.setState("idle"); return; }
+    this.applyFresh();
     const r = this.record;
     if (!r?.cwd || !fs.existsSync(r.cwd)) { this.log({ kind: "error", text: `Dossier introuvable : ${r?.cwd}` }); return; }
     const sessionId = r.sessionId || crypto.randomUUID();
     const promptFile = path.join(store.DIR, "runtime", `${this.name}.prompt.md`);
     fs.mkdirSync(path.dirname(promptFile), { recursive: true });
     const teams = !!r.teams && !r.lead;
-    fs.writeFileSync(promptFile, r.lead ? `${HOSTED_PROMPT}\n\n${LEAD_PROMPT(r.project)}` : teams ? `${HOSTED_PROMPT}\n\n${TEAMS_PROMPT}` : HOSTED_PROMPT);
+    fs.writeFileSync(promptFile, `${HOSTED_PROMPT}${r.lead ? `\n\n${LEAD_PROMPT(r.project)}` : teams ? `\n\n${TEAMS_PROMPT}` : ""}${custom(r)}`);
+    this.refresh = false;
     const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
       "--permission-mode", r.permissionMode || "auto", "--permission-prompt-tool", "mcp__bridge__bridge_permission",
       "--append-system-prompt-file", promptFile, "--name", this.name, "--mcp-config", MCP_CONFIG,
       "--allowedTools", "mcp__bridge", // ses propres outils d'équipe ne demandent jamais d'autorisation
       ...(r.sessionId ? ["--resume", sessionId] : ["--session-id", sessionId]),
       ...(r.model ? ["--model", r.model] : []),
+      ...(r.effort ? ["--effort", r.effort] : []),
+      ...(r.autocompact ? ["--autocompact", String(r.autocompact)] : []),
       ...(teams ? ["--teammate-mode", "in-process"] : []),
-      ...(r.lead ? ["--disallowedTools", "Edit", "Write", "NotebookEdit", "MultiEdit"] : [])];
-    store.upsertAgent(this.name, { sessionId, hosted: true });
+      ...(r.lead || r.light ? LIGHT() : []),
+      ...(r.lead ? ["--tools", "Read,Grep,Glob,ToolSearch"] : [])]; // le chef découpe : ni commandes ni modifications
+    fs.mkdirSync(store.ATTACHMENTS, { recursive: true });
+    store.upsertAgent(this.name, { sessionId, hosted: true, ...(r.sessionId ? {} : { sessionCost: 0 }) });
     this.setState("starting", "Démarre…");
     this.log({ kind: "system", text: r.sessionId ? "Reprend sa session" : "Démarre une nouvelle session" });
     const env = { ...process.env, BRIDGE_HOSTED: "1", BRIDGE_AGENT: this.name, ...(teams ? { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: "1" } : {}) };
     delete env.BRIDGE_CHANNELS;
     if (!teams) delete env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS;
     const fake = process.env.BRIDGE_CLAUDE_BIN; // tests : faux Claude Code
-    this.proc = spawn(fake ? process.execPath : "claude", fake ? [fake, ...args] : args, { cwd: r.cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
-    this.proc.stdout.on("data", (d) => this.onData(d));
+    const proc = spawn(fake ? process.execPath : "claude", fake ? [fake, ...args] : args, { cwd: r.cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    this.proc = proc;
+    this.stopping = false;
+    proc.stdout.setEncoding("utf8"); // un accent peut être coupé entre deux paquets
+    proc.stdout.on("data", (d) => this.onData(d));
     let err = "";
-    this.proc.stderr.on("data", (d) => { err = (err + d).slice(-2000); });
-    this.proc.stdin.on("error", () => { /* processus déjà terminé */ });
-    this.proc.on("error", (e) => this.log({ kind: "error", text: `Impossible de lancer claude : ${e.message}` }));
-    this.proc.on("exit", (code) => {
-      this.proc = null;
+    proc.stderr.on("data", (d) => { err = (err + d).slice(-2000); });
+    proc.stdin.on("error", () => { /* processus déjà terminé */ });
+    const gone = (code) => {
+      if (this.proc !== proc) return;
+      const { stopping, again, pending } = this;
+      Object.assign(this, { proc: null, buf: "", pending: [], sentToUser: false, stopping: false, again: false });
       if (code && err.trim()) this.log({ kind: "error", text: short(err, 400) });
-      // Une session reprise qui n'existe plus : on repartira sur une session neuve.
-      if (/No conversation found|session.*not found/i.test(err)) store.upsertAgent(this.name, { sessionId: null });
+      // Arrêt non demandé (ou redémarrage) en plein travail : les messages en cours ne sont pas perdus.
+      if (pending.length && (!stopping || again)) {
+        store.markUnread(this.name, pending.map((m) => m.id));
+        if (!again) this.log({ kind: "error", text: `Arrêt inattendu (code ${code}) : le message en cours sera relivré au prochain démarrage.` });
+      }
+      // Une session reprise qui n'existe plus : on repart sur une session neuve.
+      const lost = /No conversation found|session.*not found/i.test(err) && store.exists(this.name);
+      if (lost) store.upsertAgent(this.name, { sessionId: null });
       this.setState("stopped");
       this.log({ kind: "system", text: "En pause" });
-    });
+      if (again || lost) this.start();
+      else if (stopping) flushQueue(this.name); // message arrivé pendant l'arrêt
+    };
+    proc.on("error", (e) => { this.log({ kind: "error", text: `Impossible de lancer claude : ${e.message}` }); if (!proc.pid) gone(null); });
+    proc.on("exit", gone);
     // Le processus attend ses messages sur stdin : il est prêt dès son lancement.
-    setTimeout(() => { if (this.state === "starting") this.setState("idle"); flushQueue(this.name); }, 1500);
+    setTimeout(() => { if (this.proc !== proc) return; if (this.state === "starting") this.setState("idle"); flushQueue(this.name); }, 1500);
   }
 
   onData(chunk) {
@@ -170,6 +241,8 @@ class Hosted {
       return;
     }
     if (e.type === "assistant") {
+      const u = !e.parent_tool_use_id && e.message?.usage; // les sous-agents ont leur propre contexte
+      if (u) this.context = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0);
       for (const c of e.message?.content || []) {
         if (c.type === "thinking") { if (this.state === "busy") { this.now = "Réfléchit…"; this.emit("state"); } }
         else if (c.type === "text" && c.text.trim()) this.log({ kind: "say", text: c.text });
@@ -178,7 +251,7 @@ class Hosted {
           if (c.name === "mcp__bridge__bridge_send" && [].concat(c.input?.to || []).includes("user")) this.sentToUser = true;
           this.now = summary;
           this.log({ kind: "tool", tool: c.name, summary, input: c.input, id: c.id });
-          store.upsertAgent(this.name, { now: summary });
+          store.upsertAgent(this.name, { now: summary, ...(this.context ? { context: this.context } : {}) });
           this.emit("state");
         }
       }
@@ -193,9 +266,12 @@ class Hosted {
       return;
     }
     if (e.type === "result") {
-      const cost = Number(e.total_cost_usd) || 0;
+      // total_cost_usd est cumulé depuis le début de la session, reprises comprises : on ne compte que la différence.
+      const total = Number(e.total_cost_usd) || 0;
       const rec = this.record;
-      store.upsertAgent(this.name, { cost: (rec?.cost || 0) + cost, turns: (rec?.turns || 0) + 1 });
+      const seen = rec?.sessionCost; // absent : agent d'avant ce suivi, son ancien total additionnait des cumuls
+      const cost = seen === undefined || total < seen ? total : total - seen;
+      if (rec) store.upsertAgent(this.name, { cost: (seen === undefined ? 0 : rec.cost || 0) + cost, sessionCost: total, turns: (rec.turns || 0) + 1, ...(this.context ? { context: this.context } : {}) });
       this.log({ kind: "turn", cost, ms: e.duration_ms, ok: !e.is_error, text: short(e.result, 300) });
       // Réponse à l'utilisateur : son texte final est publié dans la conversation, sauf s'il lui a déjà écrit.
       const fromUser = this.pending.find((p) => p.fromUser);
@@ -205,6 +281,9 @@ class Hosted {
       this.pending = [];
       this.sentToUser = false;
       this.setState("idle");
+      const now = this.record;
+      if (overBudget(now) && !overBudget(rec)) store.send({ from: this.name, to: ["user"], type: "help", project: now.project || null,
+        text: `Budget atteint : ${now.cost.toFixed(2)} $ sur ${now.budget} $. Je ne traite plus de message tant que tu ne l'augmentes pas dans mes réglages.` });
     }
   }
 
@@ -224,12 +303,13 @@ class Hosted {
 
   // Un tour Gemini/Codex : le prompt système n'existe pas côté CLI, il est donc joint au premier message de la session.
   runTurn(msgs, text, files) {
+    this.applyFresh();
     const r = this.record;
-    this.pending.push(...msgs.map((m) => ({ id: m.id, fromUser: m.from === "user" })));
     store.markRead(this.name, msgs.map((m) => m.id));
     this.log({ kind: "inbox", from: [...new Set(msgs.map((m) => m.from))], text: short(msgs.map((m) => m.text).join(" · "), 300) });
     if (!r?.cwd || !fs.existsSync(r.cwd)) { this.log({ kind: "error", text: `Dossier introuvable : ${r?.cwd}` }); this.pending = []; return; }
-    const intro = r.sessionId ? "" : `${r.lead ? `${HOSTED_PROMPT}\n\n${LEAD_PROMPT(r.project)}` : HOSTED_PROMPT}\n\n`;
+    const intro = r.sessionId && !this.refresh ? "" : `${r.lead ? `${HOSTED_PROMPT}\n\n${LEAD_PROMPT(r.project)}` : HOSTED_PROMPT}${custom(r)}\n\n`;
+    this.refresh = false;
     const prompt = `${intro}[Agent Bridge] ${text}${files.length ? `\n\nFichiers joints à lire : ${files.join(", ")}` : ""}`;
     const env = { BRIDGE_HOSTED: "1", BRIDGE_AGENT: this.name, ...(process.env.BRIDGE_DIR ? { BRIDGE_DIR: process.env.BRIDGE_DIR } : {}), ...(process.env.BRIDGE_PORT ? { BRIDGE_PORT: process.env.BRIDGE_PORT } : {}) };
     const { cmd, args, shell } = turnCommand(r.engine, { cwd: r.cwd, server: SERVER, env, model: r.model, mode: r.permissionMode || "auto", resume: r.sessionId, files });
@@ -239,6 +319,7 @@ class Hosted {
     const proc = spawn(cmd, args, { cwd: r.cwd, env: { ...process.env, ...env }, shell, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     this.proc = proc;
     let err = "";
+    proc.stdout.setEncoding("utf8");
     proc.stdout.on("data", (d) => this.onData(d));
     proc.stderr.on("data", (d) => { err = (err + d).slice(-2000); });
     proc.stdin.on("error", () => { /* processus déjà terminé */ });
@@ -252,7 +333,9 @@ class Hosted {
         this.pending = [];
         this.setState("idle");
       }
-      flushQueue(this.name);
+      const pause = this.stopping && !this.again;
+      this.stopping = this.again = false;
+      if (pause) this.setState("stopped"); else flushQueue(this.name);
     });
   }
 
@@ -264,11 +347,47 @@ class Hosted {
   }
 
   stop() {
+    if (this.turnMode) { // sans tour en cours, il n'y a rien à tuer : seul l'état change
+      if (!this.proc) return void (this.state !== "stopped" && this.setState("stopped"));
+      this.killed = this.stopping = true;
+      this.again = false;
+      this.proc.kill();
+      return;
+    }
     if (!this.proc) return;
-    if (this.turnMode) { this.killed = true; this.proc.kill(); return; }
     const p = this.proc;
+    this.stopping = true;
+    this.again = false; // une pause demandée pendant un redémarrage l'annule
     p.stdin.end();
     setTimeout(() => { if (p.exitCode === null) p.kill(); }, 4000).unref();
+  }
+
+  // Vide la conversation : le contexte repart de zéro, les tâches, contrats et messages du projet restent.
+  newSession() {
+    this.fresh = true;
+    if (!this.proc) this.applyFresh();
+    else if (!this.turnMode) this.restart();
+  }
+
+  applyFresh() {
+    if (!this.fresh) return;
+    this.fresh = false;
+    this.context = 0;
+    store.upsertAgent(this.name, { sessionId: null, context: 0 });
+    this.log({ kind: "system", text: "Conversation vidée : nouvelle session" });
+  }
+
+  // Consignes modifiées : prises en compte tout de suite au repos, à la fin du tour sinon. Un travail en cours n'est jamais coupé.
+  applyPrompt() {
+    this.refresh = true;
+    if (!this.turnMode && this.proc && this.state === "idle" && !this.stopping) this.restart();
+  }
+
+  // Relance dès que l'ancien processus est vraiment terminé (il peut mettre plusieurs secondes).
+  restart() {
+    if (!this.proc) return this.start();
+    this.stop();
+    this.again = true;
   }
 }
 
@@ -281,11 +400,13 @@ export function liveState(name) {
 }
 
 // Lancer un agent depuis l'interface : un dossier suffit.
-export function launch({ cwd, project, model = "", permissionMode = "auto", role = "", engine = "claude", teams = false, start = true }) {
+export function launch({ cwd, project, role = "", engine = "claude", teams = false, light = false, start = true, ...options }) {
   const name = store.registerFolder(cwd);
   const r = store.agent(name);
+  const { model = "", permissionMode = "auto", effort = "", autocompact = 0, budget = 0 } = cleanOptions(options);
   store.upsertAgent(name, {
-    hosted: true, teams: !!teams && engine === "claude", engine: ENGINES.some((e) => e.id === engine) ? engine : "claude", model, permissionMode, stack: r.stack || detectStack(r.cwd),
+    effort, autocompact, budget,
+    hosted: true, teams: !!teams && engine === "claude", light: !!light && engine === "claude", engine: ENGINES.some((e) => e.id === engine) ? engine : "claude", model, permissionMode, stack: r.stack || detectStack(r.cwd),
     role: role || r.role || detectRole(r.cwd), skills: projectSkills(r.cwd),
   });
   if (project) store.joinProject(project, r.cwd);
@@ -302,8 +423,8 @@ export function ensureLead(project) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "README.md"), `# Chef d'équipe du projet ${p}\n\nDossier de travail du chef d'équipe Agent Bridge. Il organise, il ne code pas.\n`);
   const name = store.registerFolder(dir, `chef-${p}`);
-  store.upsertAgent(name, { hosted: true, lead: true, model: LEAD_MODEL, permissionMode: "auto", stack: "Chef d'équipe",
-    role: `Découpe les problèmes en cartes, répartit le travail et suit le projet ${p}` });
+  store.upsertAgent(name, { hosted: true, lead: true, model: store.settings().leadModel, permissionMode: "auto", stack: "Chef d'équipe",
+    role: `Découpe les problèmes en tâches, répartit le travail et suit le projet ${p}` });
   store.joinProject(p, dir);
   return name;
 }
@@ -313,10 +434,13 @@ export const awaiting = new Map();
 
 // Livraison : chaque message adressé à un agent hébergé lui est transmis ; un agent en pause est relancé.
 const waitingStart = new Set();
+let closing = false;
 export function flushQueue(only) {
+  if (closing) return;
   for (const a of store.agents().filter((x) => x.hosted && (!only || x.name === only))) {
     const msgs = store.unread(a.name).filter((m) => !awaiting.get(a.name)?.has(m.from));
     if (!msgs.length) continue;
+    if (overBudget(a)) continue; // ses messages l'attendent, l'utilisateur est prévenu
     const h = get(a.name);
     // Rien d'urgent : on ne relance pas un tour pour un « done » ou une info, ils partiront avec le prochain message urgent.
     if (!store.shouldWake(msgs)) continue;
@@ -325,8 +449,19 @@ export function flushQueue(only) {
       if (!waitingStart.has(a.name)) { waitingStart.add(a.name); h.start(); setTimeout(() => waitingStart.delete(a.name), 5000).unref(); }
       continue;
     }
-    if (h.state === "starting") continue;
+    if (h.state === "starting" || h.stopping) continue;
     h.deliver(msgs);
+  }
+}
+
+// Pause automatique (réglage) : libère la mémoire des agents inactifs, relancés au prochain message.
+export function pauseIdle(now = Date.now()) {
+  const min = store.settings().idleMinutes;
+  if (!min) return;
+  for (const h of hosted.values()) {
+    if (!h.proc || h.turnMode || h.stopping || h.state !== "idle" || now - h.idleSince < min * 60_000) continue;
+    h.log({ kind: "system", text: `Inactif depuis ${min} min : mis en pause` });
+    h.stop();
   }
 }
 
@@ -339,7 +474,8 @@ export function startDelivery() {
       if (r.msgs.length) flushQueue();
     } catch { /* journal momentanément illisible */ }
   }, 600);
+  setInterval(pauseIdle, 30_000).unref();
   flushQueue(); // messages arrivés pendant que le hub était arrêté
 }
 
-export function stopAll() { for (const h of hosted.values()) h.stop(); }
+export function stopAll() { closing = true; for (const h of hosted.values()) h.stop(); }

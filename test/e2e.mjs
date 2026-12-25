@@ -12,7 +12,7 @@ import { z } from "zod";
 const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-e2e-"));
 const DATA = path.join(tmp, "data");
-const base = { ...process.env, BRIDGE_DIR: DATA, BRIDGE_PORT: "17777", BRIDGE_NO_TELEGRAM: "1", BRIDGE_NO_SCOPE: "1" };
+const base = { ...process.env, BRIDGE_DIR: DATA, BRIDGE_PORT: "17777", BRIDGE_NO_TELEGRAM: "1", BRIDGE_NO_SCOPE: "1", BRIDGE_NO_DAEMON: "1" }; // sans démon : il survivrait au test
 delete base.BRIDGE_CHANNELS;
 delete base.BRIDGE_AGENT;
 
@@ -126,13 +126,25 @@ assert.equal(nudge.code, 2);
 assert.match(nudge.stderr, /Brancher le CDN/);
 assert.match(await worker.call("bridge_task", { action: "list" }), /\[todo\] Brancher le CDN/);
 
+// Décision humaine : des réponses prêtes à cliquer sont exigées, la recommandée passe en premier.
+{
+  const ask = (more) => front.client.callTool({ name: "bridge_send", arguments: { to: "user", type: "help", text: "Je publie ?", ...more } });
+  const refused = await ask({});
+  assert.ok(refused.isError && /options/.test(refused.content[0].text));
+  assert.ok(!(await ask({ options: [{ label: "Non" }, { label: "Oui", detail: "Mise en ligne ce soir", recommended: true }, { label: "Oui" }, { label: " " }] })).isError);
+  assert.ok(!(await ask({ text: "Quel nom de domaine ?", options: [] })).isError, "réponse libre acceptée");
+  const all = fs.readFileSync(path.join(DATA, "messages.jsonl"), "utf8").trim().split("\n").map(JSON.parse).filter((m) => m.type === "help");
+  assert.deepEqual(all.find((m) => m.text === "Je publie ?").options, [{ label: "Oui", detail: "Mise en ligne ce soir", recommended: true }, { label: "Non" }]);
+  assert.equal(all.find((m) => /domaine/.test(m.text)).options, undefined);
+}
+
 // Erreurs utiles, notes.
 assert.match((await front.client.callTool({ name: "bridge_send", arguments: { to: "nobody", text: "x" } })).content[0].text, /inconnu/);
 await back.call("bridge_note", { action: "set", key: "API contract", content: "# Contrat\nPOST /videos" });
 assert.match(await front.call("bridge_note", { action: "get", key: "api-contract" }), /POST \/videos/);
 assert.match(await front.call("bridge_note", { action: "list" }), /par shop-api/);
 
-// Contract-first : le contrat part avec la carte, et sa modification prévient l'implémenteur sans LLM.
+// Contract-first : le contrat part avec la tâche, et sa modification prévient l'implémenteur sans LLM.
 await front.call("bridge_inbox");
 await back.call("bridge_task", { action: "add", title: "Formulaire d'upload", assignee: "shop-front", contract: "API contract" });
 assert.match(await front.call("bridge_inbox"), /Contrat « api-contract » v1[\s\S]*POST \/videos/);

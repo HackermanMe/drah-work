@@ -10,6 +10,7 @@ import * as runtime from "./runtime.js";
 import * as approvals from "./approvals.js";
 import * as telegram from "./telegram.js";
 import * as peers from "./peers.js";
+import * as autostart from "./autostart.js";
 import { PORT, HUB_URL, TOKEN, VERSION } from "./client.js";
 
 export { PORT, HUB_URL };
@@ -17,12 +18,13 @@ const UI_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ui
 const ALLOWED_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
 const isWin = process.platform === "win32";
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png",
-  ".woff2": "font/woff2", ".woff": "font/woff", ".json": "application/json", ".ico": "image/x-icon", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+  ".woff2": "font/woff2", ".woff": "font/woff", ".json": "application/json", ".webmanifest": "application/manifest+json", ".ico": "image/x-icon", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
   ".gif": "image/gif", ".webp": "image/webp", ".pdf": "application/pdf" };
 
 function body(req) {
   return new Promise((resolve, reject) => {
     let data = "";
+    req.setEncoding("utf8"); // un accent peut être coupé entre deux paquets
     req.on("data", (c) => { data += c; if (data.length > store.MAX_ATTACHMENT * 1.4 + 1e5) req.destroy(); });
     req.on("end", () => { try { resolve(data ? JSON.parse(data) : {}); } catch (e) { reject(e); } });
   });
@@ -30,21 +32,31 @@ function body(req) {
 const json = (res, code, v) => { res.writeHead(code, { "content-type": "application/json; charset=utf-8" }); res.end(JSON.stringify(v)); };
 const proj = (v) => v || null;
 
+// Moteurs réellement installés, vérifiés une fois par démarrage du démon.
+let found = null;
+const engines = () => (found ??= runtime.ENGINES.map((e) => ({ ...e, installed: !!process.env.BRIDGE_CLAUDE_BIN || has(e.id) })));
+
 function state() {
   const tg = telegram.config();
   const agents = store.agents().map((a) => ({
     name: a.name, cwd: a.cwd, stack: a.stack, role: a.role, project: a.project, status: a.status, statusText: store.statusText(a),
     stateSince: a.stateSince, client: a.client, hosted: !!a.hosted, lead: !!a.lead, model: a.model || "", modelUsed: a.modelUsed || "",
-    engine: a.engine || "claude", teams: !!a.teams, remote: a.remote || null, permissionMode: a.permissionMode || "auto", now: a.status === "busy" || a.status === "starting" ? a.now || "" : "", cost: a.cost || 0, turns: a.turns || 0,
+    label: a.label || "", color: a.color || "", icon: a.icon || "", instructions: a.instructions || "",
+    engine: a.engine || "claude", teams: !!a.teams, light: !!a.light, effort: a.effort || "", autocompact: a.autocompact || 0, budget: a.budget || 0, overBudget: runtime.overBudget(a), context: a.context || 0, remote: a.remote || null, permissionMode: a.permissionMode || "auto", now: a.status === "busy" || a.status === "starting" ? a.now || "" : "", cost: a.cost || 0, turns: a.turns || 0,
   })).sort((a, b) => Number(b.lead) - Number(a.lead) || a.name.localeCompare(b.name));
   return {
     version: VERSION,
     projects: Object.keys(store.projects()).sort(),
+    projectInfo: Object.fromEntries(Object.keys(store.projects()).map((p) => [p, store.projectInfo(p)])),
     agents,
     approvals: approvals.list(),
-    telegram: { configured: !!tg.token, paired: !!tg.chatId, bot: tg.bot || null, mirror: !!tg.mirror, pairCode: tg.chatId ? null : tg.pairCode || null, humans: (tg.humans || []).map((h) => ({ name: h.name, follows: h.follows || [] })) },
+    autostart: autostart.enabled(),
+    telegram: { configured: !!tg.token, paired: !!tg.chatId, group: tg.chatId < 0, bot: tg.bot || null, mirror: !!tg.mirror, pairCode: tg.chatId ? null : tg.pairCode || null, humans: (tg.humans || []).map((h) => ({ id: h.id, name: h.name, follows: h.follows || [] })) },
     models: runtime.MODELS,
-    engines: runtime.ENGINES,
+    engines: engines(),
+    efforts: runtime.EFFORTS,
+    contextLimits: runtime.CONTEXT_LIMITS,
+    settings: store.settings(),
     engineModels: runtime.ENGINE_MODELS,
     permissionModes: runtime.PERMISSION_MODES,
     machine: peers.machine().name,
@@ -95,19 +107,27 @@ function openFolder(a, how) {
 
 // « /btw » : la question arrive en urgence chez l'agent interrogé, même en plein travail (Claude Code l'intègre
 // au tour en cours). Sa réponse est rendue directement à celui qui demande, sans lui être livrée une deuxième fois.
+const questions = new Map(); // « demandeur>interrogé » → question en attente
 async function ask({ from, to, question, project }) {
   const target = store.agent(to);
   if (!target) return { answer: null, note: `Agent inconnu : ${to}.` };
   const p = project || target.project || null;
+  // Il attend déjà notre réponse : s'attendre l'un l'autre bloquerait les deux jusqu'au délai maximal.
+  const theirs = questions.get(`${to}>${from}`);
+  if (theirs) return { answer: null, note: `${to} attend déjà ta réponse à sa question #${theirs.id} : « ${theirs.text} ». Réponds-lui d'abord avec bridge_send(to="${to}", type="answer", reply_to=${theirs.id}), puis repose ta question.` };
   const set = runtime.awaiting.get(from) || new Set();
   set.add(to);
   runtime.awaiting.set(from, set);
   try {
+    let offset = store.readFrom(0).offset;
     const q = store.send({ from, to: [to], text: question, type: "question", project: p, btw: true });
+    questions.set(`${from}>${to}`, q);
     const end = Date.now() + 150_000;
     while (Date.now() < end) {
-      await new Promise((r) => setTimeout(r, 800));
-      const reply = store.allMessages().find((m) => m.id > q.id && m.from === to && m.to.includes(from) && (m.reply_to === q.id || m.type === "answer"));
+      await new Promise((r) => setTimeout(r, 300));
+      const r = store.readFrom(offset);
+      offset = r.offset;
+      const reply = r.msgs.find((m) => m.id > q.id && m.from === to && m.to.includes(from) && (m.reply_to === q.id || m.type === "answer"));
       if (reply) {
         store.markRead(from, [reply.id]);
         return { answer: reply.text };
@@ -115,6 +135,7 @@ async function ask({ from, to, question, project }) {
     }
     return { answer: null, note: target.status === "paused" ? `${to} démarrait : sa réponse t'arrivera comme un message.` : undefined };
   } finally {
+    questions.delete(`${from}>${to}`);
     set.delete(to);
     if (!set.size) runtime.awaiting.delete(from);
   }
@@ -204,6 +225,12 @@ async function handle(req, res) {
     case "POST /api/projects":
       if (!b.name?.trim()) return json(res, 400, { error: "Donne un nom au projet." });
       return json(res, 200, { project: store.createProject(b.name) });
+    case "POST /api/projects/update": {
+      const p = store.slug(b.name || ""), patch = runtime.cleanProfile(b), before = store.projectInfo(p).instructions;
+      if (!store.updateProject(p, patch)) return json(res, 404, { error: "Projet inconnu." });
+      if (patch.instructions !== undefined && patch.instructions !== before) for (const a of store.agents().filter((x) => x.hosted && !x.remote && x.project === p)) runtime.get(a.name).applyPrompt();
+      return json(res, 200, store.projectInfo(p));
+    }
     case "DELETE /api/projects": {
       for (const a of store.agents().filter((x) => x.project === store.slug(b.name) && x.lead)) runtime.get(a.name).stop();
       return json(res, 200, store.deleteProject(b.name));
@@ -216,7 +243,7 @@ async function handle(req, res) {
     }
     case "POST /api/agents/launch":
       try {
-        const name = runtime.launch({ cwd: String(b.cwd || "").trim().replace(/^"|"$/g, ""), project: b.project, model: b.model || "", permissionMode: b.permissionMode || "auto", role: b.role || "", engine: b.engine || "claude", teams: !!b.teams });
+        const name = runtime.launch({ cwd: String(b.cwd || "").trim().replace(/^"|"$/g, ""), project: b.project, engine: b.engine || "claude", ...runtime.cleanOptions(b) });
         return json(res, 200, { name });
       } catch (e) { return json(res, 400, { error: e.message }); }
     case "POST /api/agents/control": {
@@ -227,14 +254,36 @@ async function handle(req, res) {
       if (b.action === "start") { store.upsertAgent(a.name, { hosted: true }); h.start(); }
       else if (b.action === "stop") h.stop();
       else if (b.action === "interrupt") h.interrupt();
-      else if (b.action === "restart") { h.stop(); setTimeout(() => h.start(), 1500); }
+      else if (b.action === "restart") h.restart();
+      else if (b.action === "new-session") h.newSession();
       else if (b.action === "settings") {
-        const patch = Object.fromEntries(Object.entries({ model: b.model, permissionMode: b.permissionMode, role: b.role, teams: b.teams === undefined ? undefined : !!b.teams }).filter(([, v]) => v !== undefined));
+        const patch = runtime.cleanOptions(b);
         store.upsertAgent(a.name, patch);
-        if (h.proc && (b.model !== undefined || b.permissionMode !== undefined || b.teams !== undefined)) { h.stop(); setTimeout(() => h.start(), 1500); }
+        if (patch.budget !== undefined) runtime.flushQueue(a.name); // budget relevé : reprend les messages en attente
+        const { instructions, ...rest } = patch;
+        if (h.proc && !h.turnMode && runtime.needsRestart(rest)) h.restart();
+        else if (instructions !== undefined) h.applyPrompt();
       } else if (b.action === "open") return json(res, 200, { message: openFolder(a, b.how) });
       else if (b.action === "forget") { h.stop(); store.forgetAgent(a.name); }
       return json(res, 200, { ok: true });
+    }
+    case "POST /api/team": { // toute l'équipe d'un projet d'un coup
+      for (const a of store.agents().filter((x) => x.hosted && !x.remote && x.project === proj(b.project))) {
+        const h = runtime.get(a.name);
+        if (b.action === "start") h.start();
+        else if (b.action === "stop") h.stop();
+        else if (b.action === "interrupt" && h.state === "busy") h.interrupt();
+      }
+      return json(res, 200, {});
+    }
+    case "POST /api/autostart":
+      try { return json(res, 200, { autostart: autostart.setAutostart(!!b.on) }); }
+      catch (e) { return json(res, 400, { error: e.message }); }
+    case "POST /api/settings": {
+      const { leadModel, idleMinutes, defaults } = b;
+      const saved = store.saveSettings({ ...(typeof leadModel === "string" ? { leadModel } : {}), ...(Number(idleMinutes) >= 0 && idleMinutes != null ? { idleMinutes: Number(idleMinutes) } : {}),
+        ...(defaults ? { defaults: runtime.cleanOptions(defaults) } : {}) });
+      return json(res, 200, saved);
     }
     case "POST /api/approvals":
       return json(res, approvals.decide(b.id, !!b.allow, b.allow ? undefined : "Refusé par l'utilisateur.") ? 200 : 404, {});
@@ -263,15 +312,18 @@ async function handle(req, res) {
     case "POST /api/tasks": {
       if (!b.title?.trim() || !b.assignee) return json(res, 400, { error: "Titre et agent requis." });
       const t = store.addTask(proj(b.project), { title: b.title.trim(), details: b.details || "", assignee: b.assignee, created_by: "user", depends_on: b.depends_on || [], contract: b.contract || null });
-      store.send({ from: "user", to: [b.assignee], type: "request", project: proj(b.project), text: `Nouvelle carte #${t.id} pour toi : ${t.title}${t.details ? `\n${t.details}` : ""}${t.contract ? `\n\n${store.contractText(proj(b.project), t.contract)}` : ""}` });
+      store.announceTask(proj(b.project), t, "user");
       return json(res, 200, t);
     }
     case "POST /api/tasks/update": {
-      const t = store.updateTask(proj(b.project), b.id, b.patch || {});
-      if (t && b.patch?.status === "done") store.notifyUnblocked(proj(b.project), t, "user");
-      return json(res, 200, t);
+      return json(res, 200, store.changeTask(proj(b.project), b.id, b.patch || {}, "user")?.task || null);
     }
-    case "DELETE /api/tasks": store.deleteTask(proj(b.project), b.id); return json(res, 200, {});
+    case "DELETE /api/tasks": {
+      const t = store.tasks(proj(b.project)).find((x) => x.id === Number(b.id));
+      store.deleteTask(proj(b.project), b.id);
+      if (t && t.status !== "done") store.notifyUnblocked(proj(b.project), t, "user", "supprimée");
+      return json(res, 200, {});
+    }
     case "POST /api/notes":
       if (!b.key?.trim()) return json(res, 400, { error: "Titre requis." });
     {
@@ -287,9 +339,10 @@ async function handle(req, res) {
         if (b.action === "off") { telegram.disable(); return json(res, 200, {}); }
         if (b.action === "mirror") { telegram.setMirror(!!(b.on ?? b.value)); return json(res, 200, {}); }
         if (b.action === "invite") return json(res, 200, telegram.invite());
+        if (b.action === "remove") return json(res, 200, { name: telegram.removeHuman(b.id).name });
         const r = await telegram.configure(String(b.token || "").trim());
         return json(res, 200, { ...r, link: `https://t.me/${r.bot}?start=${r.pairCode}` });
-      } catch (e) { return json(res, 400, { error: `Jeton refusé par Telegram : ${e.message}` }); }
+      } catch (e) { return json(res, 400, { error: b.action ? e.message : `Jeton refusé par Telegram : ${e.message}` }); }
     default: return json(res, 404, { error: "not found" });
   }
 }

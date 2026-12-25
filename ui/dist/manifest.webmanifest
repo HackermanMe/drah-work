@@ -1,0 +1,23 @@
+{
+  "id": "/",
+  "name": "Agent Bridge",
+  "short_name": "Agent Bridge",
+  "description": "Pilote plusieurs agents de code qui travaillent ensemble.",
+  "lang": "fr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#fafbfc",
+  "theme_color": "#fafbfc",
+  "categories": ["developer", "productivity"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Discussion", "url": "/#chat" },
+    { "name": "Mind map", "url": "/#map" },
+    { "name": "Tableau", "url": "/#board" }
+  ]
+}

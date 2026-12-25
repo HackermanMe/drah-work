@@ -1,0 +1,71 @@
+// Application de bureau (PWA) : installation, pastille sur l'icône, notifications avec réponses en boutons.
+import { useSyncExternalStore } from "react";
+import { actions, hooks, selectProject, type Approval, type HubState, type Message } from "./api";
+import { displayName } from "./util";
+
+interface InstallEvent extends Event { prompt: () => Promise<{ outcome: string }> }
+const KEY = "bridge.notify";
+const standalone = () => matchMedia("(display-mode: standalone)").matches;
+let offer: InstallEvent | null = null;
+let S = { canInstall: false, installed: standalone(), notify: false, blocked: false };
+const listeners = new Set<() => void>();
+const refresh = () => {
+  const permission = "Notification" in window ? Notification.permission : "denied";
+  let wanted = false;
+  try { wanted = localStorage.getItem(KEY) === "1"; } catch { /* stockage indisponible */ }
+  S = { canInstall: !!offer, installed: standalone(), notify: wanted && permission === "granted", blocked: permission === "denied" };
+  listeners.forEach((l) => l());
+};
+export const useDesktop = () => useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, () => S);
+
+export async function install() { const e = offer; offer = null; await e?.prompt(); refresh(); }
+export async function setNotify(on: boolean) {
+  if (on && Notification.permission === "default") await Notification.requestPermission();
+  try { localStorage.setItem(KEY, on ? "1" : "0"); } catch { /* stockage indisponible */ }
+  refresh();
+}
+export const badge = (n: number) => { (n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.())?.catch(() => {}); };
+
+// Seulement si la fenêtre n'est pas sous tes yeux. Même tag dans deux onglets : une seule notification.
+async function show(tag: string, title: string, text: string, buttons: string[], data: object) {
+  if (!S.notify || document.hasFocus()) return;
+  const reg = await navigator.serviceWorker?.getRegistration();
+  const body = text.replace(/[*`#]/g, "").replace(/\s+/g, " ").trim().slice(0, 220);
+  await reg?.showNotification(title, { tag, body, icon: "/icon-192.png", requireInteraction: true, data, actions: buttons.slice(0, 2).map((t, i) => ({ action: String(i), title: t })) } as NotificationOptions);
+}
+async function dismiss(tag: string) { for (const n of (await (await navigator.serviceWorker?.getRegistration())?.getNotifications({ tag })) ?? []) n.close(); }
+
+let known: Approval[] | null = null;
+function onState(hub: HubState) {
+  if (known) {
+    for (const a of hub.approvals) if (!known.some((k) => k.id === a.id)) show(`a-${a.id}`, `${displayName(a.agent)} demande l'autorisation`, a.summary, ["Autoriser", "Refuser"], { kind: "approval", id: a.id });
+    for (const k of known) if (!hub.approvals.some((a) => a.id === k.id)) dismiss(`a-${k.id}`);
+  }
+  known = hub.approvals;
+}
+function onMessage(m: Message) {
+  if (m.from === "user" && m.reply_to) dismiss(`q-${m.reply_to}`);
+  if (m.type !== "help" || !m.to.includes("user")) return;
+  const replies = (m.options ?? []).map((o) => o.label);
+  show(`q-${m.id}`, `${displayName(m.from)} attend ta décision`, m.text, replies, { kind: "question", id: m.id, from: m.from, project: m.project, replies });
+}
+async function onClick(e: MessageEvent) {
+  const d = e.data;
+  if (d?.bridge !== "notification") return;
+  const n = d.action === "" ? -1 : Number(d.action);
+  if (d.kind === "approval") { if (n >= 0) await actions.approve(d.id, n === 0).catch(() => {}); return; }
+  if (n >= 0) { await actions.send({ to: [d.from], text: d.replies[n], reply_to: d.id, type: "answer", project: d.project }).catch(() => {}); return; }
+  await selectProject(d.project);
+  dispatchEvent(new Event("bridge:questions"));
+}
+
+export function startDesktop() {
+  refresh();
+  addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); offer = e as InstallEvent; refresh(); });
+  addEventListener("appinstalled", () => { offer = null; refresh(); });
+  hooks.state = onState;
+  hooks.message = onMessage;
+  if (!import.meta.env.PROD || !navigator.serviceWorker) return;
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+  navigator.serviceWorker.addEventListener("message", onClick);
+}

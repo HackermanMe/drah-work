@@ -1,105 +1,135 @@
-// Colonne des projets : repliable (Ctrl+B), voyants d'équipe, création de projet, Telegram, thème.
-import { useState } from "react";
-import { FolderPlus, Trash2, Moon, PanelLeftClose, PanelLeftOpen, Search, Send, Sun, WifiOff } from "lucide-react";
-import { actions, selectProject, useStore } from "../lib/api";
-import { cn } from "../lib/util";
-import { IconButton, Kbd, inputCls, run } from "./ui";
+// Colonne de gauche : projet courant, vues, équipe en direct. Toujours la même, en colonne ou en tiroir.
+import { cn } from "cn";
+import { BookOpen, Check, ChevronsUpDown, FolderPlus, Hand, MoreHorizontal, Palette, Pause, Play, Plus, Rocket, Search, Settings2, Trash2, UserPlus, WifiOff, type LucideIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { actions, selectProject, useStore, type Agent } from "@/lib/api";
+import { displayName, ENGINE_LABEL, isActive, isPaused, projectLabel, shortPath, STATUS } from "@/lib/util";
+import { ProjectTile } from "./Appearance";
+import { AgentAvatar, confirmAction, IconAction, run } from "./shared";
 
-export function Logo({ size = 22 }: { size?: number }) {
+export type View = "chat" | "map" | "board" | "notes" | "activity";
+export interface NavItem { id: View; label: string; icon: LucideIcon; count?: number; alert?: boolean }
+
+function ProjectSwitcher({ onNew, onEdit }: { onNew: () => void; onEdit: () => void }) {
+  const hub = useStore((s) => s.hub);
+  const current = useStore((s) => s.project);
+  const waitingIn = (p: string) => (hub?.approvals || []).filter((x) => hub?.agents.some((a) => a.name === x.agent && a.project === p)).length;
+  const elsewhere = (hub?.projects || []).filter((p) => p !== current).reduce((n, p) => n + waitingIn(p), 0);
+
+  const remove = async () => {
+    if (!current || !(await confirmAction({ title: `Supprimer le projet « ${projectLabel(current)} » ?`, description: "Ses tâches, ses contrats et son chef d'équipe sont supprimés définitivement. Ses agents et leurs dossiers sont conservés, sans projet.", action: "Supprimer le projet", destructive: true }))) return;
+    await run(actions.deleteProject(current), "Projet supprimé."); // l'état suivant bascule sur un projet restant
+  };
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-      <rect width="32" height="32" rx="8" className="fill-ink" />
-      <path d="M10.5 16 21 9.5M10.5 16 21 22.5" stroke="#8a93a8" strokeWidth="2" strokeLinecap="round" />
-      <circle cx="9" cy="16" r="4" fill="#f7f7f5" /><circle cx="22.5" cy="9" r="3.4" fill="#9db0ea" /><circle cx="22.5" cy="23" r="3.4" fill="#e0b25a" />
-    </svg>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button className="flex w-full items-center gap-2.5 rounded-lg p-2 text-left transition-colors hover:bg-accent data-[state=open]:bg-accent">
+            <ProjectTile project={current} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-semibold leading-tight">{current ? projectLabel(current) : "Aucun projet"}</span>
+              <span className="block text-[12px] text-muted-foreground">Agent Bridge</span>
+            </span>
+            {elsewhere > 0 && <span className="rounded-full bg-signal/15 px-1.5 text-[12px] font-medium text-signal" title="Autorisations en attente dans d'autres projets">{elsewhere}</span>}
+            <ChevronsUpDown size={15} className="text-muted-foreground" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-60">
+          <DropdownMenuLabel className="text-muted-foreground">Projets</DropdownMenuLabel>
+          {hub?.projects.map((p) => (
+            <DropdownMenuItem key={p} onSelect={() => selectProject(p)}>
+              <Check className={cn(p !== current && "opacity-0")} /><ProjectTile project={p} size={18} /><span className="flex-1 truncate">{projectLabel(p)}</span>
+              {waitingIn(p) > 0 && <span className="rounded-full bg-signal/15 px-1.5 text-[12px] text-signal">{waitingIn(p)}</span>}
+              <span className="text-[12px] text-muted-foreground">{hub.agents.filter((a) => a.project === p).length} agent(s)</span>
+            </DropdownMenuItem>
+          ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={onNew}><FolderPlus />Nouveau projet…</DropdownMenuItem>
+          {current && <DropdownMenuItem onSelect={onEdit}><Palette />Personnaliser le projet…</DropdownMenuItem>}
+          {current && <DropdownMenuItem variant="destructive" onSelect={remove}><Trash2 />Supprimer « {projectLabel(current)} »…</DropdownMenuItem>}
+        </DropdownMenuContent>
+      </DropdownMenu>
   );
 }
 
-export function Sidebar({ collapsed, onToggle, onTelegram, onPalette, dark, onTheme, className }: {
-  className?: string; collapsed: boolean; onToggle: () => void; onTelegram: () => void; onPalette: () => void; dark: boolean; onTheme: () => void;
+function AgentRow({ a, selected, onSelect }: { a: Agent; selected: boolean; onSelect: () => void }) {
+  const active = isActive(a);
+  const line = a.overBudget ? "Budget atteint" : active ? a.now || "Réfléchit…" : `${STATUS[a.status].label}${a.engine && ENGINE_LABEL[a.engine] ? ` · ${ENGINE_LABEL[a.engine]}` : ""}${a.remote ? ` · sur ${a.remote}` : ""}`;
+  return (
+    <li className={cn("group flex items-center rounded-lg pr-1 transition-colors hover:bg-accent", selected && "bg-accent")}>
+      <button onClick={onSelect} aria-pressed={selected} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left">
+        <AgentAvatar name={a.name} agent={a} size={30} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13.5px] font-medium leading-tight">{displayName(a.name)}</span>
+          <span className={cn("block truncate text-[12px] text-muted-foreground", active && "text-primary", a.overBudget && "text-signal")} title={line}>{line}</span>
+        </span>
+      </button>
+      {a.hosted && !a.remote && (active
+        ? <IconAction label={`Interrompre ${displayName(a.name)}`} onClick={() => run(actions.control(a.name, "interrupt"), "Interrompu.")}><Hand /></IconAction>
+        : isPaused(a)
+          ? <IconAction label={`Démarrer ${displayName(a.name)}`} onClick={() => run(actions.control(a.name, "start"))}><Play /></IconAction>
+          : <IconAction label={`Mettre ${displayName(a.name)} en pause`} onClick={() => run(actions.control(a.name, "stop"))}><Pause /></IconAction>)}
+    </li>
+  );
+}
+
+export function Sidebar({ nav, view, onView, selected, onAgent, onLaunch, onPalette, onSettings, onGuide, onNewProject, onEditProject }: {
+  nav: NavItem[]; view: View; onView: (v: View) => void; selected: string | null; onAgent: (name: string) => void; onLaunch: () => void; onPalette: () => void; onSettings: () => void; onGuide: () => void; onNewProject: () => void; onEditProject: () => void;
 }) {
   const hub = useStore((s) => s.hub);
-  const current = useStore((s) => s.project);
+  const project = useStore((s) => s.project);
   const connected = useStore((s) => s.connected);
-  const [adding, setAdding] = useState(false);
-  const [name, setName] = useState("");
-
-  const create = async () => {
-    if (!name.trim()) return setAdding(false);
-    const r = await run(actions.createProject(name));
-    setName(""); setAdding(false);
-    if (r) selectProject(r.project);
-  };
-
+  const crew = (hub?.agents || []).filter((a) => (a.project || null) === project);
+  const free = (hub?.agents || []).filter((a) => !a.project && !a.lead && !a.remote);
+  const hosted = crew.filter((a) => a.hosted && !a.remote);
+  const team = async (action: "start" | "stop" | "interrupt", ok: string) => { await run(actions.team(action), ok); };
   return (
-    <nav className={cn("flex h-full shrink-0 flex-col border-r border-line bg-panel transition-[width] duration-200", collapsed ? "w-[60px]" : "w-[248px]", className)} aria-label="Projets">
-      <div className={cn("flex h-14 shrink-0 items-center gap-2.5 px-4", collapsed && "justify-center px-0")}>
-        {!collapsed && <><Logo /><span className="flex-1 text-[14.5px] font-semibold tracking-tight">Agent Bridge</span></>}
-        <IconButton label={collapsed ? "Déplier (Ctrl+B)" : "Replier (Ctrl+B)"} onClick={onToggle}>
-          {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
-        </IconButton>
+    <div className="flex h-full w-full flex-col bg-sidebar">
+      <div className="grid gap-2 p-2">
+        <ProjectSwitcher onNew={onNewProject} onEdit={onEditProject} />
+        <Button variant="outline" size="sm" className="justify-start font-normal text-muted-foreground" onClick={onPalette}><Search />Rechercher, agir…<kbd className="ml-auto font-mono text-[11px]">Ctrl K</kbd></Button>
       </div>
-
-      {!collapsed && (
-        <button onClick={onPalette} className="mx-3 mb-3 flex h-8 items-center gap-2 rounded-lg border border-line bg-sunken px-2.5 text-[13px] text-ink-3 hover:border-line-strong">
-          <Search size={14} /><span className="flex-1 text-left">Rechercher, agir…</span><Kbd>Ctrl K</Kbd>
-        </button>
-      )}
-
-      <div className="min-h-0 flex-1 overflow-y-auto px-2">
-        {!collapsed && <div className="px-2 pb-1.5 pt-1 text-[12px] font-medium text-ink-3">Projets</div>}
-        {hub?.projects.map((p) => {
-          const crew = hub.agents.filter((a) => a.project === p);
-          const working = crew.filter((a) => a.status === "busy" || a.status === "starting").length;
-          const waiting = hub.approvals.filter((x) => crew.some((a) => a.name === x.agent)).length;
-          const remove = () => {
-            if (!confirm(`Supprimer le projet « ${p} » ?\n\nSes cartes, ses contrats et son chef d'équipe sont supprimés. Ses agents et leurs dossiers sont conservés, sans projet.`)) return;
-            run(actions.deleteProject(p), "Projet supprimé.");
-            if (p === current) selectProject(null);
-          };
-          return (
-            <div key={p} className="group relative">
-            <button onClick={() => selectProject(p)} title={p}
-              className={cn("group mb-0.5 flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors",
-                p === current ? "bg-accent-soft text-ink" : "text-ink-2 hover:bg-sunken hover:text-ink", collapsed && "justify-center")}>
-              <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-md text-[12px] font-semibold uppercase",
-                p === current ? "bg-accent text-accent-ink" : "bg-sunken text-ink-2")}>{p.slice(0, 2)}</span>
-              {!collapsed && (
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13.5px] font-medium">{p}</span>
-                  <span className="mt-0.5 flex items-center gap-1">
-                    <span className="text-[11.5px] text-ink-3">{working ? `${working} au travail` : crew.length ? `${crew.length} agent${crew.length > 1 ? "s" : ""}` : "vide"}</span>
-                  </span>
-                </span>
-              )}
-              {waiting > 0 && <span className="flex size-5 items-center justify-center rounded-full bg-alert text-[11px] font-semibold text-white" title="Autorisations en attente">{waiting}</span>}
-            </button>
-            {!collapsed && <IconButton label={`Supprimer le projet ${p}`} onClick={remove} className="absolute right-1.5 top-1/2 -translate-y-1/2 opacity-0 focus-visible:opacity-100 group-hover:opacity-100"><Trash2 size={14} /></IconButton>}
-            </div>
-          );
-        })}
-
-        {!collapsed && (adding ? (
-          <form className="px-1 pt-1" onSubmit={(e) => { e.preventDefault(); create(); }}>
-            <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onBlur={create} onKeyDown={(e) => e.key === "Escape" && setAdding(false)}
-              placeholder="Nom du projet" className={inputCls} aria-label="Nom du nouveau projet" />
-          </form>
-        ) : (
-          <button onClick={() => setAdding(true)} className="mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-[13px] text-ink-3 hover:bg-sunken hover:text-ink">
-            <FolderPlus size={15} /> Nouveau projet
+      <nav className="grid gap-0.5 px-2 pb-3" aria-label="Vues">
+        {nav.map((v) => (
+          <button key={v.id} onClick={() => onView(v.id)} aria-current={view === v.id ? "page" : undefined}
+            className={cn("flex h-8 items-center gap-2.5 rounded-md px-2 text-[13.5px] transition-colors", view === v.id ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-accent hover:text-foreground")}>
+            <v.icon size={16} />{v.label}
+            {!!v.count && <span className={cn("ml-auto rounded-full px-1.5 text-[12px]", v.alert && "bg-signal/15 font-medium text-signal")}>{v.count}</span>}
           </button>
         ))}
-        {collapsed && <IconButton label="Nouveau projet" className="mx-auto mt-1 flex" onClick={() => { onToggle(); setAdding(true); }}><FolderPlus size={16} /></IconButton>}
+      </nav>
+      <div className="flex items-center gap-0.5 border-t px-2 pb-1 pt-2">
+        <h2 className="flex-1 px-2 text-[12.5px] font-medium text-muted-foreground">Équipe</h2>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" aria-label="Actions sur toute l'équipe" title="Actions sur toute l'équipe" disabled={!hosted.length}><MoreHorizontal /></Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => team("start", "L'équipe démarre.")}><Play />Démarrer toute l'équipe</DropdownMenuItem>
+            <DropdownMenuItem disabled={!hosted.some((a) => a.status === "busy")} onSelect={() => team("interrupt", "Tours en cours interrompus.")}><Hand />Interrompre les tours en cours</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => team("stop", "L'équipe est mise en pause.")}><Pause />Mettre toute l'équipe en pause</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" aria-label="Ajouter un agent" title="Ajouter un agent"><Plus /></Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="max-h-96 w-64">
+            <DropdownMenuItem onSelect={onLaunch}><Rocket />Lancer un nouvel agent…</DropdownMenuItem>
+            {project && free.length > 0 && <><DropdownMenuSeparator /><DropdownMenuLabel className="text-muted-foreground">Agents sans projet</DropdownMenuLabel></>}
+            {project && free.map((a) => (
+              <DropdownMenuItem key={a.name} onSelect={() => run(actions.member(a.name, project), `${displayName(a.name)} rejoint ${projectLabel(project)}.`)}>
+                <UserPlus /><span className="truncate">{displayName(a.name)}</span><span className="ml-auto truncate font-mono text-[11.5px] text-muted-foreground">{shortPath(a.cwd)}</span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
-
-      <div className={cn("flex shrink-0 items-center gap-1 border-t border-line p-2", collapsed && "flex-col")}>
-        <button onClick={onTelegram} title="Telegram" className={cn("flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px] text-ink-2 hover:bg-sunken", collapsed && "flex-none justify-center")}>
-          <Send size={15} className={hub?.telegram.paired ? "text-link" : ""} />
-          {!collapsed && <span className="truncate">{hub?.telegram.paired ? `@${hub.telegram.bot}` : "Relier Telegram"}</span>}
-        </button>
-        {!connected && <span title="Démon injoignable : relance « bridge »" className="text-alert"><WifiOff size={15} /></span>}
-        <IconButton label={dark ? "Thème clair" : "Thème sombre"} onClick={onTheme}>{dark ? <Sun size={16} /> : <Moon size={16} />}</IconButton>
+      <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
+        {crew.map((a) => <AgentRow key={a.name} a={a} selected={selected === a.name} onSelect={() => onAgent(a.name)} />)}
+        {hub && !crew.length && <li className="px-2 py-3 text-[13px] text-muted-foreground">{project ? "Personne dans ce projet. Ajoute un agent avec le bouton +." : "Crée un projet pour réunir tes agents."}</li>}
+      </ul>
+      <div className="flex flex-wrap items-center gap-1 border-t p-2">
+        <Button variant="ghost" size="sm" className="flex-1 justify-start font-normal" onClick={onSettings}><Settings2 />Réglages</Button>
+        <Button variant="ghost" size="sm" className="font-normal" onClick={onGuide}><BookOpen />Guide</Button>
+        {!connected && <span className="flex items-center gap-1 px-1 text-[12px] text-destructive" role="status"><WifiOff size={14} />Démon arrêté</span>}
       </div>
-    </nav>
+    </div>
   );
 }

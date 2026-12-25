@@ -35,9 +35,21 @@ export async function configure(token) {
 export function invite() {
   const c = config();
   if (!c.chatId) throw new Error("Relie d'abord Telegram (bridge telegram <jeton>).");
+  if (c.chatId > 0) throw new Error("Telegram est relié à ta conversation privée : relie plutôt un groupe pour inviter quelqu'un.");
   const code = crypto.randomBytes(3).toString("hex");
   save({ invites: [...(c.invites || []), code].slice(-10) });
   return { bot: c.bot, code };
+}
+
+// Retire une personne invitée : effet immédiat, et les codes non utilisés sont annulés.
+// Jamais la dernière : sans liste, humanOf accepterait tout le monde.
+export function removeHuman(id) {
+  const c = config(), humans = c.humans || [];
+  const h = humans.find((x) => x.id === Number(id));
+  if (!h) throw new Error("Cette personne n'est pas dans la liste.");
+  if (humans.length < 2) throw new Error("C'est la dernière personne reliée : déconnecte plutôt Telegram.");
+  save({ humans: humans.filter((x) => x !== h), invites: [] });
+  return h;
 }
 
 const who = (u) => ({ id: u.id, name: [u.first_name, u.last_name].filter(Boolean).join(" ") || u.username || String(u.id), username: u.username || null });
@@ -104,9 +116,11 @@ export function startTelegram() {
         const head = `${ICON[m.type] || "📨"} ${m.from} → ${m.to.map((t) => (t === "user" ? "toi" : t)).join(", ")}${m.project ? ` (${m.project})` : ""}${ping.length ? ` · ${ping.join(" ")}` : ""}`;
         try {
           const body = clip(m.text, 3500);
+          // Une question avec propositions : un bouton par réponse, la recommandée en premier.
+          const buttons = m.options?.length && m.to.includes("user") ? { reply_markup: { inline_keyboard: m.options.map((o, i) => [{ text: `${o.recommended ? "⭐ " : ""}${o.label}`, callback_data: `re:${m.id}:${i}` }]) } } : {};
           // Formatage refusé (balise coupée par la limite de longueur…) : on renvoie le texte brut.
-          const sent = await call(c.token, "sendMessage", { chat_id: c.chatId, parse_mode: "HTML", text: `<b>${esc(head)}</b>\n\n${toHtml(body)}` })
-            .catch(() => call(c.token, "sendMessage", { chat_id: c.chatId, text: `${head}\n\n${body}` }));
+          const sent = await call(c.token, "sendMessage", { chat_id: c.chatId, parse_mode: "HTML", text: `<b>${esc(head)}</b>\n\n${toHtml(body)}`, ...buttons })
+            .catch(() => call(c.token, "sendMessage", { chat_id: c.chatId, text: `${head}\n\n${body}`, ...buttons }));
           msgMap.set(sent.message_id, m);
           if (msgMap.size > 500) msgMap.delete(msgMap.keys().next().value);
         } catch { /* réseau : le message reste visible dans l'interface web */ }
@@ -205,7 +219,17 @@ export function startTelegram() {
     if (!cb || cb.message?.chat?.id !== c.chatId) return;
     const human = humanOf(c, cb.from);
     if (!human) { try { await call(c.token, "answerCallbackQuery", { callback_query_id: cb.id, text: "Seuls les humains invités peuvent décider." }); } catch { /* ignoré */ } return; }
-    const [verb, id] = String(cb.data || "").split(":");
+    const [verb, id, n] = String(cb.data || "").split(":");
+    if (verb === "re") {
+      const q = store.allMessages().find((m) => m.id === Number(id)), choice = q?.options?.[Number(n)], open = choice && store.isOpenQuestion(q);
+      if (open) store.send({ from: "user", to: [q.from], text: choice.label, type: "answer", project: q.project, reply_to: q.id, by: (c.humans || []).length > 1 ? human.name : null });
+      try {
+        await call(c.token, "answerCallbackQuery", { callback_query_id: cb.id, text: open ? `Envoyé à ${q.from}.` : "Déjà répondu." });
+        await call(c.token, "editMessageReplyMarkup", { chat_id: c.chatId, message_id: cb.message.message_id, reply_markup: { inline_keyboard: [] } });
+        if (open) await reply(c, `✓ ${choice.label} → ${q.from}`);
+      } catch { /* ignoré */ }
+      return;
+    }
     decidedBy.set(id, human.name);
     const ok = approvals.decide(id, verb === "ok", verb === "ok" ? undefined : "Refusé depuis Telegram.");
     try { await call(c.token, "answerCallbackQuery", { callback_query_id: cb.id, text: ok ? "C'est noté." : "Déjà traitée." }); } catch { /* ignoré */ }

@@ -5,6 +5,8 @@ import "@fontsource-variable/geist-mono";
 import "./index.css";
 import App from "./App";
 import { connect } from "./lib/api";
+import { startDesktop } from "./lib/desktop";
 
+startDesktop();
 connect();
 createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);

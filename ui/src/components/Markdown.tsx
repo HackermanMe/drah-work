@@ -3,7 +3,6 @@ import { memo, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
-import { tint } from "../lib/util";
 
 function withMentions(children: ReactNode, names: Set<string>): ReactNode {
   if (typeof children === "string") {
@@ -12,7 +11,7 @@ function withMentions(children: ReactNode, names: Set<string>): ReactNode {
     return parts.map((p, i) => {
       const n = p.startsWith("@") ? p.slice(1).toLowerCase() : "";
       if (n && (names.has(n) || ["all", "tous", "user"].includes(n)))
-        return <span key={i} className="rounded px-0.5 font-medium" style={{ color: ["user", "all", "tous"].includes(n) ? "var(--accent)" : tint(n) }}>{p}</span>;
+        return <span key={i} className="rounded px-0.5 font-medium" style={{ color: ["user", "all", "tous"].includes(n) ? "var(--primary)" : undefined }}>{p}</span>;
       return p;
     });
   }

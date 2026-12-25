@@ -58,13 +58,13 @@ try {
   run(A, `return store.send({ from: "user", to: ["front"], text: "Priorité au mobile", project: "shop" });`);
   const u = await until("message humain", () => run(B, `return store.unread("front").find((m) => /mobile/.test(m.text)) || null;`));
   assert.equal(u.from, "user@bureau");
-  run(B, `return store.send({ from: "front", to: ["user@bureau"], text: "Bien noté", type: "info", project: "shop" });`);
-  await until("réponse à l'humain de l'hôte", () => run(A, `return store.allMessages().some((m) => m.text === "Bien noté" && m.to.includes("user"));`));
+  run(B, `return store.send({ from: "front", to: ["user@bureau"], text: "Bien noté", type: "help", project: "shop", options: [{ label: "Oui", recommended: true }, { label: "Non" }] });`);
+  await until("réponse à l'humain de l'hôte", () => run(A, `return store.allMessages().some((m) => m.text === "Bien noté" && m.to.includes("user") && m.options?.length === 2 && store.isOpenQuestion(m));`));
 
-  // Contrat et cartes : écrits d'un côté, modifiés de l'autre.
+  // Contrat et tâches : écrits d'un côté, modifiés de l'autre.
   run(A, `store.noteSet("shop", "api-contract", "# API\\nGET /videos -> 200 [Video]", "back"); return store.addTask("shop", { title: "Page vidéos", assignee: "front", created_by: "back", contract: "api-contract" });`);
   await until("contrat reçu", () => run(B, `return store.noteGet("shop", "api-contract")?.includes("GET /videos");`));
-  const t = await until("carte reçue", () => run(B, `return store.tasks("shop").find((x) => x.title === "Page vidéos") || null;`));
+  const t = await until("tâche reçue", () => run(B, `return store.tasks("shop").find((x) => x.title === "Page vidéos") || null;`));
   assert.equal(t.contract, "api-contract");
   run(B, `return store.updateTask("shop", ${t.id}, { status: "doing" });`);
   await until("statut remonté", () => run(A, `return store.tasks("shop").find((x) => x.id === ${t.id})?.status === "doing";`));

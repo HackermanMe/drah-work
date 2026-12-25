@@ -88,6 +88,25 @@ assert.equal(sent.at(-1).parse_mode, "HTML");
 assert.match(lastSent(), /<b>prêt<\/b>/);
 assert.match(lastSent(), /<pre>const a = 1 &lt; 2;<\/pre>/);
 
+// Question avec propositions : un bouton par réponse, un clic répond à l'agent, une seule fois, sans fermer son autre question.
+const q1 = store.send({ from: "front", to: ["user"], text: "Je garde Apple Pay ?", type: "help", project: "shop", options: store.cleanChoices([{ label: "Garder" }, { label: "Retirer", recommended: true }]) });
+await until("boutons", () => /Apple Pay/.test(lastSent()));
+const asked1 = sent.at(-1), rows = asked1.reply_markup.inline_keyboard.flat();
+assert.deepEqual(rows.map((r) => r.text), ["⭐ Retirer", "Garder"]);
+const q2 = store.send({ from: "front", to: ["user"], text: "Je publie ce soir ?", type: "help", project: "shop", options: store.cleanChoices([{ label: "Oui" }, { label: "Non" }]) });
+const tap = (from, data) => updates.push({ update_id: uid++, callback_query: { id: `cb${uid}`, from, data, message: { chat: GROUP, message_id: asked1.message_id } } });
+tap(EVE, rows[0].callback_data);
+tap(BOB, rows[0].callback_data);
+const picked = await until("choix transmis", () => store.allMessages().find((m) => m.reply_to === q1.id));
+assert.deepEqual([picked.text, picked.type, picked.by, picked.to[0]], ["Retirer", "answer", "Bob", "front"]);
+assert.match(store.formatDelivery("front", [picked]), /réponse à ton message #\d+ « Je garde Apple Pay \? »/);
+assert.ok(!store.isOpenQuestion(q1) && store.isOpenQuestion(q2), "l'autre question reste ouverte");
+store.announceTask("shop", store.addTask("shop", { title: "Annonce", assignee: "front", created_by: "user" }), "user");
+assert.ok(store.isOpenQuestion(q2), "l'annonce d'une tâche ne répond pas à une question");
+tap(BOB, rows[1].callback_data);
+await until("second clic refusé", () => answers.some((a) => a.text === "Déjà répondu."));
+assert.equal(store.allMessages().filter((m) => m.reply_to === q1.id).length, 1);
+
 // Autorisation : Eve ne peut pas décider, Bob si, et le message dit qui a tranché.
 const decision = approvals.request("front", "Bash", { command: "rm -rf dist" });
 await until("demande affichée", () => sent.some((m) => /demande l'autorisation/.test(m.text)));
@@ -101,6 +120,20 @@ assert.equal(approvals.list().length, 1, "toujours en attente");
 click(BOB, `ok:${id}`);
 assert.equal((await decision).allow, true);
 await until("décision affichée", () => edits.some((e) => /Autorisé par Bob/.test(e.text)));
+
+// Retrait d'un invité : effet immédiat, codes en attente annulés, et jamais la dernière personne (le groupe entier serait accepté).
+const spare = tg.invite().code;
+assert.equal(tg.removeHuman(BOB.id).name, "Bob");
+const count = () => store.allMessages().filter((m) => m.from === "user").length, n = count();
+say(BOB, "@front je suis encore là ?");
+say(BOB, `/start ${spare}`);
+tap(BOB, `re:${q2.id}:0`);
+say(ALICE, "@front après le retrait");
+await until("Alice écrit toujours", () => count() === n + 1);
+assert.deepEqual(tg.config().humans.map((h) => h.name), ["Alice"]);
+assert.ok(store.isOpenQuestion(q2) === false && !store.allMessages().some((m) => m.reply_to === q2.id), "le clic d'une personne retirée ne compte pas");
+assert.throws(() => tg.removeHuman(ALICE.id), /dernière personne/);
+assert.throws(() => tg.removeHuman(EVE.id), /pas dans la liste/);
 
 console.log("✓ telegram OK");
 process.exit(0);

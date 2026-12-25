@@ -1,7 +1,9 @@
-// Petites fonctions partagées : identité visuelle des agents, dates relatives, classes conditionnelles.
-import type { Agent, Status } from "./api";
+// Petites fonctions partagées : identité visuelle des agents, dates relatives, montants.
+import { getStore, type Agent, type Message, type Status } from "./api";
 
-export const cn = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
+// Personnalisation éventuelle d'un agent (nom affiché, couleur, icône).
+export const agentOf = (name: string) => getStore().hub?.agents.find((a) => a.name === name);
+export const projectLabel = (p: string) => getStore().hub?.projectInfo[p]?.label || p;
 
 // FNV-1a étalé par l'angle d'or : deux noms proches (front, back) tombent sur des teintes éloignées.
 const hue = (s: string) => {
@@ -10,22 +12,30 @@ const hue = (s: string) => {
   return Math.round((h * 137.508) % 360);
 };
 // Teintes d'agents désaturées : on les distingue sans transformer l'écran en arc-en-ciel.
-export const tint = (name: string) => (name === "user" ? "var(--ink)" : `oklch(0.55 0.07 ${hue(name)})`);
-export const tintSoft = (name: string) => (name === "user" ? "var(--accent-soft)" : `oklch(0.55 0.07 ${hue(name)} / 0.12)`);
+export const autoTint = (name: string) => `oklch(0.52 0.09 ${hue(name)})`;
+export const tint = (name: string) => {
+  const color = agentOf(name)?.color;
+  return name === "user" ? "var(--foreground)" : color ? `oklch(0.52 0.13 ${color})` : autoTint(name);
+};
 // Monogramme : début du dernier segment du nom (boutique-backend → BA), distinct entre agents d'un même projet.
 export const monogram = (name: string) => (name === "user" ? "Toi" : (name.split(/[-_]/).filter(Boolean).pop() || name).slice(0, 2).toUpperCase());
-export const displayName = (name: string) => (name === "user" ? "Toi" : name);
-export const recipient = (name: string) => (name === "user" ? "toi" : name === "all" ? "tous" : name);
+export const displayName = (name: string) => (name === "user" ? "Toi" : agentOf(name)?.label || name);
+export const recipient = (name: string) => (name === "user" ? "toi" : name === "all" ? "tous" : displayName(name));
 export const ENGINE_LABEL: Record<string, string> = { gemini: "Gemini", codex: "Codex" };
 
 export const STATUS: Record<Status, { label: string; dot: string }> = {
   idle: { label: "Disponible", dot: "bg-ok" },
-  busy: { label: "Au travail", dot: "bg-busy" },
-  starting: { label: "Démarre", dot: "bg-busy" },
-  paused: { label: "En pause", dot: "bg-paused" },
-  disconnected: { label: "Déconnecté", dot: "bg-alert" },
-  offline: { label: "Hors ligne", dot: "bg-paused" },
+  busy: { label: "Au travail", dot: "bg-primary" },
+  starting: { label: "Démarre", dot: "bg-primary" },
+  paused: { label: "En pause", dot: "bg-idle" },
+  disconnected: { label: "Déconnecté", dot: "bg-destructive" },
+  offline: { label: "Hors ligne", dot: "bg-idle" },
 };
+// Questions sans réponse de ta part. Répondre à l'une ne ferme pas les autres du même agent, l'annonce d'une tâche non plus ; un message libre, si.
+export function openQuestions(messages: Message[]) {
+  const asks = new Set(messages.filter((m) => m.type === "help" && m.to.includes("user")).map((m) => m.id));
+  return messages.filter((m) => asks.has(m.id) && !messages.some((r) => r.id > m.id && r.from === "user" && !r.auto && (r.reply_to === m.id || (r.to.includes(m.from) && !asks.has(r.reply_to ?? 0)))));
+}
 export const isActive = (a: Agent) => a.status === "busy" || a.status === "starting";
 
 export const timeOf = (ts: string) => new Date(ts).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
@@ -45,3 +55,5 @@ export function ago(ts: string | number) {
 }
 export const money = (n: number) => (n < 0.01 ? "< 0,01 $" : `${n.toFixed(2).replace(".", ",")} $`);
 export const shortPath = (p: string) => p.split(/[\\/]/).slice(-2).join("/");
+export const tokens = (n: number) => (n < 1000 ? String(n) : `${Math.round(n / 1000)} k`);
+export const isPaused = (a: Agent) => a.status === "paused" || a.status === "offline" || a.status === "disconnected";

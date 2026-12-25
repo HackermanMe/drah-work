@@ -107,7 +107,15 @@ assert.ok(!cs.args.includes("--teammate-mode") && !cs.teams, "désactivé par d�
 assert.equal(store.agent(runtime.launch({ cwd: mk("gem2"), engine: "gemini", teams: true, start: false })).teams, false, "réservé à Claude");
 runtime.stopAll();
 
-// ---- Suppression d'un projet : agents conservés, chef, cartes et contrats supprimés
+// ---- Au repos entre deux tours, Gemini est disponible, pas en pause ; Pause et Démarrer changent son état
+const rest = runtime.launch({ cwd: mk("gem3"), engine: "gemini", start: false });
+assert.equal(store.agent(rest).status, "paused");
+runtime.get(rest).start();
+assert.equal(store.agent(rest).status, "idle");
+runtime.get(rest).stop();
+assert.equal(store.agent(rest).status, "paused");
+
+// ---- Suppression d'un projet : agents conservés, chef, tâches et contrats supprimés
 const keep = runtime.launch({ cwd: mk("garde"), project: "jetable", start: false });
 const lead = runtime.ensureLead("jetable");
 store.addTask("jetable", { title: "x", assignee: keep, created_by: "user" });

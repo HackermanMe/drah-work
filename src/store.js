@@ -27,6 +27,8 @@ const readJson = (f, fallback) => {
   for (let i = 0; i < 20; i++) {
     try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) {
       if (e.code === "ENOENT") return fallback;
+      // Écriture atomique (rename) : un contenu invalide est définitif (coupure de courant…), réessayer bloquerait pour rien.
+      if (e instanceof SyntaxError) throw new Error(`Fichier corrompu : ${f}`);
       sleep(5 + i * 5);
     }
   }
@@ -36,7 +38,7 @@ const readJsonOrNull = (f) => { try { return readJson(f, null); } catch { return
 
 const writeJson = (f, v) => {
   const tmp = `${f}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(v, null, 2));
+  fs.writeFileSync(tmp, JSON.stringify(v, null, 2), { flush: true }); // sur le disque avant le rename : pas de fichier vide après une coupure
   for (let i = 0; i < 40; i++) {
     try { fs.renameSync(tmp, f); return; } catch (e) {
       if (!BUSY.has(e.code)) { fs.rmSync(tmp, { force: true }); throw e; }
@@ -48,24 +50,27 @@ const writeJson = (f, v) => {
 };
 
 // Lecture-modification-écriture sous verrou : deux processus ne s'écrasent pas leurs changements.
-function mutate(file, fallback, fn) {
+function withLock(file, fn) {
   const lock = `${file}.lock`;
-  for (let i = 0; ; i++) {
+  const deadline = Date.now() + 8000; // plus long que la récupération d'un verrou orphelin
+  for (;;) {
     try { fs.closeSync(fs.openSync(lock, "wx")); break; } catch (e) {
       if (e.code !== "EEXIST" && !BUSY.has(e.code)) throw e;
       // Verrou orphelin (processus tué) : récupéré après 5 s.
       try { if (Date.now() - fs.statSync(lock).mtimeMs > 5000) fs.rmSync(lock, { force: true }); } catch { /* déjà libéré */ }
-      if (i > 400) throw new Error(`${path.basename(file)} verrouillé`);
+      if (Date.now() > deadline) throw new Error(`${path.basename(file)} verrouillé`);
       sleep(5);
     }
   }
-  try {
-    const data = readJson(file, fallback);
-    const out = fn(data);
-    writeJson(file, data);
-    return out;
-  } finally { fs.rmSync(lock, { force: true }); }
+  try { return fn(); } finally { fs.rmSync(lock, { force: true }); }
 }
+
+const mutate = (file, fallback, fn, read = readJson) => withLock(file, () => {
+  const data = read(file, fallback);
+  const out = fn(data);
+  writeJson(file, data);
+  return out;
+});
 
 export const slug = (s) => String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
   .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "agent";
@@ -91,7 +96,9 @@ function withStatus(a, projs) {
   let status = serverUp ? (a.state === "busy" ? "busy" : "idle") : sessionUp ? "disconnected" : "offline";
   if (a.hosted) {
     const run = a.runState || "stopped";
-    status = run === "stopped" || (!sessionUp && !serverUp && run !== "starting") ? "paused" : run === "starting" ? "starting" : run === "busy" ? "busy" : "idle";
+    // Gemini et Codex ne lancent un processus que le temps d'un tour : au repos, seul l'état du superviseur compte.
+    const live = sessionUp || serverUp || run === "starting" || (a.engine && a.engine !== "claude");
+    status = run === "stopped" || !live ? "paused" : run === "starting" ? "starting" : run === "busy" ? "busy" : "idle";
   }
   return { ...a, online: serverUp || (a.hosted && status !== "paused"), status, project: projectOf(a.cwd, projs) };
 }
@@ -132,16 +139,16 @@ export function dedupe(cwd, keep) {
   }
 }
 
+// Le démon et le serveur MCP de l'agent écrivent la même fiche : verrou obligatoire. Une fiche corrompue est recréée.
 export function upsertAgent(name, patch) {
-  const f = path.join(AGENTS, `${name}.json`);
-  const cur = readJson(f, { name, created: new Date().toISOString() });
-  const next = { ...cur, ...patch, name };
-  writeJson(f, next);
-  return next;
+  return mutate(path.join(AGENTS, `${name}.json`), { name, created: new Date().toISOString() },
+    (cur) => ({ ...Object.assign(cur, patch, { name }) }), (f, d) => { try { return readJson(f, d); } catch (e) { if (/corrompu/.test(e.message)) return d; throw e; } });
 }
 
+export const exists = (name) => fs.existsSync(path.join(AGENTS, `${name}.json`));
+
 export function setState(name, state) {
-  if (!fs.existsSync(path.join(AGENTS, `${name}.json`))) return;
+  if (!exists(name)) return;
   upsertAgent(name, { state, stateSince: Date.now() });
 }
 
@@ -175,10 +182,17 @@ export function projectOf(cwd, projs = projects()) {
 }
 
 export function createProject(name) {
-  const p = slug(name);
-  mutate(PROJECTS, {}, (all) => { all[p] ??= { members: [], created: new Date().toISOString() }; });
+  const p = slug(name), label = String(name).trim().slice(0, 40);
+  mutate(PROJECTS, {}, (all) => { all[p] ??= { members: [], created: new Date().toISOString(), ...(label !== p ? { label } : {}) }; });
   return p;
 }
+
+// Apparence et consignes communes d'un projet. Son nom technique (tâches, contrats, @mentions) ne change jamais.
+export function updateProject(project, patch) {
+  const p = slug(project);
+  return mutate(PROJECTS, {}, (all) => (all[p] ? { ...Object.assign(all[p], patch) } : null));
+}
+export const projectInfo = (project) => { const { label = "", color = "", icon = "", instructions = "" } = projects()[project] || {}; return { label, color, icon, instructions }; };
 
 // Un dossier n'appartient qu'à un projet à la fois.
 export function joinProject(project, cwd) {
@@ -207,7 +221,7 @@ export function leaveProject(cwd) {
   if (wasMember) scope.disable(cwd);
 }
 
-// Supprime un projet : ses agents restent, sortis du projet ; son chef d'équipe, ses cartes et ses contrats disparaissent.
+// Supprime un projet : ses agents restent, sortis du projet ; son chef d'équipe, ses tâches et ses contrats disparaissent.
 export function deleteProject(project) {
   const p = slug(project);
   const before = agents();
@@ -273,13 +287,32 @@ export function mentionsIn(text, project) {
 }
 
 // quiet : destinataires déjà servis autrement (réponse /btw rendue directement) — visibles dans le fil, sans réveil.
-export function send({ from, to, text, type = "request", reply_to = null, skills = [], files = [], project = null, quiet = [], btw = false, by = null }) {
+export function send({ from, to, text, type = "request", reply_to = null, skills = [], files = [], project = null, quiet = [], btw = false, by = null, options = [], auto = false }) {
   const recipients = [...new Set([...[].concat(to || []), ...(quiet.length ? [] : mentionsIn(text, project))])].filter((t) => t && t !== from);
   const msg = { id: nextId(), ts: new Date().toISOString(), project, from, to: recipients, type, text,
     ...(reply_to ? { reply_to } : {}), ...(skills.length ? { skills } : {}), ...(files.length ? { files } : {}),
-    ...(quiet.length ? { quiet } : {}), ...(btw ? { btw } : {}), ...(by ? { by } : {}) };
+    ...(quiet.length ? { quiet } : {}), ...(btw ? { btw } : {}), ...(by ? { by } : {}), ...(options.length ? { options } : {}), ...(auto ? { auto } : {}) };
   fs.appendFileSync(LOG, JSON.stringify(msg) + "\n");
   return msg;
+}
+
+// Réponses proposées avec une question à l'utilisateur : libellés courts, une seule recommandée, en premier.
+export function cleanChoices(list) {
+  const out = [];
+  for (const o of Array.isArray(list) ? list : []) {
+    const label = String(o?.label ?? "").replace(/\s+/g, " ").trim().slice(0, 200); // renvoyé tel quel à l'agent : on ne coupe que l'excès manifeste
+    if (!label || out.some((x) => x.label === label)) continue;
+    const detail = String(o.detail ?? "").replace(/\s+/g, " ").trim().slice(0, 160);
+    out.push({ label, ...(detail ? { detail } : {}), ...(o.recommended === true && !out.some((x) => x.recommended) ? { recommended: true } : {}) });
+  }
+  return out.sort((a, b) => !!b.recommended - !!a.recommended).slice(0, 4);
+}
+
+// Question encore sans réponse : ni réponse directe, ni message libre de l'utilisateur à cet agent depuis.
+// Une tâche assignée ou un contrat modifié part en ton nom (auto) mais ne répond à rien.
+export function isOpenQuestion(m, all = allMessages()) {
+  const asks = (id) => all.some((x) => x.id === id && x.type === "help");
+  return m?.type === "help" && !all.some((r) => r.id > m.id && r.from === "user" && !r.auto && (r.reply_to === m.id || (r.to.includes(m.from) && !asks(r.reply_to))));
 }
 
 // Message reçu d'une autre machine : nouvel id local (les curseurs de livraison avancent par id), rid = id d'origine.
@@ -306,7 +339,11 @@ const cursors = new Map(); // dernière version lue : secours si le fichier est 
 
 export function cursor(name) {
   let c;
-  try { c = readJson(cursorFile(name), null); } catch (e) { if (cursors.has(name)) return cursors.get(name); throw e; }
+  try { c = readJson(cursorFile(name), null); } catch (e) {
+    if (cursors.has(name)) return cursors.get(name);
+    if (!/corrompu/.test(e.message)) throw e;
+    c = { since: Date.now() * 1000 }; // curseur perdu : on repart de maintenant plutôt que de tout relivrer
+  }
   // Nouvel agent : on lui livre tout ce qui lui a été adressé depuis sa création (pas l'historique d'avant).
   const born = Date.parse(readJsonOrNull(path.join(AGENTS, `${name}.json`))?.created || "") || Date.now();
   const cur = c ? { since: c.since || c.last || 0, ctx: c.ctx || c.since || 0, done: new Set(c.done || []) }
@@ -317,7 +354,12 @@ export function cursor(name) {
 }
 
 export function saveCursor(name, c) {
-  if (c.done.size > 2000) c.done = new Set([...c.done].slice(-2000));
+  // Les plus anciens messages lus sont résumés par « since » : les retirer sans l'avancer les relivrerait.
+  if (c.done.size > 2000) {
+    const ids = [...c.done].sort((a, b) => a - b);
+    c.since = Math.max(c.since, ids[ids.length - 1001]);
+    c.done = new Set(ids.slice(-1000));
+  }
   cursors.set(name, c);
   writeJson(cursorFile(name), { since: c.since, ctx: c.ctx, done: [...c.done] });
 }
@@ -332,11 +374,17 @@ const URGENT = new Set(["request", "question", "answer", "bug", "help"]);
 export const isUrgent = (m) => m.from === "user" || m.btw || URGENT.has(m.type);
 export const shouldWake = (msgs) => msgs.some(isUrgent);
 
+function editCursor(name, fn) {
+  withLock(cursorFile(name), () => { const c = cursor(name); fn(c); saveCursor(name, c); });
+}
+
 export function markRead(name, ids) {
-  if (!ids.length) return;
-  const c = cursor(name);
-  for (const id of ids) c.done.add(id);
-  saveCursor(name, c);
+  if (ids.length) editCursor(name, (c) => { for (const id of ids) c.done.add(id); });
+}
+
+// L'agent s'est arrêté sans avoir traité ces messages : ils seront relivrés.
+export function markUnread(name, ids) {
+  if (ids.length) editCursor(name, (c) => { for (const id of ids) c.done.delete(id); });
 }
 
 // Ce qui s'est dit dans le groupe sans s'adresser à l'agent, depuis sa dernière livraison.
@@ -346,19 +394,19 @@ function groupContext(name, upTo, msgs) {
   const ctx = me?.project
     ? msgs.filter((m) => m.project === me.project && m.id > c.ctx && m.id < upTo && m.from !== name && !isFor(m, name))
     : [];
-  c.ctx = Math.max(c.ctx, upTo);
-  saveCursor(name, c);
+  editCursor(name, (x) => { x.ctx = Math.max(x.ctx, upTo); });
   return ctx.slice(-6);
 }
 
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
 // Texte livré à un agent (par hook ou channel) : les messages, puis ce qui s'est dit dans le groupe entre-temps.
-export function formatDelivery(name, msgs, all = allMessages()) {
-  const ctx = groupContext(name, Math.max(...msgs.map((m) => m.id)), all);
+export function formatDelivery(name, msgs) {
   const body = msgs.map((m) => {
+    // Réponse à une décision : la question est rappelée, un simple « Oui » se comprend même après un changement de session.
+    const asked = m.from === "user" && m.reply_to ? allMessages().find((x) => x.id === m.reply_to && x.type === "help") : null;
     const from = m.from === "user" ? (m.by ? `l'humain ${m.by}` : "l'utilisateur (humain)") : m.from;
-    const extra = [m.reply_to && `réponse à ton message #${m.reply_to}`, m.skills?.length && `skills à utiliser : ${m.skills.join(", ")}`,
+    const extra = [m.reply_to && `réponse à ton message #${m.reply_to}${asked ? ` « ${clip(asked.text.replace(/\s+/g, " "), 160)} »` : ""}`, m.skills?.length && `skills à utiliser : ${m.skills.join(", ")}`,
       m.files?.length && `fichiers joints (ouvre-les avec l'outil Read, les images s'affichent) : ${m.files.join(", ")}`,
       m.to.length > 1 && `aussi envoyé à : ${m.to.filter((t) => t !== name).join(", ")}`]
       .filter(Boolean).join(" ; ");
@@ -368,7 +416,8 @@ export function formatDelivery(name, msgs, all = allMessages()) {
     return `Message #${m.id} de ${from} (${m.type}${extra ? ` ; ${extra}` : ""}) :\n${m.text}${urgent}`;
   }).join("\n\n");
   // Contexte du groupe : désactivé par défaut (coûteux en tokens), BRIDGE_GROUP_CONTEXT=1 pour le réactiver.
-  const context = ctx.length && process.env.BRIDGE_GROUP_CONTEXT === "1"
+  const ctx = process.env.BRIDGE_GROUP_CONTEXT === "1" ? groupContext(name, Math.max(...msgs.map((m) => m.id)), allMessages()) : [];
+  const context = ctx.length
     ? `\n\nEntre-temps dans le groupe (pour info, ne réponds pas sauf si ça te concerne) :\n${ctx.map((m) => `- ${m.from} → ${m.to.join(", ") || "?"} : ${clip(m.text.replace(/\s+/g, " "), 220)}`).join("\n")}`
     : "";
   return body + context;
@@ -397,8 +446,7 @@ export function updateTask(project, id, patch) {
   });
 }
 
-// Cartes dont dépend `t` et qui ne sont pas encore terminées.
-// Cartes reçues d'une autre machine : la version la plus récente (updated) l'emporte.
+// Tâches reçues d'une autre machine : la version la plus récente (updated) l'emporte.
 export function mergeTasks(project, items) {
   return mutate(tasksFile(project), [], (all) => {
     let n = 0;
@@ -410,19 +458,41 @@ export function mergeTasks(project, items) {
   });
 }
 
+// Tâches dont dépend `t` et qui ne sont pas encore terminées.
 export function openDeps(project, t, all = tasks(project)) {
   return (t.depends_on || []).map((d) => all.find((x) => x.id === Number(d))).filter((d) => d && d.status !== "done");
 }
 
-// Une carte vient d'être terminée : prévient l'agent de chaque carte qui n'attendait plus qu'elle.
-export function notifyUnblocked(project, done, by) {
+const cardText = (project, t) => `tâche #${t.id} : ${t.title}${t.details ? `\n${t.details}` : ""}${t.contract ? `\n\n${contractText(project, t.contract)}` : ""}`;
+
+// Livre une tâche à son agent, sauf si elle attend encore d'autres tâches : le réveiller pour lui dire
+// d'attendre coûterait un tour complet. Il la recevra, contrat à jour compris, quand elle sera prête.
+export function announceTask(project, t, by) {
+  const waiting = openDeps(project, t);
+  if (!waiting.length && t.assignee && t.assignee !== by && t.status !== "done")
+    send({ from: by, to: [t.assignee], type: "request", auto: true, project, text: `Nouvelle ${cardText(project, t)}` });
+  return waiting;
+}
+
+// Une tâche vient d'être terminée (ou supprimée) : livre chaque tâche qui n'attendait plus qu'elle.
+export function notifyUnblocked(project, done, by, how = "terminée") {
   const all = tasks(project);
-  const ready = all.filter((x) => x.status === "todo" && (x.depends_on || []).map(Number).includes(done.id) && !openDeps(project, x, all).length);
+  const ready = all.filter((x) => ["todo", "blocked"].includes(x.status) && (x.depends_on || []).map(Number).includes(done.id) && !openDeps(project, x, all).length);
   for (const x of ready) {
-    send({ from: by, to: [x.assignee], type: "request", project,
-      text: `La carte #${done.id} « ${done.title} » est terminée : tu peux commencer ta carte #${x.id} « ${x.title} ».` });
+    if (x.status === "blocked") updateTask(project, x.id, { status: "todo" });
+    if (x.assignee && x.assignee !== by) send({ from: by, to: [x.assignee], type: "request", auto: true, project,
+      text: `La tâche #${done.id} « ${done.title} » est ${how} : tu peux commencer ta ${cardText(project, x)}` });
   }
   return ready;
+}
+
+// Modifie une tâche et prévient qui de droit : nouvel assigné, et tâches débloquées si elle vient de se terminer.
+export function changeTask(project, id, patch, by) {
+  const before = tasks(project).find((x) => x.id === Number(id));
+  const task = before && updateTask(project, id, patch);
+  if (!task) return null;
+  if (patch.assignee && patch.assignee !== before.assignee) announceTask(project, task, by);
+  return { task, unblocked: task.status === "done" && before.status !== "done" ? notifyUnblocked(project, task, by) : [] };
 }
 
 export function deleteTask(project, id) {
@@ -467,11 +537,12 @@ export function contractText(project, key) {
   return `Contrat « ${slug(key)} » v${v} (fait foi ; s'il ne répond pas à ta question, demande puis fais compléter le contrat) :\n${c.length > 4000 ? `${c.slice(0, 4000)}…\n(suite : bridge_note get ${slug(key)})` : c}`;
 }
 
-// Un contrat a changé : prévient, sans LLM, l'agent de chaque carte ouverte qui en dépend.
+// Un contrat a changé : prévient, sans LLM, l'agent de chaque tâche ouverte qui en dépend.
 export function notifyContractChange(project, key, by) {
   const k = slug(key);
-  const who = [...new Set(tasks(project).filter((t) => t.contract === k && t.status !== "done" && t.assignee !== by).map((t) => t.assignee))];
-  if (who.length) send({ from: by || "bridge", to: who, type: "request", project, text: `Le contrat a changé. Adapte ton travail.\n\n${contractText(project, k)}` });
+  // Une tâche encore en attente recevra le contrat à jour quand elle démarrera : inutile de réveiller son agent.
+  const who = [...new Set(tasks(project).filter((t) => t.contract === k && t.status !== "done" && t.assignee && t.assignee !== by && !openDeps(project, t).length).map((t) => t.assignee))];
+  if (who.length) send({ from: by || "bridge", to: who, type: "request", auto: true, project, text: `Le contrat a changé. Adapte ton travail.\n\n${contractText(project, k)}` });
   return who;
 }
 
@@ -510,6 +581,21 @@ export function activity(name, limit = 200) {
     const lines = fs.readFileSync(path.join(ACTIVITY, `${name}.jsonl`), "utf8").trim().split("\n");
     return lines.slice(-limit).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
   } catch { return []; }
+}
+
+// ---------- Réglages de l'interface : valeurs par défaut des nouveaux agents, chef d'équipe, pause automatique ----------
+
+const SETTINGS = path.join(DIR, "settings.json");
+const DEFAULTS = { defaults: { model: "claude-sonnet-5-6", permissionMode: "auto", effort: "", autocompact: 0, light: false }, leadModel: "claude-opus-5-6", idleMinutes: 0 };
+export function settings() {
+  let s = {};
+  try { s = readJson(SETTINGS, {}); } catch { /* fichier corrompu : valeurs par défaut */ }
+  return { ...DEFAULTS, ...s, defaults: { ...DEFAULTS.defaults, ...s.defaults } };
+}
+export function saveSettings(patch) {
+  const cur = settings();
+  writeJson(SETTINGS, { ...cur, ...patch, defaults: { ...cur.defaults, ...patch.defaults } });
+  return settings();
 }
 
 // ---------- Pièces jointes (captures d'écran collées dans l'interface ou envoyées sur Telegram) ----------

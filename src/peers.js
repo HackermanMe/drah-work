@@ -1,4 +1,4 @@
-// Relais entre machines : deux hubs partagent un projet (agents, messages, cartes, contrats).
+// Relais entre machines : deux hubs partagent un projet (agents, messages, tâches, contrats).
 // L'hôte ouvre un port ; l'invité s'y connecte en sortant et échange dans les deux sens à chaque appel,
 // ce qui laisse l'invité derrière n'importe quel pare-feu. Corps signés HMAC : le secret ne circule jamais.
 import fs from "node:fs";
@@ -99,7 +99,7 @@ const name = (s) => clip(s, 80);
 const outUser = (n, me) => (n === "user" ? `user@${me}` : n);
 const inUser = (n, me, peer) => (n === `user@${me}` ? "user" : n === "user" ? `user@${peer}` : n); // « user » nu = l'humain du pair, jamais le nôtre
 const RESERVED = new Set(["user", "all", "tous", "moi", "bridge"]);
-// Carte reçue : seuls les champs connus, typés, sont gardés.
+// Tâche reçue : seuls les champs connus, typés, sont gardés.
 const cleanTask = (t) => ({
   id: t.id, title: clip(t.title, 500), details: clip(t.details, 20_000), assignee: name(t.assignee), created_by: name(t.created_by),
   status: store.TASK_STATUSES.includes(t.status) ? t.status : "todo", depends_on: [].concat(t.depends_on || []).filter(Number.isInteger).slice(0, 50),
@@ -114,6 +114,7 @@ function outbound(projects, { offset, since }) {
   const msgs = r.msgs.filter((m) => !m.rid && projects.includes(m.project) && m.type !== "team").map((m) => ({
     rid: m.id, ts: m.ts, project: m.project, from: outUser(m.from, me), to: m.to.map((t) => outUser(t, me)), type: m.type, text: m.text,
     ...(m.reply_to ? { reply_to: localToRid.get(m.reply_to) || m.reply_to } : {}), ...(m.skills ? { skills: m.skills } : {}),
+    ...(m.options ? { options: m.options } : {}), ...(m.auto ? { auto: true } : {}),
     ...(m.btw ? { btw: true } : {}), ...(m.quiet ? { quiet: m.quiet.map((q) => outUser(q, me)) } : {}),
     ...(m.files?.length ? { text: `${m.text}\n\n(${m.files.length} fichier(s) joint(s) restés sur la machine ${me})` } : {}),
   }));
@@ -156,6 +157,7 @@ function ingest(peer, projects, ev) {
       type: TYPES.has(m.type) ? m.type : "info", text: clip(m.text, 50_000), rid: m.rid, origin: peer,
       ...(m.reply_to ? { reply_to: ridToLocal.get(m.reply_to) || m.reply_to } : {}),
       ...(Array.isArray(m.skills) ? { skills: m.skills.slice(0, 10).map((s) => clip(s, 80)) } : {}),
+      ...(Array.isArray(m.options) ? { options: store.cleanChoices(m.options) } : {}), ...(m.auto ? { auto: true } : {}),
       ...(m.btw ? { btw: true } : {}), ...(Array.isArray(m.quiet) ? { quiet: m.quiet.slice(0, 50).map((q) => inUser(name(q), me, peer)) } : {}),
     });
     ridToLocal.set(m.rid, msg.id); localToRid.set(msg.id, m.rid);

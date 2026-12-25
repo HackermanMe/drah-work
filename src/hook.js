@@ -49,7 +49,7 @@ function wake(text) {
 
 function pendingTasksNudge(me) {
   if (!me.project || input.hook_event_name !== "Stop") return null;
-  const mine = store.tasks(me.project).filter((t) => t.assignee === me.name && t.status === "todo" && t.created_by !== me.name && !t.nudged);
+  const mine = store.tasks(me.project).filter((t) => t.assignee === me.name && t.status === "todo" && t.created_by !== me.name && !t.nudged && !store.openDeps(me.project, t).length);
   if (!mine.length) return null;
   for (const t of mine) store.updateTask(me.project, t.id, { nudged: true });
   return `Tâches en attente pour toi dans le projet « ${me.project} » :\n${mine.map((t) => `- #${t.id} ${t.title} (demandée par ${t.created_by})${t.details ? `\n  ${t.details}` : ""}`).join("\n")}\n` +

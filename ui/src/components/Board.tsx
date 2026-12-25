@@ -1,126 +1,164 @@
-// Kanban de l'équipe : colonnes todo → done, glisser-déposer, dépendances, ajout rapide.
-import { useCallback, useEffect, useRef, useState } from "react";
-import { FileText, KanbanSquare, Link2, Plus, Trash2 } from "lucide-react";
-import { actions, useStore, type Task, type TaskStatus } from "../lib/api";
-import { cn, tint } from "../lib/util";
-import { Avatar, Button, Empty, inputCls, run } from "./ui";
+// Tableau de l'équipe : colonnes, glisser-déposer, et une fiche complète pour créer ou modifier une tâche.
+import { useEffect, useState } from "react";
+import { cn } from "cn";
+import { FileText, KanbanSquare, Link2, Plus, RotateCw, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { actions, useStore, type Task, type TaskStatus } from "@/lib/api";
+import { ago, displayName, isActive, recipient } from "@/lib/util";
+import { AgentAvatar, confirmAction, Empty, Field, Pick, run } from "./shared";
 
-const COLS: { id: TaskStatus; label: string; dot: string }[] = [
-  { id: "todo", label: "À faire", dot: "bg-paused" },
-  { id: "doing", label: "En cours", dot: "bg-busy" },
-  { id: "review", label: "À relire", dot: "bg-link" },
-  { id: "blocked", label: "Bloqué", dot: "bg-alert" },
-  { id: "done", label: "Terminé", dot: "bg-ok" },
+export const COLS: { id: TaskStatus; label: string; dot: string }[] = [
+  { id: "todo", label: "À faire", dot: "bg-idle" }, { id: "doing", label: "En cours", dot: "bg-primary" }, { id: "review", label: "À relire", dot: "bg-signal" },
+  { id: "blocked", label: "Bloqué", dot: "bg-destructive" }, { id: "done", label: "Terminé", dot: "bg-ok" },
 ];
+export const waitingFor = (t: Task, all: Task[]) => (t.depends_on || []).map((id) => all.find((x) => x.id === id)).filter((x): x is Task => !!x && x.status !== "done");
 
-// Badge contrat : la clé et la version du contrat que la carte implémente ; ouvre la note.
-function ContractBadge({ k, onOpen }: { k: string; onOpen: (k: string) => void }) {
-  const note = useStore((s) => s.notes.find((n) => n.key === k));
+function Card({ t, all, onOpen, onContract }: { t: Task; all: Task[]; onOpen: () => void; onContract: (k: string) => void }) {
+  const agent = useStore((s) => s.hub?.agents.find((a) => a.name === t.assignee));
+  const note = useStore((s) => (t.contract ? s.notes.find((n) => n.key === t.contract) : undefined));
+  const [sent, setSent] = useState(false);
+  const waiting = waitingFor(t, all);
+  // Une tâche à traiter dont l'agent ne travaille pas : le cas qui bloque une équipe en silence.
+  const stalled = !!agent && !isActive(agent) && (t.status === "doing" || (t.status === "todo" && !waiting.length));
+  useEffect(() => { if (!stalled) setSent(false); }, [stalled]);
+  const nudge = async () => { setSent(true); if (!(await run(actions.send({ to: [t.assignee], text: `Reprends la tâche #${t.id} « ${t.title} » là où tu en étais, puis mets-la à jour.` }), `${displayName(t.assignee)} est relancé.`))) setSent(false); };
   return (
-    <button onClick={() => onOpen(k)} title={note ? `Contrat ${k}, version ${note.v} : ouvrir` : `Contrat ${k} : pas encore écrit`}
-      className={cn("inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-px font-mono text-[11.5px] transition-colors",
-        note ? "border-line text-ink-2 hover:border-line-strong hover:text-ink" : "border-dashed border-line-strong text-ink-3")}>
-      <FileText size={11} className="shrink-0" /><span className="truncate">{k}</span>{note ? <span className="text-ink-3">v{note.v}</span> : <span>à écrire</span>}
-    </button>
-  );
-}
-
-function Card({ t, all, onOpenContract }: { t: Task; all: Task[]; onOpenContract: (k: string) => void }) {
-  const agents = useStore((s) => s.hub?.agents || []);
-  const deps = (t.depends_on || []).map((id) => all.find((x) => x.id === id)).filter((x): x is Task => !!x);
-  const waiting = deps.filter((d) => d.status !== "done");
-  return (
-    <div draggable onDragStart={(e) => e.dataTransfer.setData("text/task", String(t.id))}
-      className="group cursor-grab rounded-xl border border-line bg-raised p-3.5 transition-colors hover:border-line-strong active:cursor-grabbing">
-      <div className="flex items-start gap-2">
-        <span className="mt-px font-mono text-[11.5px] text-ink-3">#{t.id}</span>
-        <p className="min-w-0 flex-1 text-[13.5px] font-medium leading-snug">{t.title}</p>
-        <button onClick={() => run(actions.deleteTask(t.id))} aria-label="Supprimer la tâche" className="text-ink-3 opacity-0 transition-opacity hover:text-alert focus-visible:opacity-100 group-hover:opacity-100"><Trash2 size={13} /></button>
-      </div>
-      {t.contract && <div className="mt-2"><ContractBadge k={t.contract} onOpen={onOpenContract} /></div>}
-      {t.details && <p className="mt-1.5 line-clamp-3 text-[12.5px] text-ink-2">{t.details}</p>}
-      <div className="mt-2.5 flex items-center gap-2 text-[12px] text-ink-3">
-        {t.assignee && <span className="flex items-center gap-1.5" style={{ color: tint(t.assignee) }}><Avatar name={t.assignee} agent={agents.find((a) => a.name === t.assignee)} size={18} />{t.assignee}</span>}
-        {deps.length > 0 && (
-          <span className={cn("ml-auto flex items-center gap-1 rounded-full px-1.5 py-px", waiting.length ? "bg-sunken text-ink-2" : "bg-ok-soft text-ok")}
-            title={deps.map((d) => `#${d.id} ${d.title}`).join("\n")}>
-            <Link2 size={11} />{waiting.length ? `attend ${waiting.map((d) => `#${d.id}`).join(", ")}` : "prête"}
-          </span>
+    <article draggable onDragStart={(e) => e.dataTransfer.setData("text/task", String(t.id))}
+      onClick={(e) => { if (!(e.target as HTMLElement).closest("button")) onOpen(); }}
+      className="cursor-pointer rounded-lg border bg-card p-3 transition-colors hover:border-input">
+      <h4 className="text-[13.5px] font-medium leading-snug [overflow-wrap:anywhere]">
+        <button onClick={onOpen} className="rounded text-left hover:text-primary"><span className="mr-1.5 font-mono text-[12px] font-normal text-muted-foreground">#{t.id}</span>{t.title}</button>
+      </h4>
+      {t.details && <p className="mt-1 line-clamp-2 text-[12.5px] text-muted-foreground">{t.details}</p>}
+      <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[12px] text-muted-foreground">
+        {t.assignee && <span className="flex min-w-0 items-center gap-1.5"><AgentAvatar name={t.assignee} size={14} /><span className="truncate">{displayName(t.assignee)}</span></span>}
+        {waiting.length > 0 && <span className="flex items-center gap-1" title={waiting.map((d) => `#${d.id} ${d.title}`).join("\n")}><Link2 size={12} />attend {waiting.map((d) => `#${d.id}`).join(", ")}</span>}
+        {t.contract && (
+          <button onClick={() => onContract(t.contract!)} title={note ? "Ouvrir le contrat" : "Contrat pas encore écrit"} className="flex max-w-full items-center gap-1 rounded hover:text-foreground">
+            <FileText size={12} className="shrink-0" /><span className="truncate font-mono">{t.contract}</span>{note ? ` v${note.v}` : " à écrire"}
+          </button>
         )}
       </div>
-    </div>
+      {stalled && (
+        <div className="mt-2.5 flex items-center gap-2 border-t pt-2 text-[12px] text-muted-foreground">
+          <span className="flex-1">{t.status === "doing" ? "À l'arrêt" : "Pas commencée"}</span>
+          <Button size="xs" variant="outline" disabled={sent} onClick={nudge}><RotateCw />Relancer</Button>
+        </div>
+      )}
+    </article>
   );
 }
 
-export function Board({ onOpenContract }: { onOpenContract: (k: string) => void }) {
+type Draft = { title: string; details: string; assignee: string; status: TaskStatus; contract: string; depends_on: number[] };
+const blank: Draft = { title: "", details: "", assignee: "", status: "todo", contract: "", depends_on: [] };
+
+export function TaskDialog({ task, assignee, open, onClose }: { task: Task | null; assignee?: string; open: boolean; onClose: () => void }) {
   const tasks = useStore((s) => s.tasks);
   const notes = useStore((s) => s.notes);
   const hub = useStore((s) => s.hub);
   const project = useStore((s) => s.project);
   const crew = (hub?.agents || []).filter((a) => (a.project || null) === project);
-  const [over, setOver] = useState<TaskStatus | null>(null);
-  const strip = useRef<HTMLDivElement>(null);
-  const [more, setMore] = useState(false);
-  const measure = useCallback(() => { const el = strip.current; setMore(!!el && el.scrollLeft + el.clientWidth < el.scrollWidth - 8); }, []);
-  useEffect(() => { measure(); window.addEventListener("resize", measure); return () => window.removeEventListener("resize", measure); }, [measure, tasks.length]);
-  const [adding, setAdding] = useState(false);
-  const [title, setTitle] = useState("");
-  const [assignee, setAssignee] = useState("");
-  const [contract, setContract] = useState("");
-
-  const add = async () => {
-    if (!title.trim()) return;
-    await run(actions.addTask(title.trim(), assignee, "", [], contract || null));
-    setTitle(""); setAdding(false);
+  const [d, setD] = useState<Draft>(blank);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (open) setD(task ? { title: task.title, details: task.details || "", assignee: task.assignee, status: task.status, contract: task.contract || "", depends_on: task.depends_on || [] } : { ...blank, assignee: assignee ?? crew.find((a) => !a.lead)?.name ?? "" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- rempli à l'ouverture seulement : une mise à jour de l'équipe n'écrase pas la saisie
+  }, [open, task?.id, assignee]);
+  const put = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }));
+  // Une tâche ne peut pas attendre une tâche qui l'attend déjà, directement ou non.
+  const leadsToMe = (id: number, seen = new Set<number>()): boolean => id === task?.id || (!seen.has(id) && (seen.add(id), (tasks.find((t) => t.id === id)?.depends_on || []).some((x) => leadsToMe(x, seen))));
+  const candidates = tasks.filter((t) => d.depends_on.includes(t.id) || (t.status !== "done" && !(task && leadsToMe(t.id))));
+  const save = async () => {
+    if (!d.title.trim() || !d.assignee) return;
+    setBusy(true);
+    const body = { ...d, title: d.title.trim(), contract: d.contract || null };
+    const patch = task && Object.fromEntries(Object.entries(body).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(task[k as keyof Task] ?? (k === "depends_on" ? [] : k === "details" ? "" : null))));
+    const ok = await run((async () => { if (task) await actions.updateTask(task.id, patch as Partial<Task>); else await actions.addTask(body.title, body.assignee, body.details, body.depends_on, body.contract); return true; })(), task ? "Tâche enregistrée." : "Tâche créée.");
+    setBusy(false);
+    if (ok) onClose();
   };
+  const remove = async () => {
+    if (!task || !(await confirmAction({ title: `Supprimer la tâche #${task.id} ?`, description: "Les tâches qui l'attendaient sont débloquées. Cette action est définitive.", action: "Supprimer la tâche", destructive: true }))) return;
+    if (await run(actions.deleteTask(task.id).then(() => true), "Tâche supprimée.")) onClose();
+  };
+  return (
+    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="flex max-h-[90dvh] flex-col sm:max-w-xl">
+        <DialogHeader><DialogTitle>{task ? `Tâche #${task.id}` : "Nouvelle tâche"}</DialogTitle><DialogDescription>{task ? `Créée par ${recipient(task.created_by)}, modifiée ${ago(task.updated)}` : "L'agent choisi est prévenu dès que la tâche est prête à être traitée."}</DialogDescription></DialogHeader>
+        <form id="task" className="relative -mx-1 grid min-h-0 gap-4 overflow-y-auto px-1 pb-1" onSubmit={(e) => { e.preventDefault(); save(); }}>
+          <Field label="Titre">{(id) => <Input id={id} autoFocus={!task} value={d.title} onChange={(e) => put({ title: e.target.value })} />}</Field>
+          <Field label="Détails">{(id) => <Textarea id={id} rows={5} className="min-h-28 max-h-64" value={d.details} onChange={(e) => put({ details: e.target.value })} placeholder="Ce qui est attendu, les fichiers concernés, comment vérifier" />}</Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Agent">{(id) => <Pick id={id} value={d.assignee} onChange={(assignee) => put({ assignee })} placeholder="Choisir un agent" options={crew.map((a) => ({ id: a.name, label: displayName(a.name) }))} />}</Field>
+            {task && <Field label="Statut">{(id) => <Pick id={id} value={d.status} onChange={(status) => put({ status: status as TaskStatus })} options={COLS} />}</Field>}
+            <Field label="Contrat">{(id) => <Pick id={id} value={d.contract} onChange={(contract) => put({ contract })} options={[{ id: "", label: "Aucun" }, ...notes.map((n) => ({ id: n.key, label: `${n.key} (v${n.v})` }))]} />}</Field>
+          </div>
+          {candidates.length > 0 && (
+            <fieldset className="grid gap-1.5">
+              <legend className="mb-1.5 text-sm font-medium">Attend la fin de</legend>
+              <div className="max-h-36 overflow-y-auto rounded-md border p-1">
+                {candidates.map((t) => (
+                  <label key={t.id} className="flex cursor-pointer items-center gap-2.5 rounded px-2 py-1.5 text-[13px] hover:bg-accent">
+                    <input type="checkbox" className="size-4 accent-primary" checked={d.depends_on.includes(t.id)} onChange={(e) => put({ depends_on: e.target.checked ? [...d.depends_on, t.id] : d.depends_on.filter((x) => x !== t.id) })} />
+                    <span className="font-mono text-[12px] text-muted-foreground">#{t.id}</span><span className="truncate">{t.title}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+        </form>
+        <DialogFooter>
+          {task && <Button variant="ghost" className="text-destructive hover:text-destructive sm:mr-auto" onClick={remove}><Trash2 />Supprimer</Button>}
+          <Button variant="ghost" onClick={onClose}>Annuler</Button>
+          <Button type="submit" form="task" disabled={busy || !d.title.trim() || !d.assignee}>{task ? "Enregistrer" : "Créer la tâche"}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
+export function Board({ onOpenContract }: { onOpenContract: (k: string) => void }) {
+  const tasks = useStore((s) => s.tasks);
+  const project = useStore((s) => s.project);
+  const [over, setOver] = useState<TaskStatus | null>(null);
+  const [edit, setEdit] = useState<{ open: boolean; id: number | null }>({ open: false, id: null });
+  const [who, setWho] = useState("");
+  useEffect(() => { setWho(""); setEdit({ open: false, id: null }); }, [project]);
+  const shown = tasks.filter((t) => !who || t.assignee === who);
+  const people = [...new Set(tasks.map((t) => t.assignee).filter(Boolean))].sort();
+  const open = tasks.filter((t) => t.status !== "done").length;
+  const drop = (id: number, status: TaskStatus) => { if (id && tasks.find((t) => t.id === id)?.status !== status) run(actions.updateTask(id, { status })); };
+  const add = <Button size="sm" disabled={!project} onClick={() => setEdit({ open: true, id: null })}><Plus />Nouvelle tâche</Button>;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pb-3 pt-5 sm:px-8">
-        <h2 className="text-[15px] font-semibold">Tableau</h2>
-        <span className="text-[13px] text-ink-3">{tasks.filter((t) => t.status !== "done").length} ouvertes · {tasks.filter((t) => t.status === "done").length} terminées</span>
-        <Button className="ml-auto" onClick={() => setAdding((v) => !v)}><Plus size={15} />Nouvelle tâche</Button>
-      </div>
-      {adding && (
-        <form onSubmit={(e) => { e.preventDefault(); add(); }} className="mx-4 mb-4 flex flex-wrap gap-2 sm:mx-8 sm:flex-nowrap">
-          <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Titre de la tâche" className={inputCls} aria-label="Titre de la tâche" />
-          <select value={assignee} onChange={(e) => setAssignee(e.target.value)} className={cn(inputCls, "w-44")} aria-label="Assigner à">
-            <option value="">Non assignée</option>
-            {crew.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}
-          </select>
-          <select value={contract} onChange={(e) => setContract(e.target.value)} className={cn(inputCls, "w-44")} aria-label="Contrat implémenté">
-            <option value="">Sans contrat</option>
-            {notes.map((n) => <option key={n.key} value={n.key}>{n.key} · v{n.v}</option>)}
-          </select>
-          <Button variant="primary" type="submit">Ajouter</Button>
-        </form>
-      )}
-      {!tasks.length && !adding ? (
-        <div className="flex flex-1 items-center">
-          <Empty icon={<KanbanSquare size={20} />} title="Aucune tâche pour l'instant">
-            Le chef d'équipe découpe ton problème en tâches et les assigne. Tu peux aussi en ajouter une toi-même.
-          </Empty>
-        </div>
-      ) : (
-        <div ref={strip} onScroll={measure} style={more ? { maskImage: "linear-gradient(to right, #000 calc(100% - 56px), transparent)" } : undefined}
-          className="flex min-h-0 flex-1 snap-x snap-mandatory scroll-px-4 gap-5 overflow-x-auto px-4 pb-6 sm:scroll-px-8 sm:px-8">
-          {COLS.map((c) => {
-            const items = tasks.filter((t) => t.status === c.id);
-            return (
-              <section key={c.id} onDragOver={(e) => { e.preventDefault(); setOver(c.id); }} onDragLeave={() => setOver(null)}
-                onDrop={(e) => { e.preventDefault(); setOver(null); const id = Number(e.dataTransfer.getData("text/task")); if (id) run(actions.updateTask(id, { status: c.id })); }}
-                className={cn("flex w-[80vw] min-w-[80vw] snap-start flex-col rounded-xl transition-colors sm:w-[248px] sm:min-w-[232px] sm:flex-1", over === c.id && "bg-sunken")}>
-                <h3 className="flex items-center gap-2 border-b border-line px-1 pb-2.5 pt-1 text-[13px] font-medium text-ink-2">
-                  <span className={cn("size-2 rounded-full", c.dot)} />{c.label}<span className="font-normal text-ink-3">{items.length}</span>
-                </h3>
-                <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pt-3">
-                  {items.map((t) => <Card key={t.id} t={t} all={tasks} onOpenContract={onOpenContract} />)}
-                </div>
-              </section>
-            );
-          })}
-        </div>
-      )}
+      {tasks.length ? (
+        <>
+          <div className="flex shrink-0 flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
+            <span className="text-[13px] text-muted-foreground">{open} ouverte{open > 1 ? "s" : ""}, {tasks.length - open} terminée{tasks.length - open > 1 ? "s" : ""}</span>
+            <div className="ml-auto w-44"><Pick label="Filtrer par agent" value={who} onChange={setWho} options={[{ id: "", label: "Tous les agents" }, ...people.map((p) => ({ id: p, label: displayName(p) }))]} /></div>
+            {add}
+          </div>
+          <div className="flex min-h-0 flex-1 snap-x gap-3 overflow-x-auto px-4 pb-4 sm:snap-none sm:px-6">
+            {COLS.map((c) => {
+              const items = shown.filter((t) => t.status === c.id);
+              return (
+                <section key={c.id} aria-label={c.label} onDragOver={(e) => { e.preventDefault(); setOver(c.id); }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }}
+                  onDrop={(e) => { e.preventDefault(); setOver(null); drop(Number(e.dataTransfer.getData("text/task")), c.id); }}
+                  className={cn("flex w-[80vw] shrink-0 snap-center flex-col rounded-xl bg-muted/60 transition-colors sm:w-56 sm:flex-1 sm:min-w-56", over === c.id && "bg-primary/10")}>
+                  <h3 className="flex items-center gap-2 px-3 py-2.5 text-[13px] font-medium"><span className={cn("size-2 rounded-full", c.dot)} />{c.label}<span className="ml-auto font-normal text-muted-foreground">{items.length}</span></h3>
+                  <div className="flex min-h-16 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2">
+                    {items.map((t) => <Card key={t.id} t={t} all={tasks} onOpen={() => setEdit({ open: true, id: t.id })} onContract={onOpenContract} />)}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        </>
+      ) : <Empty icon={<KanbanSquare size={24} />} title="Aucune tâche" action={add}>Le chef d'équipe découpe ton problème en tâches et les assigne. Tu peux aussi en créer toi-même.</Empty>}
+      <TaskDialog open={edit.open} task={tasks.find((t) => t.id === edit.id) ?? null} onClose={() => setEdit((e) => ({ ...e, open: false }))} />
     </div>
   );
 }

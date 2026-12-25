@@ -85,6 +85,21 @@ async function ui() {
   openBrowser(HUB_URL);
 }
 
+// Démarre le démon sans ouvrir l'interface : c'est ce que lance Windows à l'ouverture de session.
+async function start() {
+  const { ensureDaemon, HUB_URL } = await import("../src/client.js");
+  if (!(await ensureDaemon())) { console.error(`✗ Le démon ne répond pas. Voir ${path.join(store.DIR, "logs", "hub.log")}`); process.exit(1); }
+  console.log(`✓ Agent Bridge tourne : ${HUB_URL}`);
+}
+
+async function autostart([sub]) {
+  const auto = await import("../src/autostart.js");
+  if (["on", "off"].includes(sub)) {
+    try { auto.setAutostart(sub === "on"); } catch (e) { console.error(`✗ ${e.message}`); process.exit(1); }
+  }
+  console.log(auto.enabled() ? "✓ Agent Bridge démarre avec Windows." : "· Agent Bridge ne démarre pas avec l'ordinateur. bridge autostart on  pour l'activer (Windows).");
+}
+
 async function stop() {
   const { call, ping } = await import("../src/client.js");
   if (!(await ping())) return console.log("Le démon n'est pas lancé.");
@@ -135,6 +150,12 @@ async function telegram(args) {
     try { const { code } = tg.invite(); return console.log(`✓ Code d'invitation (usage unique) : la personne envoie dans le chat relié :\n  /start ${code}`); }
     catch (e) { console.error(`✗ ${e.message}`); process.exit(1); }
   }
+  if (sub === "remove") {
+    const name = args.slice(1).join(" ").toLowerCase(), found = (tg.config().humans || []).filter((h) => h.name.toLowerCase() === name || h.username?.toLowerCase() === name.replace(/^@/, ""));
+    if (found.length !== 1) { console.error(`✗ ${found.length ? "Plusieurs personnes portent ce nom : utilise leur @pseudo." : "Personne de ce nom."} Reliés : ${(tg.config().humans || []).map((h) => h.name + (h.username ? ` (@${h.username})` : "")).join(", ") || "personne"}`); process.exit(1); }
+    try { return console.log(`✓ ${tg.removeHuman(found[0].id).name} ne peut plus parler aux agents. Retire aussi cette personne du groupe Telegram : elle peut encore y lire les messages.`); }
+    catch (e) { console.error(`✗ ${e.message}`); process.exit(1); }
+  }
   if (sub === "mirror") {
     const on = args[1] !== "off";
     tg.setMirror(on);
@@ -164,6 +185,8 @@ pour être mentionné quand cet agent a besoin d'un humain.`);
 const HELP = `Agent Bridge — fais travailler plusieurs sessions Claude Code ensemble.
 
   bridge                    Ouvre l'interface web : lance et pilote les agents sans terminal
+  bridge start              Démarre le démon sans ouvrir l'interface
+  bridge autostart [on|off] Démarre le démon avec Windows
   bridge stop               Arrête le démon (agents hébergés mis en pause)
   bridge claude [args…]     Lance Claude Code dans ce dossier, connecté à l'équipe (session terminal)
   bridge join <projet>      Range l'agent de ce dossier dans un projet (créé si besoin)
@@ -172,10 +195,10 @@ const HELP = `Agent Bridge — fais travailler plusieurs sessions Claude Code en
   bridge log [n]            Derniers messages
   bridge agents             Liste les agents et projets
   bridge forget <agent>     Oublie un agent (dossier supprimé, test…)
-  bridge delete-project <projet>   Supprime un projet (cartes, contrats, chef) ; ses agents restent
+  bridge delete-project <projet>   Supprime un projet (tâches, contrats, chef) ; ses agents restent
   bridge agents-md [--write]  Partage CLAUDE.md et AGENTS.md entre moteurs (aperçu sans --write)
   bridge link offer <projet> | join <code> | list | remove <machine>   Partage un projet avec une autre machine
-  bridge telegram [jeton|invite|mirror|off]   Reçois et réponds aux agents depuis Telegram
+  bridge telegram [jeton|invite|remove <nom>|mirror|off]   Reçois et réponds aux agents depuis Telegram
   bridge setup              (Ré)installe le serveur MCP et le réveil automatique (fait à l'installation)
   bridge doctor             Vérifie l'installation
 
@@ -191,6 +214,8 @@ switch (cmd) {
     break;
   case "telegram": await telegram(rest); break;
   case undefined: case "ui": await ui(); break;
+  case "start": await start(); break;
+  case "autostart": await autostart(rest); break;
   case "stop": await stop(); break;
   case "claude": launch(rest); break;
   case "doctor": await doctor(); break;
@@ -273,7 +298,7 @@ switch (cmd) {
   case "delete-project": {
     if (!rest[0] || !store.projects()[store.slug(rest[0])]) { console.error("Usage : bridge delete-project <projet> (voir « bridge agents »)"); process.exit(1); }
     const r = store.deleteProject(rest[0]);
-    console.log(`✓ Projet « ${store.slug(rest[0])} » supprimé, avec ses cartes et ses contrats.${r.kept.length ? ` Agents conservés, sans projet : ${r.kept.join(", ")}.` : ""}\n  (Si le démon tourne et qu'un chef d'équipe était actif : bridge stop puis bridge.)`);
+    console.log(`✓ Projet « ${store.slug(rest[0])} » supprimé, avec ses tâches et ses contrats.${r.kept.length ? ` Agents conservés, sans projet : ${r.kept.join(", ")}.` : ""}\n  (Si le démon tourne et qu'un chef d'équipe était actif : bridge stop puis bridge.)`);
     break;
   }
   case "forget":
