@@ -122,8 +122,8 @@ const nameHere = () => store.agents().find((a) => a.cwd && samePath(a.cwd, proce
 
 async function doctor() {
   const ok = (b, msg, fix) => console.log(`${b ? "✓" : "✗"} ${msg}${!b && fix ? `\n    → ${fix}` : ""}`);
-  const v = claude(["--version"]);
-  ok(v.status === 0, `Claude Code : ${(v.stdout || "").trim() || "introuvable"}`, "installe Claude Code : https://claude.com/claude-code");
+  const { ENGINES, installed } = await import("../src/engines.js"), here = ENGINES.filter((e) => installed(e.id)), v = installed("claude") ? claude(["--version"]) : {};
+  ok(here.length, `Pour faire travailler tes agents : ${here.map((e) => (e.id === "claude" && v.stdout ? `Claude Code ${v.stdout.trim().split(" ")[0]}` : e.label)).join(", ") || "rien d'installé"}`, "installe Claude Code (https://claude.com/claude-code), Codex ou Antigravity");
   ok(Number(process.versions.node.split(".")[0]) >= 18, `Node.js ${process.versions.node}`, "Node 18+ requis");
   ok(!readClaudeJson().mcpServers?.bridge, "MCP non déclaré globalement (pas de tokens hors projet)", "bridge setup");
   const local = readClaudeJson().projects || {};
@@ -184,7 +184,7 @@ pour être mentionné quand cet agent a besoin d'un humain.`);
   }
 }
 
-const HELP = `Agent Bridge — fais travailler plusieurs sessions Claude Code ensemble.
+const HELP = `Agent Bridge : un bureau partagé pour tes agents de code.
 
   bridge                    Ouvre l'interface web : lance et pilote les agents sans terminal
   bridge start              Démarre le démon sans ouvrir l'interface
@@ -197,11 +197,11 @@ const HELP = `Agent Bridge — fais travailler plusieurs sessions Claude Code en
   bridge log [n]            Derniers messages
   bridge agents             Liste les agents et projets
   bridge forget <agent>     Oublie un agent (dossier supprimé, test…)
-  bridge delete-project <projet>   Supprime un projet (tâches, contrats, chef) ; ses agents restent
+  bridge delete-project <projet>   Supprime un projet (tâches, accords, chef) ; ses agents restent
   bridge agents-md [--write]  Partage CLAUDE.md et AGENTS.md entre moteurs (aperçu sans --write)
   bridge link offer <projet> | join <code> | list | remove <machine>   Partage un projet avec une autre machine
   bridge telegram [jeton|invite|remove <nom>|mirror|off]   Reçois et réponds aux agents depuis Telegram
-  bridge setup              (Ré)installe le serveur MCP et le réveil automatique (fait à l'installation)
+  bridge setup              Relie tes sessions Claude Code du terminal et de VS Code (fait à l'installation)
   bridge doctor             Vérifie l'installation
 
 Dans VS Code : rien à faire, ouvre simplement Claude Code dans le dossier.`;
@@ -211,7 +211,7 @@ switch (cmd) {
   case "setup":
     // Lancé par npm à l'installation globale : silencieux si Claude Code n'est pas encore installé.
     if (rest.includes("--postinstall") && process.env.npm_config_global !== "true") break;
-    if (rest.includes("--postinstall") && claude(["--version"]).status !== 0) { console.log("Agent Bridge : installe Claude Code puis lance « bridge setup »."); break; }
+    if (rest.includes("--postinstall") && claude(["--version"]).status !== 0) { console.log("Agent Bridge est prêt : lance « bridge ». Pour y relier aussi tes sessions Claude Code du terminal, installe Claude Code puis lance « bridge setup »."); break; }
     setup();
     break;
   case "telegram": await telegram(rest); break;

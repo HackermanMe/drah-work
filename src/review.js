@@ -3,7 +3,8 @@
 import { spawn } from "node:child_process";
 import * as store from "./store.js";
 import * as runtime from "./runtime.js";
-import { diff, prune, snapshot, tally } from "./git.js";
+import { prune, tally } from "./git.js";
+import { aside } from "./aside.js";
 import { createParser, engineOf, reviewCommand } from "./engines.js";
 import * as usage from "./usage.js";
 
@@ -70,6 +71,7 @@ const contractBlock = (project, key) => {
   const c = key && store.noteGet(project, key);
   return c ? `\n\nContrat « ${key} » v${store.noteVersion(project, key)}, qui fait foi entre les services :\n${c.slice(0, 16_000)}` : "";
 };
+const git = (name, ...args) => aside("./git.js", name, ...args);
 const local = (name) => { const a = store.agent(name); return a && !a.remote && !a.lead && a.cwd ? a : null; };
 const listFindings = (list) => list.map((f, i) => `${i + 1}. ${f.file ? `\`${f.file}${f.line ? `:${f.line}` : ""}\` : ` : ""}${f.title}${f.scenario ? `\n   ${f.scenario}` : ""}`).join("\n");
 
@@ -149,12 +151,14 @@ const rendered = (project, t) => (t.end && (t.status === "done" || (t.status ===
 async function reviewTask(project, t) {
   const id = `${project}#${t.id}`, a = local(t.assignee);
   if (!a) return patchReview(project, t.id, { state: "error", error: "L'agent de cette tâche n'est pas sur cette machine." });
-  active.set(id, null); // réservé avant toute attente : une seule relecture à la fois par tâche
+  const hold = { kill() {} };
+  active.set(id, hold); // réservé avant toute attente : une seule relecture à la fois par tâche
   patchReview(project, t.id, { state: "running", at: new Date().toISOString(), error: null });
   const log = (text, kind = "system") => runtime.get(a.name).log({ kind, text });
   const checking = t.review.round > 1 ? (t.review.findings || []).filter((f) => f.open) : null;
   try {
-    const d = diff(a.cwd, checking ? t.review.tree : t.base?.tree, rendered(project, t));
+    const d = await git("diff", a.cwd, checking ? t.review.tree : t.base?.tree, rendered(project, t));
+    if (hold.stopped) throw Object.assign(new Error("Relecture arrêtée."), { stopped: true });
     if (!d) throw new Error("Ce dossier n'est pas suivi par git : il n'y a pas de modifications à relire.");
     if (!d.files.length && !checking) throw new Error("Aucune modification à relire.");
     const { prompt, dirs } = reviewPrompt(project, t, a, d.files, checking);
@@ -169,7 +173,7 @@ async function reviewTask(project, t) {
       summary: cut(r.data.summary, 300), findings, contract: t.contract && ["respecte", "ecart", "incertain"].includes(r.data.contract) ? r.data.contract : null, contractV: t.contract ? store.noteVersion(project, t.contract) : null });
     const open = findings.filter((f) => f.open);
     log(`Relecture de #${t.id} : ${open.length ? `${open.length} problème${open.length > 1 ? "s" : ""}` : "rien à signaler"}`);
-    if (done) follow(project, done, open);
+    if (done) await follow(project, done, open);
   } catch (e) {
     spend(a, e.cost);
     const failed = patchReview(project, t.id, { state: "error", error: e.message });
@@ -181,11 +185,11 @@ async function reviewTask(project, t) {
 const automatic = (project, t) => store.projectInfo(project).review === "auto" && !t.review.manual && t.status === "review";
 
 // Suite automatique, seulement si le projet l'a choisie. Les problèmes mineurs restent affichés sans coûter un tour de plus.
-function follow(project, t, open) {
+async function follow(project, t, open) {
   if (!automatic(project, t)) return;
   const grave = open.filter((f) => f.severity === "grave");
   if (!grave.length) {
-    store.changeTask(project, t.id, { status: "done" }, ME);
+    await aside("./store.js", "changeTask", project, t.id, { status: "done" }, ME);
     if (t.created_by && !["user", t.assignee].includes(t.created_by) && !store.agent(t.created_by)?.lead) store.send({ from: ME, to: [t.created_by], type: "done", auto: true, project, about: { task: t.id }, text: `La tâche #${t.id} « ${t.title} » de ${t.assignee} est terminée et relue.` });
   } else if (t.review.round < 2) sendBack(project, t.id, { by: ME, findings: open.map((f) => f.id) });
   else {
@@ -206,13 +210,13 @@ export function settle(project, t, text) {
 }
 
 // « Relire » dans l'interface. Après un renvoi, seules les corrections sont vérifiées.
-export function request(project, id) {
+export async function request(project, id) {
   const t = store.tasks(project).find((x) => x.id === Number(id));
   if (!t) throw new Error("Tâche introuvable.");
   if (["queued", "running"].includes(t.review?.state)) return t;
   const a = store.agent(t.assignee);
   if (a?.remote) throw new Error(`Cet agent tourne sur la machine « ${a.remote} » : relis son travail depuis là-bas.`);
-  const now = rendered(project, t) || (a?.cwd ? snapshot(a.cwd) : null);
+  const now = rendered(project, t) || (a?.cwd ? await git("snapshot", a.cwd) : null);
   if (!now) throw new Error("Le dossier de cet agent n'est pas suivi par git : il n'y a pas de modifications à relire.");
   const again = t.review?.state === "done" && t.review.findings?.some((f) => f.open);
   if (t.review?.state === "done" && t.review.tree === now) throw new Error("Rien n'a changé depuis la dernière relecture.");
@@ -248,14 +252,14 @@ export function sendBack(project, id, { findings = [], remarks = [], comment = "
 }
 
 // Modifications d'une tâche pour l'interface.
-export function taskDiff(project, id) {
+export async function taskDiff(project, id) {
   const t = store.tasks(project).find((x) => x.id === Number(id));
   if (!t) return { error: "Tâche introuvable." };
   const a = store.agent(t.assignee);
   if (!a) return { error: "Cette tâche n'a pas d'agent." };
   if (a.remote) return { error: `Cet agent travaille sur la machine « ${a.remote} » : ses modifications se lisent là-bas.` };
   if (a.lead) return { error: "Le chef d'équipe organise le travail, il ne modifie pas de code." };
-  const d = diff(a.cwd, t.base?.tree, rendered(project, t));
+  const d = await git("diff", a.cwd, t.base?.tree, rendered(project, t));
   return d ? { ...d, total: tally(d.files), stale: t.review?.state === "done" && t.review.tree !== d.tree } : { error: "Le dossier de cet agent n'est pas suivi par git. Lance « git init » dedans pour voir ses modifications ici." };
 }
 

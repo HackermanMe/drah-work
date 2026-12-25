@@ -228,7 +228,13 @@ export const actions = {
   shutdown: () => api("/api/shutdown", {}),
   approve: (id: string, allow: boolean) => api("/api/approvals", { id, allow }),
   addTask: (title: string, assignee: string, details = "", depends_on: number[] = [], contract: string | null = null) => api<Task>("/api/tasks", { project: S.project, title, assignee, details, depends_on, contract }).then((t) => { reloadBoard(); return t; }),
-  updateTask: (id: number, patch: Partial<Task>) => api("/api/tasks/update", { project: S.project, id, patch }).then(reloadBoard),
+  // La carte bouge, et l'agent fête sa tâche acceptée, au moment du geste. Le serveur confirme ensuite, ou la remet à sa place.
+  updateTask: (id: number, patch: Partial<Task>) => {
+    const before = S.tasks;
+    set({ tasks: before.map((t) => (t.id === id ? { ...t, ...patch } : t)) });
+    hooks.tasks.forEach((f) => f(S.tasks, before));
+    return api("/api/tasks/update", { project: S.project, id, patch }).finally(reloadBoard);
+  },
   diff: (id: number) => api<TaskDiff>(`/api/diff?project=${q(S.project)}&id=${id}`),
   review: (id: number) => api("/api/tasks/review", { project: S.project, id }).then(reloadBoard),
   stopReview: (id: number) => api("/api/tasks/review", { project: S.project, id, stop: true }).then(reloadBoard),

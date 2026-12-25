@@ -1,5 +1,5 @@
 // Mise en page : les étages à gauche, celui du projet en couverture, le travail au centre, une fiche à droite quand on l'ouvre.
-import { lazy, Suspense, useEffect, useLayoutEffect, useState, type DragEvent } from "react";
+import { useEffect, useLayoutEffect, useState, type DragEvent } from "react";
 import { cn } from "cn";
 import { Activity, FileText, Menu, MessagesSquare, PanelTopClose, PanelTopOpen, Plus, Search, SquareKanban, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,10 +13,12 @@ import { projectHue, projectLabel } from "@/lib/util";
 import { ROOMY, ui, useMedia, useUi, type View } from "@/lib/ui";
 import { AgentSheet } from "@/components/AgentSheet";
 import { Agreements } from "@/components/Agreements";
+import { Building } from "@/components/Building";
 import { useDues } from "@/components/Cards";
 import { Dialogs } from "@/components/Dialogs";
 import { Floor } from "@/components/Floor";
 import { Guard } from "@/components/Guard";
+import { Guide } from "@/components/Guide";
 import { Journal } from "@/components/Journal";
 import { contextMenu, MenuHost, openMenuAt } from "@/components/Menu";
 import { addItems, itemsFor } from "@/components/menus";
@@ -27,9 +29,6 @@ import { ConfirmHost, IconAction, PixelObject } from "@/components/shared";
 import { Tasks, TaskSheet } from "@/components/Tasks";
 import { Thread } from "@/components/Thread";
 import { Tray } from "@/components/Tray";
-
-// Chargés à la première ouverture.
-const Building = lazy(() => import("@/components/Building")), Guide = lazy(() => import("@/components/Guide"));
 
 const TABS: { id: View; label: string; icon: LucideIcon; keys: string }[] = [
   { id: "chat", label: "Discussion", icon: MessagesSquare, keys: "Alt 1" }, { id: "board", label: "Tâches", icon: SquareKanban, keys: "Alt 2" }, { id: "notes", label: "Accords", icon: FileText, keys: "Alt 3" }, { id: "journal", label: "Journal", icon: Activity, keys: "Alt 4" },
@@ -117,9 +116,9 @@ export default function App() {
             <div className="flex min-h-0 flex-1">
               <div className="flex min-w-0 flex-1 flex-col">
                 <Bar wide={wide} />
-                <Guard key={view + project}><Suspense fallback={<div className="flex-1" />}>
+                <Guard key={view + project}>
                   {view === "chat" ? <Thread /> : view === "board" || view === "map" ? <Tasks /> : view === "notes" ? <Agreements /> : view === "journal" ? <Journal /> : view === "tower" ? <Building /> : <Guide />}
-                </Suspense></Guard>
+                </Guard>
               </div>
               {roomy && agent && !alone && <aside aria-label="Fiche" className="w-[380px] shrink-0 border-l"><Guard key={agent} close={ui.closeAgent}><AgentSheet name={agent} /></Guard></aside>}
             </div>

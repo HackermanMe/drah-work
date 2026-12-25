@@ -1,7 +1,7 @@
 {
   "name": "agent-bridge",
   "version": "3.5.0",
-  "description": "Une équipe d'agents Claude Code (un par projet/microservice) pilotée depuis une interface web : chef d'équipe, kanban, questions rapides, Telegram.",
+  "description": "Un bureau partagé pour tes agents de code : Claude, ChatGPT et Gemini travaillent ensemble dans tes dossiers, se mettent d'accord et se relisent.",
   "type": "module",
   "bin": {
     "bridge": "bin/bridge.js"

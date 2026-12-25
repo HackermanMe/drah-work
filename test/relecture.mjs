@@ -61,7 +61,7 @@ git(API, "add", "a.js"); git(API, "commit", "-qm", "pendant la tâche");
 let r = store.changeTask(P, t1.id, { status: "review" }, api);
 assert.equal(r.reviewing, false, "relecture lancée sans qu'on la demande");
 assert.deepEqual(get(t1).changes, { files: 2, add: 2, del: 1 });
-let d = review.taskDiff(P, t1.id);
+let d = await review.taskDiff(P, t1.id);
 assert.deepEqual([d.since, d.files.map((f) => `${f.status} ${f.path}`).sort()], ["task", ["added été neuf.js", "modified a.js"]]);
 
 // 2. À la demande : le relecteur est en lecture seule, hors de l'équipe, et reçoit tâche, contrat, lignes numérotées et l'autre côté.
@@ -96,13 +96,13 @@ assert.equal(asked().length, 2);
 // Accepter fige les modifications : la suite du travail n'y apparaît pas.
 await call("/api/tasks/update", { project: P, id: t1.id, patch: { status: "done" } });
 write(API, "a.js", "tout changé\n");
-assert.ok(!review.taskDiff(P, t1.id).files.some((f) => f.patch.includes("tout changé")));
+assert.ok(!(await review.taskDiff(P, t1.id)).files.some((f) => f.patch.includes("tout changé")));
 
 // 4. Deux tâches livrées ensemble : la seconde ne s'attribue pas le travail de la première.
 const [x, y] = [task("Première"), task("Seconde")];
 store.changeTask(P, x.id, { status: "doing" }, api); write(API, "x.js", "x\n"); store.changeTask(P, x.id, { status: "review" }, api);
 store.changeTask(P, y.id, { status: "doing" }, api); write(API, "y.js", "y\n"); store.changeTask(P, y.id, { status: "done" }, api);
-assert.deepEqual([x, y].map((t) => review.taskDiff(P, t.id).files.map((f) => f.path)), [["x.js"], ["y.js"]]);
+assert.deepEqual((await Promise.all([x, y].map((t) => review.taskDiff(P, t.id)))).map((d) => d.files.map((f) => f.path)), [["x.js"], ["y.js"]]);
 
 } else {
 // 5. Automatique : grave → l'agent corrige → vérifié → terminé tout seul, et la tâche suivante part à ce moment-là.
@@ -119,7 +119,7 @@ assert.ok(msg.from === store.REVIEWER && msg.text.includes("Remise négative"));
 write(API, "remise.js", "r2\n");
 store.changeTask(P, t2.id, { status: "done" }, api);
 await until("acceptation automatique", () => { review.tick(); return get(t2).status === "done"; });
-assert.ok(inbox(web).some((m) => m.text.includes(`#${next.id}`)), "tâche suivante non débloquée");
+await until("tâche suivante débloquée", () => inbox(web).some((m) => m.text.includes(`#${next.id}`)));
 
 // 6. Toujours faux après une correction : la décision revient à l'utilisateur, avec des réponses prêtes. Trancher dans le tableau ferme la question.
 const t3 = task("Taxe");
@@ -180,6 +180,6 @@ assert.equal(store.noteList(P).find((x) => x.key === "panier").check, null);
 const NU = path.join(tmp, "nu"); fs.mkdirSync(NU);
 const nu = runtime.launch({ cwd: NU, project: P, start: false }), t8 = task("Sans git", { assignee: nu });
 assert.equal(store.changeTask(P, t8.id, { status: "done" }, nu).task.status, "done");
-assert.match(review.taskDiff(P, t8.id).error, /git init/);
+assert.match((await review.taskDiff(P, t8.id)).error, /git init/);
 
 process.exit(0);

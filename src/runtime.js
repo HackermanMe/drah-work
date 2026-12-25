@@ -26,7 +26,7 @@ export const MODELS = [
   { id: "claude-fable-5-2", label: "Fable 5.2" },
 ];
 export const PERMISSION_MODES = [
-  { id: "auto", label: "Auto", hint: "Le classifieur de Claude Code valide les actions sûres et bloque les dangereuses." },
+  { id: "auto", label: "Auto", hint: "Claude Code laisse passer ce qui est sûr et bloque ce qui est dangereux." },
   { id: "acceptEdits", label: "Modifs auto", hint: "Les modifications de fichiers passent, le reste te demande." },
   { id: "default", label: "Me demander", hint: "Chaque action sensible attend ton accord, dans l'interface ou sur Telegram." },
   { id: "plan", label: "Lecture seule", hint: "Lit et planifie, ne modifie rien." },

@@ -2,10 +2,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { cn } from "cn";
 import { Check, ChevronLeft, ChevronRight, Hourglass, RotateCcw, ShieldQuestion, Vote } from "lucide-react";
-import { actions, useStore, type Approval, type Back, type Choice, type HubState, type Limit, type Message } from "@/lib/api";
+import { actions, getStore, useStore, type Approval, type Back, type Choice, type HubState, type Limit, type Message } from "@/lib/api";
 import type { Extra } from "@/lib/talk";
 import { ago, displayName, engineName, listOf, plural, projectLabel, recipient, timeOf, when } from "@/lib/util";
-import { ui } from "@/lib/ui";
+import { getUi, ui } from "@/lib/ui";
 import { Face, Faces } from "./Face";
 import { Files } from "./Files";
 import { Markdown } from "./Markdown";
@@ -69,7 +69,8 @@ function repliesOf({ x, m, limit, back }: Due): Reply[] {
     { label: "Laisser comme ça", ok: "Rien ne change.", send: () => actions.limits({ engine: back.engine, action: "stay" }) }];
   return [];
 }
-const settle = (d: Due, n: number) => { const r = repliesOf(d)[n]; return r && run(r.send(), r.ok); };
+// Dans la discussion, la réponse se voit déjà dans le fil : pas de notification en plus.
+const settle = (d: Due, n: number) => { const r = repliesOf(d)[n], seen = d.m && getUi().view === "chat" && getStore().project === d.m.project; return r && run(r.send(), seen ? undefined : r.ok); };
 // Touches 1 à 4 : la carte affichée au-dessus du champ. Une demi-seconde de garde évite de répondre à une carte qui vient d'apparaître.
 let live: { d: Due; at: number } | null = null;
 export const answerLive = (n: number) => !!live && performance.now() - live.at > 600 && !!settle(live.d, n);

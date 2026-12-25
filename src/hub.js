@@ -13,6 +13,7 @@ import * as hearing from "./transcribe.js";
 import * as peers from "./peers.js";
 import * as autostart from "./autostart.js";
 import * as review from "./review.js";
+import { aside } from "./aside.js";
 import * as votes from "./votes.js";
 import * as usage from "./usage.js";
 import { installed } from "./engines.js";
@@ -176,6 +177,10 @@ function openFolder(a, how) {
   return "Un terminal s'ouvre dans le dossier.";
 }
 
+// Changer une tâche photographie le dossier de l'agent : dans un fil à part, et dans l'ordre des clics.
+let lastChange = Promise.resolve();
+const board = (name, ...args) => (lastChange = lastChange.catch(() => {}).then(() => aside("./store.js", name, ...args)));
+
 // « /btw » : la question arrive en urgence chez l'agent interrogé, même en plein travail (Claude Code l'intègre
 // au tour en cours). Sa réponse est rendue directement à celui qui demande, sans lui être livrée une deuxième fois.
 const questions = new Map(); // « demandeur>interrogé » → question en attente
@@ -260,7 +265,7 @@ async function handle(req, res) {
       return json(res, 200, store.allMessages().filter((m) => (m.project || null) === proj(q("project")) && m.id < before).slice(-limit));
     }
     if (p === "/api/tasks") return json(res, 200, store.tasks(proj(q("project"))));
-    if (p === "/api/diff") return json(res, 200, review.taskDiff(proj(q("project")), q("id")));
+    if (p === "/api/diff") return json(res, 200, await review.taskDiff(proj(q("project")), q("id")));
     if (p === "/api/notes") return json(res, 200, store.noteList(proj(q("project"))).map((n) => ({ ...n, content: store.noteGet(proj(q("project")), n.key) })));
     if (p === "/api/notes/diff") return json(res, 200, store.noteDiff(proj(q("project")), q("key"), q("from")));
     if (p === "/api/decisions") return json(res, 200, votes.decisions(proj(q("project"))));
@@ -402,17 +407,17 @@ async function handle(req, res) {
     case "POST /api/tasks": {
       if (!b.title?.trim() || !b.assignee) return json(res, 400, { error: "Titre et agent requis." });
       const t = store.addTask(proj(b.project), { title: b.title.trim(), details: b.details || "", assignee: b.assignee, created_by: "user", depends_on: b.depends_on || [], contract: b.contract || null });
-      store.announceTask(proj(b.project), t, "user");
+      await board("announceTask", proj(b.project), t, "user");
       return json(res, 200, t);
     }
     case "POST /api/tasks/update": {
-      const task = store.changeTask(proj(b.project), b.id, b.patch || {}, "user")?.task;
+      const task = (await board("changeTask", proj(b.project), b.id, b.patch || {}, "user"))?.task;
       if (task?.status === "done") review.stop(proj(b.project), task.id); // acceptée : inutile de finir de la relire
       if (task && ["done", "doing"].includes(b.patch?.status)) review.settle(proj(b.project), task, task.status === "done" ? `J'accepte la tâche #${task.id} en l'état.` : `Je reprends la tâche #${task.id}.`);
       return json(res, 200, task || null);
     }
     case "POST /api/tasks/review":
-      try { if (b.stop) review.stop(proj(b.project), Number(b.id)); else review.request(proj(b.project), b.id); return json(res, 200, {}); } catch (e) { return json(res, 400, { error: e.message }); }
+      try { if (b.stop) review.stop(proj(b.project), Number(b.id)); else await review.request(proj(b.project), b.id); return json(res, 200, {}); } catch (e) { return json(res, 400, { error: e.message }); }
     case "POST /api/tasks/back":
       try { return json(res, 200, review.sendBack(proj(b.project), b.id, { findings: b.findings, remarks: b.remarks, comment: b.comment })); } catch (e) { return json(res, 400, { error: e.message }); }
     case "POST /api/notes/check":
@@ -420,7 +425,7 @@ async function handle(req, res) {
     case "DELETE /api/tasks": {
       const t = store.tasks(proj(b.project)).find((x) => x.id === Number(b.id));
       store.deleteTask(proj(b.project), b.id);
-      if (t && t.status !== "done") store.notifyUnblocked(proj(b.project), t, "user", "supprimée");
+      if (t && t.status !== "done") await board("notifyUnblocked", proj(b.project), t, "user", "supprimée");
       return json(res, 200, {});
     }
     case "POST /api/notes":

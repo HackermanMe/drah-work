@@ -18,8 +18,8 @@ export function Files({ files }: { files?: string[] }) {
   return (
     <div className="mt-1.5 grid gap-1.5 first:mt-0">
       {pictures.length > 0 && <div className={cn("grid gap-1.5", pictures.length > 1 && "grid-cols-2")}>{pictures.map((f, i) => (
-        <button key={f} onClick={() => setShown(i)} aria-label={`Agrandir ${fileName(f)}`} className="overflow-hidden rounded-[10px] border bg-muted">
-          <img src={fileUrl(f)} alt={fileName(f)} loading="lazy" className={cn("block w-full", pictures.length > 1 ? "h-36 object-cover" : "max-h-80 max-w-[min(440px,100%)] object-contain")} />
+        <button key={f} onClick={() => setShown(i)} aria-label={`Agrandir ${fileName(f)}`} className={cn("overflow-hidden rounded-[10px] border bg-muted", pictures.length === 1 && "w-fit max-w-[440px]")}>
+          <img src={fileUrl(f)} alt={fileName(f)} loading="lazy" className={cn("block", pictures.length > 1 ? "h-36 w-full object-cover" : "max-h-80 max-w-full")} />
         </button>
       ))}</div>}
       {files.filter(isVideo).map((f) => <video key={f} src={fileUrl(f)} controls preload="metadata" className="max-h-80 w-full max-w-[440px] rounded-[10px] border bg-black" />)}

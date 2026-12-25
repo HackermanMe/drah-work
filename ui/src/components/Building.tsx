@@ -47,7 +47,7 @@ function Floor({ p, tasks }: { p: string; tasks: Task[] }) {
   );
 }
 
-export default function Building() {
+export function Building() {
   const list = useStore((s) => s.hub?.projects), [tasks, setTasks] = useState<Record<string, Task[]>>({}), key = list?.join("\n") ?? "";
   useEffect(() => {
     let on = true;

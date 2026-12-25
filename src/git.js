@@ -44,10 +44,11 @@ const GENERATED = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.loc
 export function diff(cwd, from, to) {
   const r = repo(cwd);
   if (!r) return null;
-  const since = known(cwd, r.env, from) ? "task" : "commit";
-  const a = since === "task" ? from : git(cwd, ["rev-parse", "-q", "--verify", "HEAD^{tree}"])?.trim() || EMPTY;
   const b = known(cwd, r.env, to) ? to : snapshot(cwd, r);
-  const out = b && git(cwd, ["-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--relative", "-M", a, b, "--", ".", ...SECRETS], r.env);
+  if (!b) return null;
+  const compare = (a) => git(cwd, ["-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--relative", "-M", a, b, "--", ".", ...SECRETS], r.env);
+  let since = "task", out = from ? compare(from) : null; // null : pas de photo de départ, ou effacée depuis
+  if (out === null) { since = "commit"; out = compare(git(cwd, ["rev-parse", "-q", "--verify", "HEAD^{tree}"])?.trim() || EMPTY); }
   if (out === null) return null;
   const files = out.split(/^(?=diff --git )/m).filter(Boolean).map((part) => {
     const at = part.indexOf("\n@@"), head = at < 0 ? part : part.slice(0, at), body = at < 0 ? "" : part.slice(at + 1);

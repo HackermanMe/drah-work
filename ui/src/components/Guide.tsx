@@ -46,7 +46,7 @@ const SAVE: [string, string][] = [
   ["Une retouche dans un seul dossier ?", "Ta session Claude Code habituelle suffit."],
 ];
 
-export default function Guide() {
+export function Guide() {
   const project = useStore((s) => s.project), look = useStore((s) => s.hub?.settings.me.look), [at, setAt] = useState({ i: 0, n: 0 }), done = useStore((s) => s.talk.list.some((m) => m.from === "user")), chapter = TOUR[at.i];
   const start = useCallback((): Scene => ({ mood: moodOf(project), actors: [...CAST, { id: "user", name: "user", hue: hueOf("user"), look: parseLook(look), role: "you", status: "libre" }], cards: FEW, contract: 1 }), [project, look]);
   const [scene, setScene] = useState<Scene>(start), [says, setSays] = useState<Record<string, Say>>({}), office = useRef<Office | null>(null);
@@ -67,7 +67,7 @@ export default function Guide() {
     for (const [ms, f] of TOUR[at.i].play) later(() => f(kit), ms);
     return () => timers.forEach(clearTimeout);
   }, [at, start]);
-  const large = useMedia("(min-width: 1436px)"), go = (i: number) => setAt((x) => ({ i, n: x.n + 1 })), end = at.i === TOUR.length - 1, command = `bridge join ${project ?? "mon-projet"} && bridge claude`;
+  const large = useMedia("(min-width: 1436px)"), go = (i: number) => setAt((x) => ({ i, n: x.n + 1 })), end = at.i === TOUR.length - 1;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <Stage scene={scene} says={says} height={large ? 240 : 160} onReady={(o) => { office.current = o; }} />
@@ -91,8 +91,8 @@ export default function Guide() {
           <dl className="grid gap-x-10 gap-y-5 md:grid-cols-3">{SAVE.map(([t, d]) => <div key={t}><dt className="text-[15px] font-medium text-pretty">{t}</dt><dd className="mt-1 text-pretty text-muted-foreground">{d}</dd></div>)}</dl></section>
         <section className="grid items-start gap-x-10 gap-y-6 md:grid-cols-2">
           <div><h2 className="mb-1.5 text-[18px] font-semibold">Aller vite</h2><p className="text-pretty text-muted-foreground">Clic droit sur n'importe quoi pour agir dessus. <button className="font-medium text-primary hover:underline" onClick={() => ui.open("keys")}>Tous les raccourcis</button> s'affichent avec <Keys keys="?" />.</p></div>
-          <div><h2 className="mb-1.5 text-[18px] font-semibold">Rester dans ton terminal</h2><p className="mb-2 text-pretty text-muted-foreground">Cette commande ouvre Claude Code dans le dossier, relié à l'équipe.</p>
-            <Code text={command} className="bg-accent" /></div>
+          <div><h2 className="mb-1.5 text-[18px] font-semibold">Rester dans ton terminal</h2><p className="mb-2 text-pretty text-muted-foreground">Dans le dossier : la première l'ajoute à l'étage, la seconde y ouvre Claude Code, relié à l'équipe.</p>
+            <div className="grid gap-1.5">{[`bridge join ${project ?? "mon-projet"}`, "bridge claude"].map((c) => <Code key={c} text={c} className="bg-accent" />)}</div></div>
         </section>
       </div>
     </div>
