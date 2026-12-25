@@ -35,18 +35,20 @@ function summary(t: Turn): ReactNode {
 }
 
 export const TurnCard = memo(function TurnCard({ t, face = true, full }: { t: Turn; face?: boolean; full?: boolean }) {
-  const [open, setOpen] = useState(!!full), what = summary(t), said = plain(t.text);
-  if (!t.steps.length && !t.from.length) return <p className="row flex items-center gap-3 py-1 pl-[42px] text-[12.5px] text-muted-foreground"><span className="flex-1">{face && <span className="font-medium">{displayName(t.agent)} : </span>}{t.text}</span><time>{timeOf(t.start)}</time></p>;
+  const [open, setOpen] = useState(!!full), what = summary(t), said = plain(t.text), asked = t.from.join() === "user" ? "à ta demande" : t.from.length ? `à la demande de ${listOf(t.from.map(recipient))}` : "";
+  const meta = <span className={cn("flex shrink-0 items-center gap-2 text-[12px] text-muted-foreground", !face && "mt-1")}>{t.live ? <span className="flex items-center gap-1.5 text-primary"><i className="working size-1.5 rounded-full bg-primary" />en cours</span> : <>{t.ms ? lasting(t.ms) : ""}{!!t.cost && <Tip label="Estimation de Claude Code"><span>{money(t.cost)}</span></Tip>}</>}<time>{timeOf(t.start)}</time></span>;
+  if (!t.steps.length && !t.from.length) return <p className={cn("row flex items-center gap-3 py-1 text-[12.5px] text-muted-foreground", face && "pl-[42px]")}><span className="flex-1">{face && <span className="font-medium">{displayName(t.agent)} : </span>}{t.text}</span><time>{timeOf(t.start)}</time></p>;
   return (
     <article className="row flex gap-2.5 py-1.5">
       {face && <button onClick={() => ui.openAgent(t.agent)} aria-label={`Fiche de ${displayName(t.agent)}`} className="h-fit shrink-0 rounded-[29%]"><Face name={t.agent} size={32} /></button>}
       <div className="min-w-0 flex-1 rounded-2xl bg-card shadow-lift">
         <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-start gap-2 rounded-2xl px-3.5 py-2.5 text-left">
           <span className="min-w-0 flex-1">
-            <span className="flex flex-wrap items-baseline gap-x-1.5 text-[13.5px]">{face && <b className="font-semibold">{displayName(t.agent)}</b>}<span className={cn(!face && "font-medium first-letter:uppercase")}>{what || (t.live ? "réfléchit" : "répond")}</span>{t.from.length > 0 && <span className="text-muted-foreground">à la demande de {listOf(t.from.map(recipient))}</span>}</span>
+            <span className="flex flex-wrap items-baseline gap-x-1.5 text-[13.5px]">{face && <b className="font-semibold">{displayName(t.agent)}</b>}<span className={cn(!face && "font-medium first-letter:uppercase")}>{what || (t.live ? "réfléchit" : "répond")}</span>{asked && <span className="text-muted-foreground">{asked}</span>}</span>
             {!open && (t.bad ? <span className="line-clamp-2 text-[13px] text-destructive">{t.bad}</span> : said && <span className="line-clamp-2 text-[13px] text-muted-foreground">{said}</span>)}
+            {!face && meta}
           </span>
-          <span className="flex shrink-0 items-center gap-2 pt-0.5 text-[12px] text-muted-foreground">{t.live ? <span className="flex items-center gap-1.5 text-primary"><i className="working size-1.5 rounded-full bg-primary" />en cours</span> : <>{t.ms ? lasting(t.ms) : ""}{!!t.cost && <Tip label="Estimation de Claude Code"><span>{money(t.cost)}</span></Tip>}</>}<time>{timeOf(t.start)}</time><ChevronRight size={14} className={cn("transition-transform", open && "rotate-90")} /></span>
+          <span className="flex shrink-0 items-center gap-2 pt-0.5 text-muted-foreground">{face && meta}<ChevronRight size={14} className={cn("transition-transform", open && "rotate-90")} /></span>
         </button>
         {open && <div className="border-t px-3.5 py-2">{t.steps.map((s, i) => <StepRow key={i} s={s} />)}{!t.steps.length && <p className="py-1 text-[13px] text-muted-foreground">{said || "Rien d'autre à montrer."}</p>}</div>}
       </div>

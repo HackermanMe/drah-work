@@ -16,6 +16,7 @@ import { Agreements } from "@/components/Agreements";
 import { useDues } from "@/components/Cards";
 import { Dialogs } from "@/components/Dialogs";
 import { Floor } from "@/components/Floor";
+import { Guard } from "@/components/Guard";
 import { Journal } from "@/components/Journal";
 import { contextMenu, MenuHost, openMenuAt } from "@/components/Menu";
 import { addItems, itemsFor } from "@/components/menus";
@@ -40,11 +41,11 @@ const useLeft = () => useStore((s) => s.tasks.filter((t) => t.status !== "done")
 function Bar({ wide }: { wide: boolean }) {
   const project = useStore((s) => s.project), label = useStore((s) => (s.project ? projectLabel(s.project) : "Agent Bridge")), left = useLeft(), view = useUi((u) => u.view), floor = useUi((u) => u.floor), rail = useUi((u) => u.rail), alone = ALONE[view];
   return (
-    <header className="z-10 flex h-[50px] shrink-0 items-center gap-1 border-b bg-card px-2 sm:px-4">
+    <header className="@container z-10 flex h-[50px] shrink-0 items-center gap-1 border-b bg-card px-2 sm:px-4">
       {(!wide || !rail) && <IconAction label="Étages et équipe" keys={wide ? "Ctrl B" : undefined} side="bottom" className="mr-1" onClick={() => (wide ? ui.rail() : ui.drawer(true))}><Menu /></IconAction>}
-      <h1 className="mr-3 min-w-0 truncate text-[17px] font-[620] tracking-[-0.01em]" data-menu={project && !alone ? `project:${project}` : undefined}>{alone ?? label}</h1>
+      <h1 className="mr-3 min-w-0 truncate @max-3xl:mr-1 text-[17px] font-[620] tracking-[-0.01em]" data-menu={project && !alone ? `project:${project}` : undefined}>{alone ?? label}</h1>
       {wide && !alone && project && <nav aria-label="Vues" className="flex gap-0.5">
-        {TABS.map((t) => <button key={t.id} onClick={() => ui.go(t.id)} aria-current={current(view, t.id) ? "page" : undefined} title={t.keys} className={cn("flex h-8 items-center gap-2 rounded-lg px-3 text-[14px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground", current(view, t.id) && "bg-mine font-medium text-foreground hover:bg-mine")}><t.icon size={16} className="max-lg:hidden" />{t.label}{t.id === "board" && left > 0 && <span className="text-[13px] opacity-75">{left}</span>}</button>)}
+        {TABS.map((t) => <button key={t.id} onClick={() => ui.go(t.id)} aria-current={current(view, t.id) ? "page" : undefined} title={t.keys} className={cn("flex h-8 items-center gap-2 rounded-lg px-3 @max-3xl:px-2 text-[14px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground", current(view, t.id) && "bg-mine font-medium text-foreground hover:bg-mine")}><t.icon size={16} className="@max-3xl:hidden" />{t.label}{t.id === "board" && left > 0 && <span className="text-[13px] opacity-75">{left}</span>}</button>)}
       </nav>}
       <div className="ml-auto flex shrink-0 items-center gap-1">
         <Tray />
@@ -52,7 +53,7 @@ function Bar({ wide }: { wide: boolean }) {
           {view === "chat" && <IconAction label="Chercher dans la discussion" keys="Ctrl F" side="bottom" onClick={() => ui.search(true)}><Search /></IconAction>}
           <IconAction label={floor ? "Replier l'étage" : "Déplier l'étage"} keys="Alt 0" side="bottom" onClick={ui.fold}>{floor ? <PanelTopClose /> : <PanelTopOpen />}</IconAction>
         </>}
-        <Button variant="ink" size="sm" aria-haspopup="menu" className="ml-1 max-sm:px-2.5" onClick={(e) => openMenuAt(e.currentTarget, addItems(), true)}><Plus /><span className="max-sm:sr-only">Ajouter</span></Button>
+        <Button variant="ink" size="sm" aria-haspopup="menu" className="ml-1 @max-2xl:px-2.5" onClick={(e) => openMenuAt(e.currentTarget, addItems(), true)}><Plus /><span className="@max-2xl:sr-only">Ajouter</span></Button>
       </div>
     </header>
   );
@@ -112,23 +113,23 @@ export default function App() {
         <main className="flex min-w-0 flex-1 flex-col">
           {ready && late && <p role="status" className="shrink-0 bg-signal px-4 py-1.5 text-center text-[13.5px] font-medium text-signal-key">Agent Bridge est arrêté. Lance <code className="font-mono">bridge</code> dans un terminal : tout reprendra ici.</p>}
           {!ready ? <Offline late={late} /> : <>
-            {!alone && project && <Floor />}
+            {!alone && project && <Guard close={() => ui.floor(0)}><Floor /></Guard>}
             <div className="flex min-h-0 flex-1">
               <div className="flex min-w-0 flex-1 flex-col">
                 <Bar wide={wide} />
-                <Suspense fallback={<div className="flex-1" />}>
+                <Guard key={view + project}><Suspense fallback={<div className="flex-1" />}>
                   {view === "chat" ? <Thread /> : view === "board" || view === "map" ? <Tasks /> : view === "notes" ? <Agreements /> : view === "journal" ? <Journal /> : view === "tower" ? <Building /> : <Guide />}
-                </Suspense>
+                </Suspense></Guard>
               </div>
-              {roomy && agent && !alone && <aside aria-label="Fiche" className="w-[380px] shrink-0 border-l"><AgentSheet key={agent} name={agent} /></aside>}
+              {roomy && agent && !alone && <aside aria-label="Fiche" className="w-[380px] shrink-0 border-l"><Guard key={agent} close={ui.closeAgent}><AgentSheet name={agent} /></Guard></aside>}
             </div>
             {!wide && project && <BottomNav />}
           </>}
         </main>
       </div>
       <Sheet open={!wide && drawer} onOpenChange={ui.drawer}><SheetContent side="left" showCloseButton={false} className="w-[272px] gap-0 border-0 p-0"><SheetTitle className="sr-only">Étages et équipe</SheetTitle><SheetDescription className="sr-only">Choisir un projet ou un collègue</SheetDescription><Rail /></SheetContent></Sheet>
-      <Sheet open={(!roomy || alone) && !!agent} onOpenChange={(v) => !v && ui.closeAgent()}><SheetContent showCloseButton={false} className="w-full gap-0 p-0 sm:max-w-[400px]"><SheetTitle className="sr-only">Fiche d'un agent</SheetTitle><SheetDescription className="sr-only">Ce qu'il fait, qui il est, comment il travaille</SheetDescription>{agent && <AgentSheet key={agent} name={agent} />}</SheetContent></Sheet>
-      <TaskSheet /><Dialogs /><Settings /><Palette /><Shortcuts /><MenuHost /><ConfirmHost /><Badge />
+      <Sheet open={(!roomy || alone) && !!agent} onOpenChange={(v) => !v && ui.closeAgent()}><SheetContent showCloseButton={false} className="w-full gap-0 p-0 sm:max-w-[400px]"><SheetTitle className="sr-only">Fiche d'un agent</SheetTitle><SheetDescription className="sr-only">Ce qu'il fait, qui il est, comment il travaille</SheetDescription>{agent && <Guard key={agent} close={ui.closeAgent}><AgentSheet name={agent} /></Guard>}</SheetContent></Sheet>
+      <Guard close={() => { ui.closeTask(); ui.close(); ui.palette(false); }}><TaskSheet /><Dialogs /><Settings /><Palette /><Shortcuts /></Guard><MenuHost /><ConfirmHost /><Badge />
       <Toaster theme={dark ? "dark" : "light"} position="top-center" duration={2600} toastOptions={{ style: { fontFamily: "inherit" } }} />
     </TooltipProvider>
   );

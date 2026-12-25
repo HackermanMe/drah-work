@@ -130,7 +130,7 @@ export function ReviewPane({ task: t, onClose }: { task: Task; onClose: () => vo
   const load = useCallback(() => actions.diff(t.id).then(setDiff, (e: Error) => setDiff({ error: e.message })), [t.id]);
   useEffect(() => { load(); }, [load, t.updated]);
 
-  const r = t.review, reviewing = isReviewing(t), findings = (r?.state === "done" && r.findings) || [], open = findings.filter((f) => f.open);
+  const r = t.review, reviewing = isReviewing(t), findings = (r?.state === "done" && r.findings) || [], open = findings.filter((f) => f.open), verdict = r?.contract ? CONTRACT[r.contract] : undefined;
   const picked = open.filter((f) => !off.has(f.id)), who = useReviewerName(r?.model), next = useReviewerName();
   const files = useMemo(() => diff?.files ?? [], [diff]);
   const shownByDefault = (f: DiffFile) => !f.generated && f.add + f.del < 500 && files.length <= 40;
@@ -156,7 +156,7 @@ export function ReviewPane({ task: t, onClose }: { task: Task; onClose: () => vo
               : r?.state === "done" ? <>
                 <h3 className={cn("text-[15px] font-semibold", !open.length && "text-ok")}>{open.length ? `${plural(open.length, "problème")} à regarder` : findings.length ? "Tout est réglé" : "Rien à signaler"}</h3>
                 {r.summary && <p>{r.summary}</p>}
-                {r.contract && <p>Accord <span className="font-medium">{t.contract}</span> <span className={CONTRACT[r.contract][1]}>{CONTRACT[r.contract][0]}</span></p>}
+                {verdict && <p>Accord <span className="font-medium">{t.contract}</span> <span className={verdict[1]}>{verdict[0]}</span></p>}
                 <p className="text-[12px] text-muted-foreground">{who}, {ago(r.at!)}{r.cost ? `, ${money(r.cost)}` : ""}{diff?.stale && ". Le code a changé depuis."}</p>
               </> : r?.state === "error" ? <><h3 className="text-[15px] font-semibold text-destructive">Relecture impossible</h3><p>{r.error}</p></>
               : <><h3 className="text-[15px] font-semibold">Pas encore relue</h3><p className="text-muted-foreground">{next} peut chercher ce qui casse{t.contract ? " et vérifier l'accord" : ""}. Il lit seulement, et signale 5 problèmes au plus.</p></>}
