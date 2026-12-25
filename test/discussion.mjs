@@ -71,6 +71,8 @@ await until("api prêt", () => runtime.get(api).state === "idle");
   const typing = mine.filter((x) => x.ev === "agents").flatMap((x) => x.data.set).filter((a) => a.name === api).map((a) => a.typing);
   assert.ok(typing.includes("user") && typing.includes("web"), `écrit à : ${typing}`);
   assert.equal(runtime.liveState(api).typing, null);
+  const sent = typing.indexOf("web");
+  assert.ok(typing.slice(sent, typing.lastIndexOf("user")).includes(null), `« écrit » s'arrête dès que le message est parti : ${typing}`);
 }
 
 // 3. Réactions : personne n'est réveillé, un deuxième clic la retire, l'auteur la lit à son prochain tour, une question reste ouverte.
@@ -81,6 +83,7 @@ await until("api prêt", () => runtime.get(api).state === "idle");
   await call("/api/react", { id: m.id, emoji: "👀" });
   await call("/api/react", { id: q.id, emoji: "👍" });
   assert.ok(store.isOpenQuestion(q), "réagir ne répond pas à une question");
+  assert.deepEqual((await call("/api/state")).questions.find((x) => x.id === q.id), { id: q.id, project: "shop", from: api });
   assert.ok(!store.shouldWake(store.unread(api), api));
   await pause(120);
   assert.equal(runtime.get(api).state, "idle", "une réaction ne coûte pas de tour");
@@ -214,7 +217,26 @@ await until("api prêt", () => runtime.get(api).state === "idle");
   assert.deepEqual(store.lineDiff("a\nb\nc", "a\nc\nd"), [[" ", "a"], ["-", "b"], [" ", "c"], ["+", "d"]]);
 }
 
-// 9. Les outils des agents, par un vrai serveur MCP.
+// 9. Tâches depuis l'interface : dans l'ordre des clics, sans figer le démon pendant que git travaille ; chaque message dit de quoi il parle.
+{
+  const told = (who) => store.allMessages().findLast((m) => m.to.includes(who) && m.about)?.about;
+  assert.deepEqual(told(web), { note: "api", v: 2 });
+  spawnSync("git", ["init", "-q"], { cwd: store.agent(web).cwd });
+  const a = await call("/api/tasks", { project: "shop", title: "Route du panier", assignee: web });
+  assert.deepEqual(told(web), { task: a.id });
+  const b = await call("/api/tasks", { project: "shop", title: "Écran du panier", assignee: mobile, depends_on: [a.id] });
+  assert.notEqual(told(mobile)?.task, b.id, "livrée seulement quand la première est finie");
+  let last = Date.now(), gap = 0;
+  const beat = setInterval(() => { gap = Math.max(gap, Date.now() - last); last = Date.now(); }, 5);
+  const [, done] = await Promise.all(["doing", "done"].map((status) => call("/api/tasks/update", { project: "shop", id: a.id, patch: { status } })));
+  clearInterval(beat);
+  assert.deepEqual([done.status, store.tasks("shop").find((t) => t.id === a.id).status], ["done", "done"]);
+  assert.ok(done.base?.tree && done.end?.tree, "photo au début et à la fin");
+  assert.deepEqual(told(mobile), { task: b.id, after: a.id });
+  assert.ok(gap < 500, `démon figé ${gap} ms`);
+}
+
+// 10. Les outils des agents, par un vrai serveur MCP.
 {
   const client = new Client({ name: "discussion", version: "0" }), dir = mk("outils");
   store.registerFolder(dir); store.joinProject("shop", dir);

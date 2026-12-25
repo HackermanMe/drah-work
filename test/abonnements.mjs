@@ -74,7 +74,7 @@ assert.ok(kept.bridge && fs.readFileSync(`${file}.bak`, "utf8").includes("// mes
 
 // ---- Pannes : dites en français dans la discussion, avec quoi faire
 assert.match((await ask(web, "[déconnecté]")).text, /Antigravity n'est pas connecté à ton compte.*agy login/s);
-assert.equal(said(web).at(-1).type, "bug");
+assert.deepEqual([said(web).at(-1).type, said(web).at(-1).down], ["bug", "antigravity"], "la discussion propose de se connecter");
 assert.ok(runtime.subscriptions().refused.antigravity, "on ne propose plus un moteur qui refuse");
 await ask(web, "C'est réparé");
 assert.ok(!runtime.subscriptions().refused.antigravity);
@@ -152,6 +152,14 @@ store.markRead(web, store.unread(web).map((m) => m.id));
 const count = calls().length;
 assert.match((await ask(web, "Salut")).text, /1\.5\.17 est trop ancien.*agy update/s);
 assert.equal(calls().length, count, "l'outil n'a pas été lancé");
+
+// ---- Sans Claude sur cet ordinateur, le chef d'équipe prend un autre abonnement
+const saved = ["BRIDGE_CLAUDE_BIN", "PATH", "HOME", "USERPROFILE"].map((k) => [k, process.env[k]]);
+delete process.env.BRIDGE_CLAUDE_BIN;
+Object.assign(process.env, { PATH: "", HOME: tmp, USERPROFILE: tmp });
+const lead = store.agent(runtime.ensureLead("sans-claude"));
+for (const [k, v] of saved) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+assert.deepEqual([lead.lead, lead.engine, lead.model], [true, "codex", ""]);
 
 runtime.stopAll();
 console.log("✓ abonnements OK");

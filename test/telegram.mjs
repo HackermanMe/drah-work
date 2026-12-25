@@ -268,6 +268,14 @@ say(ALICE, undefined, { rich_message: { blocks: [{ type: "heading", size: 3, tex
 const riche = await until("message riche reçu", () => find(/Plan riche/));
 assert.equal(riche.text, "> Test\n\n### Plan riche\n\nVas-y");
 
+// Personne à qui on parlait, mais un seul agent dans l'équipe : rien à choisir.
+store.joinProject("shop", agent("parti"));
+store.send({ from: "user", to: ["parti"], text: "Merci pour tout", project: "shop" });
+store.forgetAgent("parti");
+say(ALICE, "Relis le README");
+assert.deepEqual((await until("envoyé au seul agent", () => find(/Relis le README/))).to, ["front"]);
+assert.ok(!sent().some((c) => c.body.text === "À qui ?"));
+
 // Deux personnes possibles : le bot demande, un bouton envoie. Un agent jamais lancé : on le dit, et on peut le lancer.
 store.joinProject("shop", agent("back"));
 store.upsertAgent("back", { engine: "gemini" });
