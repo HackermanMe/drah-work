@@ -1,31 +1,32 @@
-// Briques communes à toutes les vues, posées sur shadcn/ui : avatars, champs, confirmations, notifications.
+// Briques communes à toutes les vues : boutons d'icône, champs, confirmations, notifications, états vides.
 import { useEffect, useId, useState, type ComponentProps, type ReactNode } from "react";
 import { cn } from "cn";
-import { Crown } from "lucide-react";
 import { toast as sonner } from "sonner";
 import { Button } from "@/components/ui/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import type { Agent, Option } from "@/lib/api";
-import { agentOf, displayName, monogram, STATUS, tint } from "@/lib/util";
-import { ICONS } from "@/lib/icons";
+import type { Option } from "@/lib/api";
+import { objects } from "@/office/rooms";
 
-export const toast = (text: string, tone: "info" | "error" = "info") => (tone === "error" ? sonner.error(text) : sonner.success(text));
+export const toast = (text: string, tone: "info" | "error" = "info", undo?: () => void) =>
+  (tone === "error" ? sonner.error(text) : sonner.success(text, undo && { action: { label: "Annuler", onClick: undo }, duration: 5000 }));
 export async function run<T>(p: Promise<T>, ok?: string): Promise<T | undefined> {
   try { const r = await p; if (ok) toast(ok); return r; } catch (e) { toast((e as Error).message, "error"); return undefined; }
 }
-export const copy = (text: string, ok: string) => navigator.clipboard.writeText(text).then(() => toast(ok), () => toast("Copie refusée par le navigateur.", "error"));
+export const copy = (text: string, ok = "Copié.") => navigator.clipboard.writeText(text).then(() => toast(ok), () => toast("Copie refusée par le navigateur.", "error"));
 
-export function IconAction({ label, children, ...p }: ComponentProps<typeof Button> & { label: string }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild><Button variant="ghost" size="icon-sm" aria-label={label} {...p}>{children}</Button></TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  );
+export const Key = ({ children, className }: { children: ReactNode; className?: string }) => <kbd className={cn("key", className)}>{children}</kbd>;
+export const Keys = ({ keys, className }: { keys: string; className?: string }) => <span className={cn("inline-flex gap-1", className)}>{keys.split(" ").map((k) => <Key key={k}>{k}</Key>)}</span>;
+
+export function Tip({ label, keys, side, children }: { label: string; keys?: string; side?: "top" | "right" | "bottom" | "left"; children: ReactNode }) {
+  return <Tooltip><TooltipTrigger asChild>{children}</TooltipTrigger><TooltipContent side={side}>{label}{keys && <span className="ml-1.5 opacity-65">{keys}</span>}</TooltipContent></Tooltip>;
+}
+export function IconAction({ label, keys, side, children, ...p }: ComponentProps<typeof Button> & { label: string; keys?: string; side?: "top" | "right" | "bottom" | "left" }) {
+  return <Tip label={label} keys={keys} side={side}><Button type="button" variant="ghost" size="icon-sm" aria-label={label} {...p}>{children}</Button></Tip>;
 }
 
 // ---------- Confirmation, appelable de n'importe où : if (await confirmAction({…})) … ----------
@@ -84,29 +85,32 @@ export function Toggle({ label, hint, checked, onChange, disabled }: { label: st
     </div>
   );
 }
-export const contextOptions = (limits: number[] = [0]): Option[] => limits.map((n) => ({ id: n ? String(n) : "", label: n ? `${n.toLocaleString("fr-FR")} tokens` : "Automatique" }));
-
-// ---------- Avatar d'agent : tuile colorée, monogramme, voyant d'état, couronne pour le chef ----------
-export function AgentAvatar({ name, agent, size = 32 }: { name: string; agent?: Agent; size?: number }) {
-  const st = agent && STATUS[agent.status], me = agent ?? agentOf(name), Icon = me?.icon ? ICONS[me.icon]?.[0] : me?.lead ? Crown : undefined;
+// Deux à quatre choix courts, tous visibles.
+export function Choose<T extends string>({ label, value, onChange, options, size }: { label: string; value: T; onChange: (v: T) => void; options: [T, ReactNode][]; size?: "sm" }) {
   return (
-    <span className="relative inline-flex shrink-0" style={{ width: size, height: size }} aria-hidden="true">
-      <span className="inline-flex size-full select-none items-center justify-center rounded-[28%] font-semibold text-white" style={{ background: tint(name), fontSize: size * 0.36 }}>
-        {size < 18 ? null : Icon ? <Icon size={size * 0.54} /> : monogram(me?.label ? displayName(name).replace(/\s+/g, "-") : name)}
-      </span>
-      {st && <span className={cn("absolute -right-0.5 -bottom-0.5 rounded-full border-2 border-background", st.dot, (agent.status === "busy" || agent.status === "starting") && "working")}
-        style={{ width: Math.max(9, size * 0.32), height: Math.max(9, size * 0.32) }} />}
-    </span>
+    <ToggleGroup type="single" value={value} onValueChange={(v) => v && onChange(v as T)} aria-label={label} spacing={0.5} className="w-fit max-w-full flex-wrap rounded-lg bg-muted p-0.5">
+      {options.map(([id, text]) => <ToggleGroupItem key={id} value={id} className={cn("rounded-md text-[13px] text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-lift", size === "sm" ? "h-6.5 px-2" : "h-8 px-3")}>{text}</ToggleGroupItem>)}
+    </ToggleGroup>
   );
 }
+export const contextOptions = (limits: number[] = [0]): Option[] => limits.map((n) => ({ id: n ? String(n) : "", label: n ? `${n.toLocaleString("fr-FR")} tokens` : "Automatique" }));
 
-export function Empty({ icon, title, children, action }: { icon?: ReactNode; title: string; children?: ReactNode; action?: ReactNode }) {
+// ---------- Objets du décor, réutilisés dans l'interface ----------
+const drawn = new Map<string, string>();
+export function PixelObject({ name, scale = 3, className }: { name: keyof ReturnType<typeof objects>; scale?: number; className?: string }) {
+  const s = objects()[name];
+  let url = drawn.get(name);
+  if (!url) drawn.set(name, (url = s.toDataURL()));
+  return <img src={url} alt="" aria-hidden="true" draggable={false} width={s.width * scale} height={s.height * scale} className={cn("pixel shrink-0 select-none", className)} />;
+}
+
+export function Empty({ object, title, children, action }: { object?: keyof ReturnType<typeof objects>; title: string; children?: ReactNode; action?: ReactNode }) {
   return (
     <div className="m-auto flex max-w-sm flex-col items-center px-6 py-12 text-center">
-      {icon && <div className="mb-3 text-muted-foreground">{icon}</div>}
-      <h3 className="text-[15px] font-semibold">{title}</h3>
+      {object && <PixelObject name={object} scale={4} className="mb-4" />}
+      <h3 className="text-[16px] font-semibold">{title}</h3>
       {children && <p className="mt-1.5 text-pretty text-muted-foreground">{children}</p>}
-      {action && <div className="mt-4">{action}</div>}
+      {action && <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div>}
     </div>
   );
 }

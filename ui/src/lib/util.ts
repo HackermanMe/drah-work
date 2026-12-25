@@ -1,52 +1,89 @@
-// Petites fonctions partagées : identité visuelle des agents, dates relatives, montants.
-import { getStore, type Agent, type Message, type Status } from "./api";
+// Petites fonctions partagées : identité des agents et des projets, états en clair, dates, montants.
+import { crewOf, getStore, type Agent, type Message } from "./api";
+import { MOODS, type MoodId } from "@/office/rooms";
+import { EXTRA, HAIR, OUTFIT, SKIN, TONE, look as lookOf, type Look } from "@/office/people";
+import { seeded } from "@/office/pixels";
 
-// Personnalisation éventuelle d'un agent (nom affiché, couleur, icône).
-export const agentOf = (name: string) => getStore().hub?.agents.find((a) => a.name === name);
+export const agentOf = (name: string) => getStore().cast.get(name);
 export const projectLabel = (p: string) => getStore().hub?.projectInfo[p]?.label || p;
 
+// ---------- Couleurs ----------
 // FNV-1a étalé par l'angle d'or : deux noms proches (front, back) tombent sur des teintes éloignées.
-const hue = (s: string) => {
+const spread = (s: string) => {
   let h = 2166136261;
   for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
   return Math.round((h * 137.508) % 360);
 };
-// Teintes d'agents désaturées : on les distingue sans transformer l'écran en arc-en-ciel.
-export const autoTint = (name: string) => `oklch(0.52 0.09 ${hue(name)})`;
-export const tint = (name: string) => {
-  const color = agentOf(name)?.color;
-  return name === "user" ? "var(--foreground)" : color ? `oklch(0.52 0.13 ${color})` : autoTint(name);
+export const autoHue = (name: string) => spread(name);
+export const hueOf = (name: string): number => {
+  const color = name === "user" ? getStore().hub?.settings.me.color : agentOf(name)?.color;
+  return color ? Number(color) : name === "user" ? projectHue(getStore().project) : name === "relecteur" ? 190 : spread(name);
 };
-// Monogramme : début du dernier segment du nom (boutique-backend → BA), distinct entre agents d'un même projet.
-export const monogram = (name: string) => (name === "user" ? "Toi" : (name.split(/[-_]/).filter(Boolean).pop() || name).slice(0, 2).toUpperCase());
-export const displayName = (name: string) => (name === "user" ? "Toi" : name === "relecteur" ? "Relecteur" : agentOf(name)?.label || name);
-export const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`;
+export const solid = (hue: number | string) => `oklch(0.52 0.13 ${hue})`;
+export const tint = (name: string) => solid(hueOf(name));
+
+// ---------- Ambiance d'un projet : décor de l'étage et couleur de toute l'interface ----------
+export const MOOD_IDS = Object.keys(MOODS) as MoodId[];
+export const moodOf = (project: string | null): MoodId => {
+  const m = project ? getStore().hub?.projectInfo[project]?.mood : "";
+  return m && m in MOODS ? (m as MoodId) : project ? MOOD_IDS[Math.floor(seeded(project)() * MOOD_IDS.length)] : "atelier";
+};
+export const projectHue = (project: string | null) => {
+  const c = project ? getStore().hub?.projectInfo[project]?.color : "";
+  return c ? Number(c) : MOODS[moodOf(project)].hue;
+};
+
+// ---------- Personnages : « 3-afro-0-rien-pull » ----------
+export function parseLook(s?: string): Partial<Look> {
+  const [skin, hair, tone, extra, outfit] = (s || "").split("-");
+  const has = <T extends string>(l: readonly T[], v: string) => (l as readonly string[]).includes(v);
+  if (!(Number(skin) < SKIN.length) || !(Number(tone) < TONE.length) || !has(HAIR, hair) || !has(EXTRA, extra) || !has(OUTFIT, outfit)) return {};
+  return { skin: Number(skin), tone: Number(tone), hair, extra, outfit } as Look;
+}
+export const writeLook = (l: Look) => [l.skin, l.hair, l.tone, l.extra, l.outfit].join("-");
+export const fullLook = (name: string, s?: string) => lookOf(name, parseLook(s));
+
+// ---------- Noms ----------
+export const displayName = (name: string) => (name === "user" ? getStore().hub?.settings.me.label || "Toi" : name === "relecteur" ? "Relecteur" : name === "bridge" ? "Agent Bridge" : name.startsWith("user@") ? name.slice(5) : agentOf(name)?.label || name);
 export const recipient = (name: string) => (name === "user" ? "toi" : name === "all" ? "tous" : displayName(name));
+export const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`;
+export const listOf = (names: string[]) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} et ${names.at(-1)}`;
 export const ENGINE_LABEL: Record<string, string> = { gemini: "Gemini", codex: "Codex" };
 
-export const STATUS: Record<Status, { label: string; dot: string }> = {
-  idle: { label: "Disponible", dot: "bg-ok" },
-  busy: { label: "Au travail", dot: "bg-primary" },
-  starting: { label: "Démarre", dot: "bg-primary" },
-  paused: { label: "En pause", dot: "bg-idle" },
-  disconnected: { label: "Déconnecté", dot: "bg-destructive" },
-  offline: { label: "Hors ligne", dot: "bg-idle" },
-};
-// Questions sans réponse de ta part. Répondre à l'une ne ferme pas les autres du même agent, l'annonce d'une tâche non plus ; un message libre, si.
-export function openQuestions(messages: Message[]) {
-  const asks = new Set(messages.filter((m) => m.type === "help" && m.to.includes("user")).map((m) => m.id));
-  return messages.filter((m) => asks.has(m.id) && !messages.some((r) => r.id > m.id && r.from === "user" && !r.auto && (r.reply_to === m.id || (r.to.includes(m.from) && !asks.has(r.reply_to ?? 0)))));
-}
+// ---------- États ----------
 export const isActive = (a: Agent) => a.status === "busy" || a.status === "starting";
+export const isPaused = (a: Agent) => a.status === "paused" || a.status === "offline" || a.status === "disconnected";
+export type Tone = "calm" | "active" | "you" | "off" | "bad";
+const low = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+// Ce que fait un agent, en quelques mots, comme on le dirait d'un collègue.
+export function doing(a: Agent): { text: string; tone: Tone } {
+  const hub = getStore().hub;
+  if (a.overBudget) return { text: "budget atteint", tone: "you" };
+  if (hub?.approvals.some((x) => x.agent === a.name)) return { text: "attend ton accord", tone: "you" };
+  if (hub?.questions.some((x) => x.from === a.name)) return { text: "attend ta réponse", tone: "you" };
+  if (a.typing) return { text: a.typing === "user" ? "t'écrit…" : a.typing === "…" ? "écrit un message…" : `écrit à ${a.typing.split(",").map(recipient).join(", ")}…`, tone: "active" };
+  if (a.status === "starting") return { text: "arrive…", tone: "active" };
+  if (a.status === "busy") return { text: low(a.now || "réfléchit…"), tone: "active" };
+  if (a.status === "disconnected") return { text: "déconnecté du bridge", tone: "bad" };
+  const back = a.back ? `, revient ${when(a.back)}` : "";
+  if (a.status === "paused") return { text: `dort${back}`, tone: "off" };
+  if (a.status === "offline") return { text: "absent", tone: "off" };
+  return { text: `libre${back}`, tone: "calm" };
+}
+export const DOT: Record<Tone, string> = { calm: "bg-ok", active: "bg-primary", you: "bg-signal", off: "bg-idle", bad: "bg-destructive" };
+export const crewIn = (project: string | null) => crewOf(getStore().hub, project);
 
+// ---------- Dates, montants ----------
 export const timeOf = (ts: string) => new Date(ts).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+const daysFromNow = (d: Date) => { const a = new Date(d), b = new Date(); a.setHours(0, 0, 0, 0); b.setHours(0, 0, 0, 0); return Math.round((a.getTime() - b.getTime()) / 86_400_000); };
 export const dayOf = (ts: string) => {
-  const d = new Date(ts), today = new Date();
-  const y = new Date(); y.setDate(today.getDate() - 1);
-  if (d.toDateString() === today.toDateString()) return "Aujourd'hui";
-  if (d.toDateString() === y.toDateString()) return "Hier";
-  return d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+  const d = new Date(ts), n = daysFromNow(d);
+  return n === 0 ? "Aujourd'hui" : n === -1 ? "Hier" : d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
 };
+export function when(ts: string) {
+  const d = new Date(ts), n = daysFromNow(d);
+  return `${n === 0 ? "à" : n === 1 ? "demain à" : `${d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "short" })} à`} ${timeOf(ts)}`;
+}
 export function ago(ts: string | number) {
   const m = Math.round((Date.now() - new Date(ts).getTime()) / 60000);
   if (m < 1) return "à l'instant";
@@ -54,7 +91,16 @@ export function ago(ts: string | number) {
   if (m < 1440) return `il y a ${Math.round(m / 60)} h`;
   return new Date(ts).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
 }
+export const lasting = (ms: number) => (ms < 1000 ? "moins d'une seconde" : ms < 60_000 ? `${Math.round(ms / 1000)} s` : ms < 3_600_000 ? `${Math.floor(ms / 60_000)} min${ms % 60_000 >= 1000 && ms < 600_000 ? ` ${Math.round((ms % 60_000) / 1000)} s` : ""}` : `${Math.floor(ms / 3_600_000)} h ${Math.round((ms % 3_600_000) / 60_000)}`);
+export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 export const money = (n: number) => (n < 0.01 ? "< 0,01 $" : `${n.toFixed(2).replace(".", ",")} $`);
-export const shortPath = (p: string) => p.split(/[\\/]/).slice(-2).join("/");
 export const tokens = (n: number) => (n < 1000 ? String(n) : `${Math.round(n / 1000)} k`);
-export const isPaused = (a: Agent) => a.status === "paused" || a.status === "offline" || a.status === "disconnected";
+export const shortPath = (p: string) => p.split(/[\\/]/).slice(-2).join("/");
+export const fileName = (p: string) => (p.split(/[\\/]/).pop() || p).replace(/^\d{4}(-\d\d){5}-/, "").replace(/-[a-z0-9]{1,4}(\.\w+)$/, "$1");
+// Texte d'un message sur une ligne, sans la mise en forme.
+export const plain = (s: string) => s.replace(/```[\s\S]*?```/g, " (code) ").replace(/[*_`#>|]/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim();
+export const isMine = (m: Message) => m.from === "user";
+
+// ---------- Petits choix mémorisés dans ce navigateur ----------
+export const stored = (k: string) => { try { return localStorage.getItem(`bridge.${k}`); } catch { return null; } };
+export const store = (k: string, v: string) => { try { localStorage.setItem(`bridge.${k}`, v); } catch { /* stockage indisponible */ } };

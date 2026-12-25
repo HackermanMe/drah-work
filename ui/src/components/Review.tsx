@@ -12,13 +12,13 @@ import { Field, run } from "./shared";
 export const isReviewing = (t: Task) => t.review?.state === "queued" || t.review?.state === "running";
 export const openFindings = (t: Task) => (t.review?.state === "done" ? (t.review.findings || []).filter((f) => f.open) : []);
 
-// Résumé en un mot, partagé par le tableau et la mind map.
+// Résumé en un mot, partagé par le tableau et la carte.
 export function ReviewBadge({ t }: { t: Task }) {
   const n = openFindings(t).length, s = t.review?.state;
   if (isReviewing(t)) return <span className="flex items-center gap-1 text-primary"><span className="working size-1.5 rounded-full bg-primary" />Relecture en cours</span>;
   if (s === "error") return <span className="text-destructive">Relecture impossible</span>;
   if (s !== "done") return null;
-  return n ? <span className="font-medium text-signal">{plural(n, "problème")}</span> : <span className="flex items-center gap-1 text-ok"><Check size={12} />Relue</span>;
+  return n ? <span className="font-medium text-signal-ink">{plural(n, "problème")}</span> : <span className="flex items-center gap-1 text-ok"><Check size={12} />Relue</span>;
 }
 export const Delta = ({ add, del }: { add: number; del: number }) => <span className="shrink-0 font-mono text-[12px]"><span className="text-ok">+{add}</span> <span className="text-destructive">−{del}</span></span>;
 
@@ -55,12 +55,12 @@ const FileDiff = memo(function FileDiff({ f, findings, remarks, open, onToggle, 
   const lines = useMemo(() => (open ? parse(f.patch) : []), [open, f.patch]);
   const [writing, setWriting] = useState<number | null>(null);
   return (
-    <section id={anchor(f.path)} className="scroll-mt-2 rounded-lg border bg-card">
-      <h4 className="sticky top-0 z-10 rounded-lg bg-card">
+    <section id={anchor(f.path)} className="scroll-mt-2 rounded-xl bg-background">
+      <h4 className="sticky top-0 z-10 rounded-xl bg-background">
         <button onClick={() => onToggle(f.path)} aria-expanded={open} className={cn("flex w-full items-center gap-2 rounded-[inherit] px-3 py-2 text-left hover:bg-accent", open && "rounded-b-none border-b")}>
           <ChevronRight size={14} className={cn("shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
           <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] font-normal" title={f.old ? `${f.old} → ${f.path}` : f.path}>{f.path}</span>
-          {findings.length > 0 && <span className="shrink-0 text-[12px] font-medium text-signal">{plural(findings.length, "problème")}</span>}
+          {findings.length > 0 && <span className="shrink-0 text-[12px] font-medium text-signal-ink">{plural(findings.length, "problème")}</span>}
           <span className="shrink-0 text-[12px] font-normal text-muted-foreground">{f.generated ? "généré" : STATUS[f.status]}</span>
           <Delta add={f.add} del={f.del} />
         </button>
@@ -81,7 +81,7 @@ const FileDiff = memo(function FileDiff({ f, findings, remarks, open, onToggle, 
                   <span className={cn("w-4 shrink-0 select-none text-center", l.kind === "+" ? "text-ok" : "text-destructive")} aria-hidden="true">{l.kind === "-" ? "−" : l.kind}</span>
                   <code className="min-w-0 flex-1 whitespace-pre-wrap pr-3 [overflow-wrap:anywhere] [tab-size:2]">{l.text || " "}</code>
                 </div>
-                {here.map((x) => <p key={x.id} className="mx-3 my-1.5 rounded-md bg-signal/12 px-3 py-2 font-sans text-[13px] leading-snug"><strong className="font-medium">{x.title}</strong></p>)}
+                {here.map((x) => <p key={x.id} className="mx-3 my-1.5 rounded-lg bg-signal-soft px-3 py-2 font-sans text-[13px] leading-snug"><strong className="font-medium">{x.title}</strong></p>)}
                 {(mine || writing === l.n) && l.kind !== "-" && (
                   <RemarkBox key={`r${l.n}`} value={mine?.text ?? ""} onSave={(text) => { onRemark({ file: f.path, line: l.n!, text: "" }, text); setWriting(null); }} onCancel={() => setWriting(null)} fresh={!mine} />
                 )}
@@ -146,7 +146,7 @@ export function ReviewPane({ task: t, onClose }: { task: Task; onClose: () => vo
   const back = async () => { if (await act(actions.sendBack(t.id, { findings: picked.map((f) => f.id), remarks: draft.remarks, comment: draft.comment }), `Renvoyée à ${displayName(t.assignee)}.`, true)) clearDraft(); };
   const again = r?.state === "done" && open.length > 0;
 
-  if (diff?.error) return <><p className="rounded-lg border px-4 py-10 text-center text-pretty text-muted-foreground">{diff.error}</p><DialogFooter><Button variant="ghost" onClick={onClose}>Fermer</Button></DialogFooter></>;
+  if (diff?.error) return <><p className="rounded-xl bg-muted px-4 py-10 text-center text-pretty text-muted-foreground">{diff.error}</p><DialogFooter><Button variant="ghost" onClick={onClose}>Fermer</Button></DialogFooter></>;
   return (
     <>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto md:flex-row md:overflow-visible">
@@ -156,10 +156,10 @@ export function ReviewPane({ task: t, onClose }: { task: Task; onClose: () => vo
               : r?.state === "done" ? <>
                 <h3 className={cn("text-[15px] font-semibold", !open.length && "text-ok")}>{open.length ? `${plural(open.length, "problème")} à regarder` : findings.length ? "Tout est réglé" : "Rien à signaler"}</h3>
                 {r.summary && <p>{r.summary}</p>}
-                {r.contract && <p>Contrat <span className="font-mono text-[12.5px]">{t.contract}</span> <span className={CONTRACT[r.contract][1]}>{CONTRACT[r.contract][0]}</span></p>}
+                {r.contract && <p>Accord <span className="font-medium">{t.contract}</span> <span className={CONTRACT[r.contract][1]}>{CONTRACT[r.contract][0]}</span></p>}
                 <p className="text-[12px] text-muted-foreground">{who}, {ago(r.at!)}{r.cost ? `, ${money(r.cost)}` : ""}{diff?.stale && ". Le code a changé depuis."}</p>
               </> : r?.state === "error" ? <><h3 className="text-[15px] font-semibold text-destructive">Relecture impossible</h3><p>{r.error}</p></>
-              : <><h3 className="text-[15px] font-semibold">Pas encore relue</h3><p className="text-muted-foreground">{next} peut chercher ce qui casse{t.contract ? " et vérifier le contrat" : ""}. Il lit seulement, et signale 5 problèmes au plus.</p></>}
+              : <><h3 className="text-[15px] font-semibold">Pas encore relue</h3><p className="text-muted-foreground">{next} peut chercher ce qui casse{t.contract ? " et vérifier l'accord" : ""}. Il lit seulement, et signale 5 problèmes au plus.</p></>}
             {t.comment && <p className="mt-1 whitespace-pre-line rounded-md bg-muted px-3 py-2"><span className="font-medium">{displayName(t.assignee)} :</span> {t.comment}</p>}
           </div>
           {findings.length > 0 && !reviewing && (
@@ -189,7 +189,7 @@ export function ReviewPane({ task: t, onClose }: { task: Task; onClose: () => vo
           )}
           {!diff ? <p className="flex items-center gap-2 py-10 text-[13px] text-muted-foreground"><Loader2 size={14} className="animate-spin" />Lecture des modifications…</p>
             : files.length ? files.map((f) => <FileDiff key={f.path} f={f} open={isOpen(f)} onToggle={toggle} findings={open.filter((x) => x.file === f.path)} remarks={draft.remarks.filter((x) => x.file === f.path)} onRemark={remark} />)
-            : <p className="rounded-lg border px-4 py-10 text-center text-muted-foreground">{t.status === "todo" ? "La tâche n'a pas commencé." : "Aucun fichier modifié pour l'instant."}</p>}
+            : <p className="rounded-xl bg-muted px-4 py-10 text-center text-muted-foreground">{t.status === "todo" ? "La tâche n'a pas commencé." : "Aucun fichier modifié pour l'instant."}</p>}
         </div>
       </div>
       <DialogFooter>

@@ -7,8 +7,8 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#fafbfc",
-  "theme_color": "#fafbfc",
+  "background_color": "#eef2fa",
+  "theme_color": "#1b2748",
   "categories": ["developer", "productivity"],
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
@@ -17,7 +17,7 @@
   ],
   "shortcuts": [
     { "name": "Discussion", "url": "/#chat" },
-    { "name": "Mind map", "url": "/#map" },
-    { "name": "Tableau", "url": "/#board" }
+    { "name": "Tâches", "url": "/#board" },
+    { "name": "Tout l'immeuble", "url": "/#tower" }
   ]
 }

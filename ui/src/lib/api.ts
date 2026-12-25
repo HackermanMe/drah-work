@@ -1,39 +1,47 @@
 // Client du démon : types, appels HTTP et état temps réel (SSE) partagé par toute l'interface.
 import { useSyncExternalStore } from "react";
+import { build, fold, type Talk } from "./talk";
 
 export type Status = "idle" | "busy" | "starting" | "paused" | "disconnected" | "offline";
 export interface Agent {
   name: string; cwd: string; stack?: string; role?: string; project: string | null; status: Status; statusText: string;
   stateSince?: number; client?: string; hosted: boolean; engine?: string; teams?: boolean; light?: boolean; remote?: string | null; lead: boolean; model: string; modelUsed: string; permissionMode: string;
-  label: string; color: string; icon: string; instructions: string; now: string; cost: number; turns: number; effort: string; autocompact: number; budget: number; overBudget: boolean; context: number;
-}
-export interface Message {
-  id: number; ts: string; project: string | null; from: string; by?: string; to: string[]; type: string; text: string;
-  reply_to?: number; skills?: string[]; files?: string[]; btw?: boolean; auto?: boolean; options?: Choice[];
+  label: string; color: string; icon: string; look: string; instructions: string; now: string; cost: number; turns: number; effort: string; autocompact: number; budget: number; overBudget: boolean; context: number;
+  typing: string | null; waiting: number[]; back: string | null; // écrit à qui, messages pas encore lus, prochain rappel
 }
 export interface Choice { label: string; detail?: string; recommended?: boolean }
+export interface Voice { file: string; seconds: number; peaks: number[] }
+export interface Message {
+  id: number; ts: string; project: string | null; from: string; by?: string; to: string[]; type: string; text: string;
+  reply_to?: number; skills?: string[]; files?: string[]; btw?: boolean; auto?: boolean; options?: Choice[]; voice?: Voice; until?: string;
+  on?: number; off?: boolean; choice?: number; advice?: boolean; about?: { task?: number; after?: number; note?: string; v?: number };
+}
 export type TaskStatus = "todo" | "doing" | "review" | "blocked" | "done";
-export interface Task { id: number; title: string; details?: string; assignee: string; created_by: string; status: TaskStatus; depends_on?: number[]; contract?: string | null; created: string; updated: string; review?: Review | null; changes?: Tally; comment?: string | null; }
+export interface Task { id: number; title: string; details?: string; assignee: string; created_by: string; status: TaskStatus; depends_on?: number[]; contract?: string | null; created: string; updated: string; review?: Review | null; changes?: Tally; comment?: string | null }
 export interface Tally { files: number; add: number; del: number }
 export interface Finding { id: number; file: string; line: number | null; severity: "grave" | "mineur"; title: string; scenario: string; open: boolean; why?: string; dismissed?: boolean; agent?: string }
 export interface Review { state: "queued" | "running" | "done" | "error" | null; round: number; at?: string; model?: string; cost?: number; summary?: string; error?: string | null; contract?: "respecte" | "ecart" | "incertain" | null; findings?: Finding[] }
 export interface DiffFile { path: string; old?: string; status: "added" | "deleted" | "renamed" | "modified"; add: number; del: number; binary?: boolean; generated?: boolean; cut?: boolean; patch: string }
 export interface TaskDiff { error?: string; since?: "task" | "commit"; total?: Tally; stale?: boolean; files?: DiffFile[] }
 export interface ContractCheck { state: "running" | "done" | "error"; at: string; model?: string; cost?: number; summary?: string; error?: string; gaps?: Finding[]; sides?: string[]; tasks?: number[] }
-export interface Note { key: string; content: string; updated: string; by: string | null; v: number; check?: ContractCheck | null; }
+export interface Note { key: string; content: string; updated: string; by: string | null; v: number; check?: ContractCheck | null }
+export interface NoteDiff { key: string; v: number; from: number | null; versions: number[]; lines: [" " | "+" | "-", string][] }
+export interface Decision { id: number; ts: string; by: string; from: string; question: string; answer: string }
+export interface Later { id: number; at: string; every: "" | "day" | "weekday" | "week"; to: string[]; text: string; by: string; project: string | null }
 export interface Activity {
   ts: string; agent: string; kind: "say" | "tool" | "tool_result" | "turn" | "inbox" | "system" | "error";
   text?: string; summary?: string; tool?: string; input?: Record<string, unknown>; id?: string; ok?: boolean; cost?: number; ms?: number; from?: string[]; sub?: string;
 }
-export interface Approval { id: string; agent: string; tool: string; summary: string; detail: string; ts: string; }
-export interface Option { id: string; label: string; hint?: string; installed?: boolean; reviewer?: boolean; }
-export interface AgentOptions { model?: string; permissionMode?: string; effort?: string; autocompact?: number; budget?: number; role?: string; light?: boolean; teams?: boolean; label?: string; color?: string; icon?: string; instructions?: string; }
-export interface ProjectInfo { label: string; color: string; icon: string; instructions: string; review?: "auto" | ""; }
-export interface Settings { defaults: Required<Pick<AgentOptions, "model" | "permissionMode" | "effort" | "autocompact" | "light">>; leadModel: string; reviewModel: string; idleMinutes: number; }
-export interface Peer { name: string | null; role: string; projects: string[]; url: string | null; ok?: boolean; at?: number; error?: string; }
-export interface Folder { path: string; name: string; parent: string; known: boolean; }
+export interface Approval { id: string; agent: string; tool: string; summary: string; detail: string; ts: string }
+export interface Option { id: string; label: string; hint?: string; installed?: boolean; reviewer?: boolean }
+export interface AgentOptions { model?: string; permissionMode?: string; effort?: string; autocompact?: number; budget?: number; role?: string; light?: boolean; teams?: boolean; label?: string; color?: string; icon?: string; look?: string; instructions?: string }
+export interface ProjectInfo { label: string; color: string; icon: string; instructions: string; review?: "auto" | ""; mood: string; votes: "auto" | "advice" | "off" }
+export interface Me { label: string; look: string; color: string }
+export interface Settings { defaults: Required<Pick<AgentOptions, "model" | "permissionMode" | "effort" | "autocompact" | "light">>; leadModel: string; reviewModel: string; idleMinutes: number; awayOnly: boolean; me: Me }
+export interface Peer { name: string | null; role: string; projects: string[]; url: string | null; ok?: boolean; at?: number; error?: string }
+export interface Folder { path: string; name: string; parent: string; known: boolean }
 export interface HubState {
-  version: string; projects: string[]; projectInfo: Record<string, ProjectInfo>; agents: Agent[]; approvals: Approval[];
+  version: string; projects: string[]; projectInfo: Record<string, ProjectInfo>; agents: Agent[]; approvals: Approval[]; questions: { id: number; project: string | null; from: string }[];
   autostart: boolean | null; // null : pas proposé sur ce système
   telegram: { configured: boolean; paired: boolean; group: boolean; bot: string | null; mirror: boolean; pairCode: string | null; humans?: { id: number; name: string; follows: string[] }[] };
   models: Option[]; engines: Option[]; engineModels: Record<string, Option[]>; permissionModes: Option[];
@@ -54,74 +62,146 @@ export async function api<T = unknown>(path: string, body?: unknown, method?: st
 }
 export const fileUrl = (p: string) => `/api/file?t=${TOKEN}&path=${encodeURIComponent(p)}`;
 
-// ---------- État global ----------
+// ---------- État global : chaque composant s'abonne à la part qu'il affiche ----------
 interface Store {
-  hub: HubState | null; connected: boolean; project: string | null;
-  messages: Message[]; tasks: Task[]; notes: Note[]; activity: Activity[];
+  hub: HubState | null; connected: boolean; project: string | null; ready: boolean;
+  cast: Map<string, Agent>; // qui est qui : ne change que si un nom, une couleur ou une apparence change
+  talk: Talk; older: boolean;
+  asked: Map<number, Message>; // questions qui t'attendent, tous projets confondus
+  tasks: Task[]; notes: Note[]; later: Later[]; activity: Activity[];
+  drafts: Record<string, string>; // réponses en cours d'écriture
+  unseen: Record<string, number>; // messages pour toi reçus dans un autre projet
 }
-let S: Store = { hub: null, connected: false, project: null, messages: [], tasks: [], notes: [], activity: [] };
+
+let S: Store = { hub: null, connected: false, project: null, ready: false, cast: new Map(), talk: build([]), older: false, asked: new Map(), tasks: [], notes: [], later: [], activity: [], drafts: {}, unseen: {} };
 const listeners = new Set<() => void>();
 const set = (patch: Partial<Store>) => { S = { ...S, ...patch }; listeners.forEach((l) => l()); };
-export const useStore = <T,>(pick: (s: Store) => T): T =>
-  useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, () => pick(S));
+export const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
+export const useStore = <T,>(pick: (s: Store) => T): T => useSyncExternalStore(subscribe, () => pick(S));
 export const getStore = () => S;
 
+// Équipe d'un projet : même tableau tant qu'aucun agent n'a bougé.
+const crews = new WeakMap<Agent[], Map<string | null, Agent[]>>();
+const NOBODY: Agent[] = [];
+export function crewOf(hub: HubState | null, project: string | null): Agent[] {
+  if (!hub) return NOBODY;
+  let by = crews.get(hub.agents);
+  if (!by) { crews.set(hub.agents, (by = new Map())); for (const a of hub.agents) { const p = a.project || null; if (!by.has(p)) by.set(p, []); by.get(p)!.push(a); } }
+  return by.get(project) ?? NOBODY;
+}
+export const useCrew = () => useStore((s) => crewOf(s.hub, s.project));
+export const useAgent = (name?: string | null) => useStore((s) => (name ? s.hub?.agents.find((a) => a.name === name) : undefined));
+
+const faces = (agents: Agent[]) => agents.map((a) => [a.name, a.label, a.color, a.icon, a.look, a.lead, a.remote].join("|")).join("\n");
+let known = "";
+function agentsOf(agents: Agent[]): Partial<Store> {
+  const key = faces(agents);
+  if (key === known) return {};
+  known = key;
+  return { cast: new Map(agents.map((a) => [a.name, a])) };
+}
+
 const q = (p: string | null) => (p ? encodeURIComponent(p) : "");
+const PAGE = 300;
+const sorted = (l: Activity[]) => l.sort((a, b) => a.ts.localeCompare(b.ts));
+
 export async function selectProject(project: string | null) {
-  set({ project, messages: [], tasks: [], notes: [], activity: [] });
+  const { [project ?? ""]: _, ...unseen } = S.unseen;
+  set({ project, ready: false, talk: build([]), older: false, tasks: [], notes: [], later: [], activity: [], unseen });
   try { localStorage.setItem("bridge.project", project ?? ""); } catch { /* stockage indisponible */ }
-  const [messages, tasks, notes, activity] = await Promise.all([
-    api<Message[]>(`/api/messages?project=${q(project)}`), api<Task[]>(`/api/tasks?project=${q(project)}`),
-    api<Note[]>(`/api/notes?project=${q(project)}`), api<Activity[]>(`/api/activity?project=${q(project)}`),
+  const [messages, tasks, notes, later, activity] = await Promise.all([
+    api<Message[]>(`/api/messages?project=${q(project)}&limit=${PAGE}`), api<Task[]>(`/api/tasks?project=${q(project)}`),
+    api<Note[]>(`/api/notes?project=${q(project)}`), api<Later[]>(`/api/later?project=${q(project)}`), api<Activity[]>(`/api/activity?project=${q(project)}`),
   ]);
-  if (S.project === project) set({ messages, tasks, notes, activity });
+  if (S.project === project) set({ ready: true, talk: S.talk.raw.reduce(fold, build(messages)), older: messages.length === PAGE, tasks, notes, later, activity });
+}
+// Remonte dans la discussion ; all : tout ce que le serveur garde sous la main, pour une recherche.
+export async function loadOlder(all = false) {
+  const p = S.project, first = S.talk.raw[0]?.id;
+  if (!S.older || !first) return;
+  const more = await api<Message[]>(`/api/messages?project=${q(p)}&before=${first}&limit=${all ? 2000 : PAGE}`);
+  if (S.project === p && S.talk.raw[0]?.id === first) set({ talk: build([...more, ...S.talk.raw]), older: more.length === (all ? 2000 : PAGE) });
 }
 export async function reloadBoard() {
   const p = S.project;
-  const [tasks, notes] = await Promise.all([api<Task[]>(`/api/tasks?project=${q(p)}`), api<Note[]>(`/api/notes?project=${q(p)}`)]);
-  if (S.project === p) set({ tasks, notes });
+  const [tasks, notes, later] = await Promise.all([api<Task[]>(`/api/tasks?project=${q(p)}`), api<Note[]>(`/api/notes?project=${q(p)}`), api<Later[]>(`/api/later?project=${q(p)}`)]);
+  if (S.project === p) set({ tasks, notes, later });
 }
 
-// Branchements de l'application de bureau (notifications).
-export const hooks: { state?: (hub: HubState) => void; message?: (m: Message) => void } = {};
+// Texte des questions en attente : la plupart sont déjà dans la discussion, les autres sont cherchées une à une.
+const asking = new Set<number>();
+async function fillQuestions(list: HubState["questions"]) {
+  const asked = new Map<number, Message>();
+  for (const x of list) { const m = S.asked.get(x.id) ?? S.talk.byId.get(x.id); if (m) asked.set(x.id, m); }
+  if (asked.size !== S.asked.size || [...asked.keys()].some((id) => !S.asked.has(id))) set({ asked });
+  for (const x of list) if (!asked.has(x.id) && !asking.has(x.id)) {
+    asking.add(x.id);
+    const [m] = await api<Message[]>(`/api/messages?project=${q(x.project)}&before=${x.id + 1}&limit=1`).catch(() => []);
+    asking.delete(x.id);
+    if (m?.id === x.id && S.hub?.questions.some((y) => y.id === x.id)) set({ asked: new Map(S.asked).set(m.id, m) });
+  }
+}
+
+// Branchements de l'application : notifications du bureau, animations de l'étage.
+export const hooks = { state: new Set<(hub: HubState) => void>(), message: new Set<(m: Message) => void>(), tasks: new Set<(now: Task[], before: Task[]) => void>() };
 
 export function connect() {
   const es = new EventSource(`/api/events?t=${TOKEN}`);
+  const on = <T,>(name: string, f: (data: T) => void) => es.addEventListener(name, (e) => f(JSON.parse((e as MessageEvent).data) as T));
   es.onopen = () => set({ connected: true });
-  es.onerror = () => set({ connected: false });
-  es.addEventListener("state", (e) => {
-    const hub = JSON.parse((e as MessageEvent).data) as HubState;
+  es.onerror = () => set({ connected: false, drafts: {} });
+  on<HubState>("state", (hub) => {
     const first = !S.hub;
     if (S.hub && S.hub.version !== hub.version) return location.reload(); // démon mis à jour : une fenêtre ouverte depuis des jours suit
-    set({ hub });
-    hooks.state?.(hub);
+    set({ hub, ...agentsOf(hub.agents) });
+    hooks.state.forEach((f) => f(hub));
     if (first) {
       let saved: string | null = null;
       try { saved = localStorage.getItem("bridge.project") || null; } catch { /* rien */ }
       selectProject(saved && hub.projects.includes(saved) ? saved : hub.projects[0] ?? null);
     } else if (S.project && !hub.projects.includes(S.project)) selectProject(hub.projects[0] ?? null);
+    fillQuestions(hub.questions);
   });
-  es.addEventListener("message", (e) => {
-    const m = JSON.parse((e as MessageEvent).data) as Message;
-    hooks.message?.(m);
-    if ((m.project || null) === S.project && !S.messages.some((x) => x.id === m.id)) set({ messages: [...S.messages, m] });
+  // Un agent change d'activité toutes les secondes : seuls ceux qui ont bougé sont envoyés.
+  on<{ set: Agent[]; gone: string[] }>("agents", ({ set: changed, gone }) => {
+    if (!S.hub) return;
+    const by = new Map(changed.map((a) => [a.name, a])), kept = S.hub.agents.filter((a) => !gone.includes(a.name)).map((a) => { const n = by.get(a.name); by.delete(a.name); return n ?? a; });
+    const agents = by.size ? [...kept, ...by.values()].sort((a, b) => Number(b.lead) - Number(a.lead) || a.name.localeCompare(b.name)) : kept;
+    set({ hub: { ...S.hub, agents }, ...agentsOf(agents) });
   });
-  es.addEventListener("board", () => { reloadBoard(); });
-  es.addEventListener("activity", (e) => {
-    const a = JSON.parse((e as MessageEvent).data) as Activity;
+  on<Message>("message", (m) => {
+    if ((m.project || null) === S.project) set({ talk: fold(S.talk, m) });
+    else if (m.project && m.to.includes("user") && m.type !== "react") set({ unseen: { ...S.unseen, [m.project]: (S.unseen[m.project] || 0) + 1 } });
+    if (m.type === "help" && m.to.includes("user") && !S.asked.has(m.id)) set({ asked: new Map(S.asked).set(m.id, m) });
+    hooks.message.forEach((f) => f(m));
+  });
+  on<{ agent: string; text: string | null }>("draft", ({ agent, text }) => {
+    const { [agent]: _, ...drafts } = S.drafts;
+    set({ drafts: text === null ? drafts : { ...drafts, [agent]: text } });
+  });
+  on("board", () => { const before = S.tasks, p = S.project; reloadBoard().then(() => { if (S.project === p) hooks.tasks.forEach((f) => f(S.tasks, before)); }).catch(() => {}); });
+  on<Activity>("activity", (a) => {
     const ag = S.hub?.agents.find((x) => x.name === a.agent);
-    if ((ag?.project || null) === S.project) set({ activity: [...S.activity.slice(-600), a] });
+    if ((ag?.project || null) === S.project) set({ activity: [...S.activity.slice(-900), a] });
   });
-  return () => es.close();
+  // Tu es devant l'écran, ou pas : décide de ce qui part sur ton téléphone.
+  const beat = () => { api("/api/presence", { active: document.visibilityState === "visible" && document.hasFocus() }).catch(() => {}); };
+  for (const e of ["focus", "blur"]) addEventListener(e, beat);
+  setInterval(() => { if (document.hasFocus()) beat(); }, 60_000);
+  beat();
 }
 
 // ---------- Actions ----------
+export interface Outgoing { to: string[]; text: string; reply_to?: number | null; files?: string[]; type?: string; project?: string | null; voice?: Voice; at?: string; every?: Later["every"] }
 export const actions = {
-  send: (body: { to: string[]; text: string; reply_to?: number | null; files?: string[]; type?: string; project?: string | null }) => api("/api/send", { project: S.project, ...body }),
+  send: (body: Outgoing) => api<Message>("/api/send", { project: S.project, ...body }),
+  react: (id: number, emoji: string) => api<Message>("/api/react", { id, emoji }),
+  vote: (id: number, choice: number) => api<Message>("/api/vote", { id, choice }),
+  unschedule: (id: number) => api("/api/later", { id }, "DELETE").then(reloadBoard),
   problem: (text: string, files: string[]) => api<{ lead: string }>("/api/problem", { project: S.project, text, files }),
   upload: async (file: File) => {
     const data = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(file); });
-    const ext = file.name.includes(".") ? "" : `.${(file.type.split("/")[1] || "png").replace("jpeg", "jpg")}`;
+    const ext = file.name.includes(".") ? "" : `.${(file.type.split(/[/;]/)[1] || "png").replace("jpeg", "jpg")}`;
     return api<{ path: string }>("/api/upload", { name: (file.name || "capture") + ext, data });
   },
   createProject: (name: string) => api<{ project: string }>("/api/projects", { name }),
@@ -130,8 +210,8 @@ export const actions = {
   member: (agent: string, project: string | null) => api("/api/members", { agent, project: project ?? "" }),
   launch: (body: AgentOptions & { cwd: string; engine: string }) => api<{ name: string }>("/api/agents/launch", { ...body, project: S.project }),
   control: (name: string, action: string, extra: Record<string, unknown> = {}) => api<{ message?: string }>("/api/agents/control", { name, action, ...extra }),
-  team: (action: "start" | "stop" | "interrupt") => api("/api/team", { project: S.project, action }),
-  saveSettings: (patch: { defaults?: Partial<Settings["defaults"]>; leadModel?: string; reviewModel?: string; idleMinutes?: number }) => api<Settings>("/api/settings", patch),
+  team: (action: "start" | "stop" | "interrupt", project = S.project) => api("/api/team", { project, action }),
+  saveSettings: (patch: { defaults?: Partial<Settings["defaults"]>; leadModel?: string; reviewModel?: string; idleMinutes?: number; awayOnly?: boolean; me?: Partial<Me> }) => api<Settings>("/api/settings", patch),
   shutdown: () => api("/api/shutdown", {}),
   approve: (id: string, allow: boolean) => api("/api/approvals", { id, allow }),
   addTask: (title: string, assignee: string, details = "", depends_on: number[] = [], contract: string | null = null) => api<Task>("/api/tasks", { project: S.project, title, assignee, details, depends_on, contract }).then((t) => { reloadBoard(); return t; }),
@@ -144,8 +224,11 @@ export const actions = {
   deleteTask: (id: number) => api("/api/tasks", { project: S.project, id }, "DELETE").then(reloadBoard),
   saveNote: (key: string, content: string) => api<{ key: string }>("/api/notes", { project: S.project, key, content }).then((r) => { reloadBoard(); return r; }),
   deleteNote: (key: string) => api("/api/notes", { project: S.project, key }, "DELETE").then(reloadBoard),
+  noteDiff: (key: string, from?: number) => api<NoteDiff>(`/api/notes/diff?project=${q(S.project)}&key=${encodeURIComponent(key)}${from ? `&from=${from}` : ""}`),
+  decisions: () => api<Decision[]>(`/api/decisions?project=${q(S.project)}`),
+  tasksOf: (project: string) => api<Task[]>(`/api/tasks?project=${q(project)}`),
   autostart: (on: boolean) => api("/api/autostart", { on }),
   telegram: (body: Record<string, unknown>) => api<{ bot?: string; pairCode?: string; link?: string; code?: string }>("/api/telegram", body),
   folders: () => api<Folder[]>("/api/folders"),
-  agentActivity: (name: string) => api<Activity[]>(`/api/activity?agent=${encodeURIComponent(name)}&limit=400`),
+  agentActivity: (name: string) => api<Activity[]>(`/api/activity?agent=${encodeURIComponent(name)}&limit=400`).then(sorted),
 };

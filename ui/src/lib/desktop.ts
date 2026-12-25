@@ -1,7 +1,8 @@
 // Application de bureau (PWA) : installation, pastille sur l'icône, notifications avec réponses en boutons.
 import { useSyncExternalStore } from "react";
-import { actions, hooks, selectProject, type Approval, type HubState, type Message } from "./api";
+import { actions, hooks, type Approval, type HubState, type Message } from "./api";
 import { displayName } from "./util";
+import { ui } from "./ui";
 
 interface InstallEvent extends Event { prompt: () => Promise<{ outcome: string }> }
 const KEY = "bridge.notify";
@@ -38,7 +39,7 @@ async function dismiss(tag: string) { for (const n of (await (await navigator.se
 let known: Approval[] | null = null;
 function onState(hub: HubState) {
   if (known) {
-    for (const a of hub.approvals) if (!known.some((k) => k.id === a.id)) show(`a-${a.id}`, `${displayName(a.agent)} demande l'autorisation`, a.summary, ["Autoriser", "Refuser"], { kind: "approval", id: a.id });
+    for (const a of hub.approvals) if (!known.some((k) => k.id === a.id)) show(`a-${a.id}`, `${displayName(a.agent)} demande ton accord`, a.summary, ["Autoriser", "Refuser"], { kind: "approval", id: a.id });
     for (const k of known) if (!hub.approvals.some((a) => a.id === k.id)) dismiss(`a-${k.id}`);
   }
   known = hub.approvals;
@@ -53,18 +54,18 @@ async function onClick(e: MessageEvent) {
   const d = e.data;
   if (d?.bridge !== "notification") return;
   const n = d.action === "" ? -1 : Number(d.action);
-  if (d.kind === "approval") { if (n >= 0) await actions.approve(d.id, n === 0).catch(() => {}); return; }
+  if (d.kind === "approval") { if (n >= 0) await actions.approve(d.id, n === 0).catch(() => {}); else ui.tray(true); return; }
   if (n >= 0) { await actions.send({ to: [d.from], text: d.replies[n], reply_to: d.id, type: "answer", project: d.project }).catch(() => {}); return; }
-  await selectProject(d.project);
-  dispatchEvent(new Event("bridge:questions"));
+  ui.project(d.project, "chat"); // la question est posée au-dessus du champ
+  dispatchEvent(new CustomEvent("bridge:due", { detail: d.id }));
 }
 
 export function startDesktop() {
   refresh();
   addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); offer = e as InstallEvent; refresh(); });
   addEventListener("appinstalled", () => { offer = null; refresh(); });
-  hooks.state = onState;
-  hooks.message = onMessage;
+  hooks.state.add(onState);
+  hooks.message.add(onMessage);
   if (!import.meta.env.PROD || !navigator.serviceWorker) return;
   navigator.serviceWorker.register("/sw.js").catch(() => {});
   navigator.serviceWorker.addEventListener("message", onClick);

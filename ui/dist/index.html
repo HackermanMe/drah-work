@@ -5,12 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="bridge-token" content="__BRIDGE_TOKEN__" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#fafbfc" />
+    <meta name="theme-color" content="#1b2748" />
+    <script>
+      // Le bon thème dès la première image, avant même que l'interface soit chargée.
+      try { const t = localStorage.getItem("bridge.theme"); if (t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches)) document.documentElement.classList.add("dark"); } catch { /* stockage indisponible */ }
+    </script>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Agent Bridge</title>
-    <script type="module" crossorigin src="/assets/index-SlSoF2DB.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-DRZHNBhA.css">
+    <script type="module" crossorigin src="/assets/index-DMfUdCbi.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-Dzf4u6el.css">
   </head>
   <body>
     <div id="root"></div>

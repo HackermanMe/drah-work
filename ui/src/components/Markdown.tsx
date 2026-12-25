@@ -1,36 +1,48 @@
-// Rendu markdown des messages et des notes : GFM (tableaux, listes de tâches), code coloré, @mentions mises en valeur.
-import { memo, type ReactNode } from "react";
+// Mise en forme d'un message ou d'un accord : listes, tableaux, code coloré ; mentions à la couleur de chacun, chemins qui s'ouvrent dans VS Code.
+import { createContext, memo, useContext, useMemo, useRef, type ComponentProps } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
+import { Copy } from "lucide-react";
+import { useStore } from "@/lib/api";
+import { hueOf } from "@/lib/util";
+import { IconAction, copy } from "./shared";
 
-function withMentions(children: ReactNode, names: Set<string>): ReactNode {
-  if (typeof children === "string") {
-    const parts = children.split(/(@[a-z0-9][a-z0-9-]*)/gi);
-    if (parts.length === 1) return children;
-    return parts.map((p, i) => {
-      const n = p.startsWith("@") ? p.slice(1).toLowerCase() : "";
-      if (n && (names.has(n) || ["all", "tous", "user"].includes(n)))
-        return <span key={i} className="rounded px-0.5 font-medium" style={{ color: ["user", "all", "tous"].includes(n) ? "var(--primary)" : undefined }}>{p}</span>;
-      return p;
+interface Node { type: string; value?: string; children?: Node[]; data?: object }
+const TEAM = new Set(["all", "tous", "user"]);
+
+// Un retour à la ligne se voit, comme dans une messagerie ; @nom prend la couleur de la personne.
+const chatText = (names: Set<string>) => () => (tree: Node) => {
+  const walk = (n: Node) => {
+    n.children = n.children?.flatMap((c): Node[] => {
+      if (c.type !== "text") { walk(c); return [c]; }
+      return c.value!.split(/(\n|@[a-z0-9][a-z0-9-]*)/gi).filter(Boolean).map((v): Node => {
+        if (v === "\n") return { type: "break" };
+        const name = v[0] === "@" ? v.slice(1).toLowerCase() : "";
+        if (!name || !(names.has(name) || TEAM.has(name))) return { type: "text", value: v };
+        return { type: "mention", data: { hName: "span", hProperties: { className: "who font-medium", style: `--who-h:${name === "all" || name === "tous" ? "var(--h)" : hueOf(name)}` } }, children: [{ type: "text", value: v }] };
+      });
     });
-  }
-  if (Array.isArray(children)) return children.map((c, i) => <span key={i}>{withMentions(c, names)}</span>);
-  return children;
-}
+  };
+  walk(tree);
+};
 
-export const Markdown = memo(function Markdown({ text, names, className = "" }: { text: string; names?: Set<string>; className?: string }) {
-  const known = names ?? new Set<string>();
-  return (
-    <div className={`md ${className}`}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeHighlight, { detect: true }]]}
-        components={{
-          p: ({ children }) => <p>{withMentions(children, known)}</p>,
-          li: ({ children, className: c }) => <li className={c}>{withMentions(children, known)}</li>,
-          a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
-        }}>
-        {text}
-      </ReactMarkdown>
-    </div>
-  );
+// Dossier de l'auteur, pour ouvrir « src/api.ts:42 » au bon endroit. Vide : agent d'une autre machine.
+const Base = createContext("");
+const PATH = /^(?!https?:)([\w@.()[\]\\/-]*[\w)\]]\.[a-z][a-z0-9]{0,6})(?::(\d+))?(?:[:-]\d+)?$/i;
+function Code({ children, className, node: _, ...p }: ComponentProps<"code"> & { node?: unknown }) {
+  const cwd = useContext(Base), text = typeof children === "string" ? children : "", m = !className && cwd ? PATH.exec(text) : null;
+  if (!m || !/[\\/]/.test(m[1])) return <code className={className} {...p}>{children}</code>;
+  const full = /^([a-z]:)?[\\/]/i.test(m[1]) ? m[1] : `${cwd}/${m[1]}`;
+  return <a href={`vscode://file/${encodeURI(full.replace(/\\/g, "/").replace(/^\//, ""))}${m[2] ? `:${m[2]}` : ""}`} title="Ouvrir dans VS Code" className="no-underline"><code className="hover:underline">{text}</code></a>;
+}
+function Pre({ children }: ComponentProps<"pre">) {
+  const ref = useRef<HTMLPreElement>(null);
+  return <div className="group/code relative"><pre ref={ref}>{children}</pre><IconAction label="Copier le code" className="absolute top-1 right-1 size-7 bg-muted text-muted-foreground opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100" onClick={() => copy(ref.current?.textContent ?? "", "Code copié.")}><Copy /></IconAction></div>;
+}
+const COMPONENTS = { code: Code, pre: Pre, a: ({ href, children }: ComponentProps<"a">) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> };
+
+export const Markdown = memo(function Markdown({ text, cwd = "", className = "" }: { text: string; cwd?: string; className?: string }) {
+  const cast = useStore((s) => s.cast), plugins = useMemo(() => [remarkGfm, chatText(new Set(cast.keys()))], [cast]);
+  return <Base.Provider value={cwd}><div className={`md ${className}`}><ReactMarkdown remarkPlugins={plugins} rehypePlugins={[rehypeHighlight]} components={COMPONENTS} urlTransform={(u) => (/^(https?:|mailto:|vscode:|#|\/)/i.test(u) ? u : "")}>{text}</ReactMarkdown></div></Base.Provider>;
 });
