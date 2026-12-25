@@ -9,15 +9,18 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-telegram-"));
 process.env.BRIDGE_DIR = path.join(tmp, "data");
 process.env.BRIDGE_NO_SCOPE = "1";
 
-const updates = [], sent = [], answers = [], edits = [];
+const updates = [], sent = [], answers = [], edits = [], files = [], reactions = [];
 let uid = 1, mid = 100;
 const srv = http.createServer((req, res) => {
   let body = "";
+  req.setEncoding("latin1");
   req.on("data", (d) => (body += d));
   req.on("end", async () => {
-    const b = body ? JSON.parse(body) : {};
     const method = req.url.split("/").pop();
     const ok = (result) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ ok: true, result })); };
+    if (method === "sendPhoto" || method === "sendDocument") { files.push({ method, body }); return ok({ message_id: mid++ }); }
+    const b = body ? JSON.parse(Buffer.from(body, "latin1").toString("utf8")) : {};
+    if (method === "setMessageReaction") { reactions.push(b); return ok(true); }
     if (method === "getMe") return ok({ username: "bridgebot", can_read_all_group_messages: false });
     if (method === "getUpdates") { if (!updates.length) await new Promise((r) => setTimeout(r, 100)); return ok(updates.splice(0)); }
     if (method === "sendMessage") { const m = { ...b, message_id: mid++ }; sent.push(m); return ok(m); }
@@ -106,6 +109,45 @@ assert.ok(store.isOpenQuestion(q2), "l'annonce d'une tâche ne répond pas à un
 tap(BOB, rows[1].callback_data);
 await until("second clic refusé", () => answers.some((a) => a.text === "Déjà répondu."));
 assert.equal(store.allMessages().filter((m) => m.reply_to === q1.id).length, 1);
+
+// Fichiers d'un agent : une image part en photo, le reste en document, avec leur nom. Un vocal reçu obtient une réponse utile.
+const png = store.saveAttachment("Écran.png", Buffer.from("image")), csv = store.saveAttachment("ventes.csv", Buffer.from("a,b"));
+store.send({ from: "front", to: ["user"], text: "Voici l'écran", type: "done", project: "shop", files: [png, csv, path.join(tmp, "absent.png")] });
+await until("deux fichiers envoyés", () => files.length === 2);
+assert.deepEqual(files.map((f) => [f.method, /filename="([^"]+)"/.exec(f.body)[1]]), [["sendPhoto", "Ecran.png"], ["sendDocument", "ventes.csv"]]);
+const quiet = store.allMessages().length;
+say(ALICE, undefined, { voice: { file_id: "v", duration: 3 } });
+await until("vocal expliqué", () => /dictée de ton clavier/.test(lastSent()));
+assert.equal(store.allMessages().length, quiet);
+
+// Réaction d'un agent : posée sous le message Telegram de l'utilisateur, sans message en plus.
+{
+  say(ALICE, "@front merci !");
+  const thanks = await until("merci", () => store.allMessages().find((m) => /merci !/.test(m.text))), origin = mid - 1;
+  await until("accusé", () => /Envoyé à front/.test(lastSent()));
+  const n = sent.length;
+  store.react({ from: "front", on: thanks.id, emoji: "👍" });
+  await until("réaction posée", () => reactions.length === 1);
+  assert.deepEqual([reactions[0].message_id <= origin, reactions[0].reaction, sent.length], [true, [{ type: "emoji", emoji: "👍" }], n]);
+}
+
+// « Seulement en mon absence » : devant l'interface, rien ne part ; en partant, seules les questions encore ouvertes arrivent.
+{
+  const presence = await import("../src/presence.js");
+  store.saveSettings({ awayOnly: true });
+  presence.here();
+  const n = sent.length;
+  store.send({ from: "front", to: ["user"], text: "Page terminée", type: "done", project: "shop" });
+  const seen = store.send({ from: "front", to: ["user"], text: "Question déjà réglée ?", type: "help", project: "shop" });
+  store.send({ from: "user", to: ["front"], text: "Oui", type: "answer", reply_to: seen.id, project: "shop" });
+  store.send({ from: "front", to: ["user"], text: "Quel domaine ?", type: "help", project: "shop" });
+  await new Promise((r) => setTimeout(r, 1800));
+  assert.equal(sent.length, n, "devant l'interface, Telegram se tait");
+  presence.gone();
+  await until("question en attente", () => /Quel domaine/.test(lastSent()));
+  assert.equal(sent.length, n + 1);
+  store.saveSettings({ awayOnly: false });
+}
 
 // Autorisation : Eve ne peut pas décider, Bob si, et le message dit qui a tranché.
 const decision = approvals.request("front", "Bash", { command: "rm -rf dist" });

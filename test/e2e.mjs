@@ -145,12 +145,14 @@ assert.match(await front.call("bridge_note", { action: "get", key: "api-contract
 assert.match(await front.call("bridge_note", { action: "list" }), /par shop-api/);
 
 // Contract-first : le contrat part avec la tâche, et sa modification prévient l'implémenteur sans LLM.
+// Livré aussitôt par channel, sauf si bridge_inbox l'a lu avant.
+const gets = async (a, re) => { if (!re.test(await a.call("bridge_inbox"))) await waitFor(() => a.inbox.some((e) => re.test(e.content))); };
 await front.call("bridge_inbox");
 await back.call("bridge_task", { action: "add", title: "Formulaire d'upload", assignee: "shop-front", contract: "API contract" });
-assert.match(await front.call("bridge_inbox"), /Contrat « api-contract » v1[\s\S]*POST \/videos/);
+await gets(front, /Contrat « api-contract » v1[\s\S]*POST \/videos/);
 assert.match(await back.call("bridge_note", { action: "set", key: "API contract", content: "# Contrat\nPOST /videos (201, 413 si > 2 Go)" }),
   /v2 enregistrée\. Prévenus automatiquement : shop-front/);
-assert.match(await front.call("bridge_inbox"), /Le contrat a changé[\s\S]*v2[\s\S]*413/);
+await gets(front, /Le contrat a changé[\s\S]*v2[\s\S]*413/);
 assert.match(await front.call("bridge_task", { action: "list" }), /contrat api-contract/);
 
 // Livraison différée : message envoyé pendant que le destinataire est hors ligne.

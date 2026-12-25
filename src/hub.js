@@ -12,6 +12,11 @@ import * as telegram from "./telegram.js";
 import * as peers from "./peers.js";
 import * as autostart from "./autostart.js";
 import * as review from "./review.js";
+import * as votes from "./votes.js";
+import * as later from "./later.js";
+import * as presence from "./presence.js";
+import { fileHeaders } from "./files.js";
+import { watch, changes } from "./watch.js";
 import { PORT, HUB_URL, TOKEN, VERSION } from "./client.js";
 
 export { PORT, HUB_URL };
@@ -19,8 +24,7 @@ const UI_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ui
 const ALLOWED_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
 const isWin = process.platform === "win32";
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png",
-  ".woff2": "font/woff2", ".woff": "font/woff", ".json": "application/json", ".webmanifest": "application/manifest+json", ".ico": "image/x-icon", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
-  ".gif": "image/gif", ".webp": "image/webp", ".pdf": "application/pdf" };
+  ".woff2": "font/woff2", ".woff": "font/woff", ".json": "application/json", ".webmanifest": "application/manifest+json", ".ico": "image/x-icon" };
 
 function body(req) {
   return new Promise((resolve, reject) => {
@@ -38,19 +42,29 @@ const proj = (v) => v || null;
 let found = null;
 const engines = () => (found ??= runtime.ENGINES.map((e) => ({ ...e, installed: !!process.env.BRIDGE_CLAUDE_BIN || has(e.id), reviewer: !(e.id === "codex" && process.platform === "win32") })));
 
+// Questions en attente d'une réponse de l'utilisateur, recalculées seulement quand le journal change.
+let asked = { log: null, ids: [] };
+function openQuestions() {
+  const all = store.allMessages();
+  if (asked.log !== all) asked = { log: all, ids: all.slice(-2000).filter((m) => m.type === "help" && m.to.includes("user") && store.isOpenQuestion(m, all)).map((m) => ({ id: m.id, project: m.project || null })) };
+  return asked.ids;
+}
+
 function state() {
-  const tg = telegram.config();
+  const tg = telegram.config(), projs = store.projects(), recent = store.allMessages().slice(-400), reminders = later.list();
   const agents = store.agents().map((a) => ({
     name: a.name, cwd: a.cwd, stack: a.stack, role: a.role, project: a.project, status: a.status, statusText: store.statusText(a),
     stateSince: a.stateSince, client: a.client, hosted: !!a.hosted, lead: !!a.lead, model: a.model || "", modelUsed: a.modelUsed || "",
-    label: a.label || "", color: a.color || "", icon: a.icon || "", instructions: a.instructions || "",
+    label: a.label || "", color: a.color || "", icon: a.icon || "", look: a.look || "", instructions: a.instructions || "",
+    typing: runtime.liveState(a.name).typing, waiting: a.remote ? [] : store.waiting(a.name, recent), back: reminders.filter((x) => x.by === a.name).map((x) => x.at).sort()[0] || null,
     engine: a.engine || "claude", teams: !!a.teams, light: !!a.light, effort: a.effort || "", autocompact: a.autocompact || 0, budget: a.budget || 0, overBudget: runtime.overBudget(a), context: a.context || 0, remote: a.remote || null, permissionMode: a.permissionMode || "auto", now: a.status === "busy" || a.status === "starting" ? a.now || "" : "", cost: a.cost || 0, turns: a.turns || 0,
   })).sort((a, b) => Number(b.lead) - Number(a.lead) || a.name.localeCompare(b.name));
   return {
     version: VERSION,
-    projects: Object.keys(store.projects()).sort(),
-    projectInfo: Object.fromEntries(Object.keys(store.projects()).map((p) => [p, store.projectInfo(p)])),
+    projects: Object.keys(projs).sort(),
+    projectInfo: Object.fromEntries(Object.keys(projs).map((p) => [p, store.projectInfo(p, projs)])),
     agents,
+    questions: openQuestions(),
     approvals: approvals.list(),
     autostart: autostart.enabled(),
     telegram: { configured: !!tg.token, paired: !!tg.chatId, group: tg.chatId < 0, bot: tg.bot || null, mirror: !!tg.mirror, pairCode: tg.chatId ? null : tg.pairCode || null, humans: (tg.humans || []).map((h) => ({ id: h.id, name: h.name, follows: h.follows || [] })) },
@@ -88,7 +102,52 @@ function boardSig() {
     }
   };
   for (const d of ["tasks", "notes"]) { try { walk(path.join(store.DIR, d)); } catch { /* absent */ } }
+  try { sig.push(`later:${fs.statSync(path.join(store.DIR, "later.json")).mtimeMs}`); } catch { /* absent */ }
   return sig.sort().join("|");
+}
+
+// ---------- Temps réel : un seul calcul d'état, partagé par toutes les fenêtres ouvertes ----------
+
+const streams = new Set();
+let offset = 0, sent = { rest: "", agents: new Map(), board: "" };
+const broadcast = (ev, data) => { const s = `event: ${ev}\ndata: ${data}\n\n`; for (const r of streams) r.write(s); };
+
+// Envoie ce qui a changé depuis la dernière fois : messages, réglages, et seulement les agents modifiés.
+function pump() {
+  if (!streams.size) return;
+  try {
+    const r = store.readFrom(offset);
+    offset = r.offset;
+    for (const m of r.msgs) broadcast("message", JSON.stringify(m));
+    const { agents, ...rest } = state(), s = JSON.stringify(rest), now = new Map(agents.map((a) => [a.name, JSON.stringify(a)]));
+    if (s !== sent.rest) broadcast("state", JSON.stringify({ ...rest, agents }));
+    else {
+      const set = agents.filter((a) => sent.agents.get(a.name) !== now.get(a.name)), gone = [...sent.agents.keys()].filter((n) => !now.has(n));
+      if (set.length || gone.length) broadcast("agents", JSON.stringify({ set, gone }));
+    }
+    const board = boardSig();
+    if (board !== sent.board) broadcast("board", "{}");
+    sent = { rest: s, agents: now, board };
+  } catch { /* fichier momentanément illisible : le prochain passage rattrape */ }
+}
+
+let soon = null;
+runtime.events.on("agent", (e) => {
+  if (e.type === "activity") broadcast("activity", JSON.stringify(e.event));
+  else if (e.type === "draft") { if (e.text === null) pump(); broadcast("draft", JSON.stringify({ agent: e.agent, text: e.text })); } // le message final part avant la fin du brouillon
+  else soon ??= setTimeout(() => { soon = null; pump(); }, 25);
+});
+approvals.events.on("change", pump);
+changes.on("change", pump);
+
+function stream(req, res) {
+  res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+  if (!streams.size) { offset = store.readFrom(0).offset; sent = { rest: "", agents: new Map(), board: boardSig() }; } // personne ne regardait
+  res.write(`event: state\ndata: ${JSON.stringify(state())}\n\n`);
+  for (const a of store.agents()) { const text = runtime.liveState(a.name).draft; if (text) res.write(`event: draft\ndata: ${JSON.stringify({ agent: a.name, text })}\n\n`); }
+  streams.add(res);
+  const ka = setInterval(() => res.write(": ka\n\n"), 20_000);
+  req.on("close", () => { clearInterval(ka); streams.delete(res); if (!streams.size) presence.gone(); });
 }
 
 const has = (cmd) => spawnSync(isWin ? "where" : "which", [cmd], { stdio: "ignore" }).status === 0;
@@ -126,7 +185,7 @@ async function ask({ from, to, question, project }) {
     questions.set(`${from}>${to}`, q);
     const end = Date.now() + 150_000;
     while (Date.now() < end) {
-      await new Promise((r) => setTimeout(r, 300));
+      await new Promise((r) => { const next = () => { clearTimeout(t); changes.off("change", next); r(); }, t = setTimeout(next, 1000); changes.on("change", next); });
       const r = store.readFrom(offset);
       offset = r.offset;
       const reply = r.msgs.find((m) => m.id > q.id && m.from === to && m.to.includes(from) && (m.reply_to === q.id || m.type === "answer"));
@@ -141,6 +200,22 @@ async function ask({ from, to, question, project }) {
     set.delete(to);
     if (!set.size) runtime.awaiting.delete(from);
   }
+}
+
+// Fichier de la discussion, en entier ou par morceaux (avancer dans un vocal ou une vidéo).
+function serveFile(req, res, f) {
+  const headers = fileHeaders(f), size = headers["content-length"], m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || "");
+  if (!m || (!m[1] && !m[2])) { res.writeHead(200, headers); return void fs.createReadStream(f).pipe(res); }
+  const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2])), end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  if (start > end) { res.writeHead(416, { "content-range": `bytes */${size}` }); return void res.end(); }
+  res.writeHead(206, { ...headers, "content-length": end - start + 1, "content-range": `bytes ${start}-${end}/${size}` });
+  fs.createReadStream(f, { start, end }).pipe(res);
+}
+
+// Note vocale : l'audio reste à écouter dans l'interface, l'agent reçoit la transcription.
+function voiceOf(v) {
+  if (!v || !store.isAttachment(v.file) || !fs.existsSync(v.file)) return null;
+  return { file: v.file, seconds: Math.min(900, Math.max(0, Math.round(Number(v.seconds) || 0))), peaks: [].concat(v.peaks || []).slice(0, 64).map((n) => Math.min(100, Math.max(0, Math.round(Number(n) || 0)))) };
 }
 
 function serveStatic(req, res, p) {
@@ -165,39 +240,20 @@ async function handle(req, res) {
   if (p === "/api/ping") return json(res, 200, { ok: true, version: VERSION, pid: process.pid });
   if (req.headers["x-bridge-token"] !== TOKEN && q("t") !== TOKEN) return json(res, 401, { error: "token" });
 
-  if (req.method === "GET" && p === "/api/events") {
-    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
-    const send = (ev, data) => res.write(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`);
-    let offset = store.readFrom(0).offset;
-    let sig = "";
-    let bsig = boardSig();
-    const tick = () => {
-      try {
-        const r = store.readFrom(offset);
-        offset = r.offset;
-        for (const m of r.msgs) send("message", m);
-        const s = JSON.stringify(state());
-        if (s !== sig) { sig = s; res.write(`event: state\ndata: ${s}\n\n`); }
-        const b = boardSig();
-        if (b !== bsig) { bsig = b; send("board", {}); }
-      } catch { /* fichier momentanément illisible */ }
-    };
-    const onAgent = (e) => { if (e.type === "activity") send("activity", e.event); else tick(); };
-    runtime.events.on("agent", onAgent);
-    approvals.events.on("change", tick);
-    tick();
-    const iv = setInterval(tick, 700);
-    const ka = setInterval(() => res.write(": ka\n\n"), 20_000);
-    req.on("close", () => { clearInterval(iv); clearInterval(ka); runtime.events.off("agent", onAgent); approvals.events.off("change", tick); });
-    return;
-  }
+  if (req.method === "GET" && p === "/api/events") return stream(req, res);
 
   if (req.method === "GET") {
     if (p === "/api/state") return json(res, 200, state());
-    if (p === "/api/messages") return json(res, 200, store.allMessages().filter((m) => (m.project || null) === proj(q("project"))).slice(-1000));
+    if (p === "/api/messages") { // les plus récents, puis les précédents en remontant (before)
+      const before = Number(q("before")) || Infinity, limit = Math.min(2000, Number(q("limit")) || 1000);
+      return json(res, 200, store.allMessages().filter((m) => (m.project || null) === proj(q("project")) && m.id < before).slice(-limit));
+    }
     if (p === "/api/tasks") return json(res, 200, store.tasks(proj(q("project"))));
     if (p === "/api/diff") return json(res, 200, review.taskDiff(proj(q("project")), q("id")));
     if (p === "/api/notes") return json(res, 200, store.noteList(proj(q("project"))).map((n) => ({ ...n, content: store.noteGet(proj(q("project")), n.key) })));
+    if (p === "/api/notes/diff") return json(res, 200, store.noteDiff(proj(q("project")), q("key"), q("from")));
+    if (p === "/api/decisions") return json(res, 200, votes.decisions(proj(q("project"))));
+    if (p === "/api/later") return json(res, 200, later.list(proj(q("project"))));
     if (p === "/api/activity") {
       const names = q("agent") ? [q("agent")] : store.agents().filter((a) => (a.project || null) === proj(q("project"))).map((a) => a.name);
       return json(res, 200, names.flatMap((n) => store.activity(n, Number(q("limit")) || 150)).sort((a, b) => a.ts.localeCompare(b.ts)).slice(-400));
@@ -206,8 +262,7 @@ async function handle(req, res) {
     if (p === "/api/file") {
       const f = q("path");
       if (!store.isAttachment(f) || !fs.existsSync(f)) return json(res, 404, { error: "Fichier introuvable." });
-      res.writeHead(200, { "content-type": MIME[path.extname(f).toLowerCase()] || "text/plain; charset=utf-8", "cache-control": "max-age=86400" });
-      return fs.createReadStream(f).pipe(res);
+      return serveFile(req, res, f);
     }
     return json(res, 404, { error: "not found" });
   }
@@ -230,7 +285,7 @@ async function handle(req, res) {
       if (!b.name?.trim()) return json(res, 400, { error: "Donne un nom au projet." });
       return json(res, 200, { project: store.createProject(b.name) });
     case "POST /api/projects/update": {
-      const p = store.slug(b.name || ""), patch = { ...runtime.cleanProfile(b), ...(b.review === undefined ? {} : { review: b.review === "auto" ? "auto" : "" }) }, before = store.projectInfo(p).instructions;
+      const p = store.slug(b.name || ""), patch = { ...runtime.cleanProfile(b), ...(b.review === undefined ? {} : { review: b.review === "auto" ? "auto" : "" }), ...(["auto", "advice", "off"].includes(b.votes) ? { votes: b.votes } : {}) }, before = store.projectInfo(p).instructions;
       if (!store.updateProject(p, patch)) return json(res, 404, { error: "Projet inconnu." });
       if (patch.instructions !== undefined && patch.instructions !== before) for (const a of store.agents().filter((x) => x.hosted && !x.remote && x.project === p)) runtime.get(a.name).applyPrompt();
       return json(res, 200, store.projectInfo(p));
@@ -284,9 +339,9 @@ async function handle(req, res) {
       try { return json(res, 200, { autostart: autostart.setAutostart(!!b.on) }); }
       catch (e) { return json(res, 400, { error: e.message }); }
     case "POST /api/settings": {
-      const { leadModel, reviewModel, idleMinutes, defaults } = b;
+      const { leadModel, reviewModel, idleMinutes, awayOnly, defaults, me } = b;
       const saved = store.saveSettings({ ...(typeof leadModel === "string" ? { leadModel } : {}), ...(typeof reviewModel === "string" ? { reviewModel } : {}), ...(Number(idleMinutes) >= 0 && idleMinutes != null ? { idleMinutes: Number(idleMinutes) } : {}),
-        ...(defaults ? { defaults: runtime.cleanOptions(defaults) } : {}) });
+        ...(typeof awayOnly === "boolean" ? { awayOnly } : {}), ...(me ? { me: runtime.cleanProfile(me) } : {}), ...(defaults ? { defaults: runtime.cleanOptions(defaults) } : {}) });
       return json(res, 200, saved);
     }
     case "POST /api/approvals":
@@ -295,12 +350,19 @@ async function handle(req, res) {
     // ---- conversation ----
     case "POST /api/send": {
       const to = [].concat(b.to || []).filter(Boolean);
-      const files = [].concat(b.files || []).filter((f) => store.isAttachment(f) && fs.existsSync(f));
-      const text = b.text?.trim() || (files.length ? "Capture jointe." : "");
-      if (!text) return json(res, 400, { error: "Message vide." });
+      const files = [].concat(b.files || []).filter((f) => store.isAttachment(f) && fs.existsSync(f)), voice = voiceOf(b.voice);
+      const text = b.text?.trim() || (files.length ? "Fichier joint." : "");
+      if (!text) return json(res, 400, { error: voice ? "Transcription vide : écris ce que tu as dit, les agents ne lisent que le texte." : "Message vide." });
       if (!to.length && !store.mentionsIn(text, proj(b.project)).length) return json(res, 400, { error: "Choisis un destinataire, ou mentionne-le avec @." });
-      return json(res, 200, store.send({ from: "user", to, text, type: b.type || "request", project: proj(b.project), reply_to: b.reply_to || null, files }));
+      if (b.at) try { return json(res, 200, { later: later.add({ to: to.length ? to : store.mentionsIn(text, proj(b.project)), text, at: b.at, every: b.every || "", by: "user", project: proj(b.project) }) }); } catch (e) { return json(res, 400, { error: e.message }); }
+      return json(res, 200, store.send({ from: "user", to, text, type: b.type === "answer" ? "answer" : "request", project: proj(b.project), reply_to: b.reply_to || null, files, voice }));
     }
+    case "POST /api/react":
+      try { return json(res, 200, store.react({ from: "user", on: b.id, emoji: b.emoji, toggle: true })); } catch (e) { return json(res, 400, { error: e.message }); }
+    case "POST /api/vote":
+      try { return json(res, 200, votes.decide({ id: b.id, choice: b.choice })); } catch (e) { return json(res, 400, { error: e.message }); }
+    case "DELETE /api/later": return json(res, later.remove(b.id) ? 200 : 404, {});
+    case "POST /api/presence": if (b.active) presence.here(); else presence.gone(); return json(res, 200, {});
     case "POST /api/problem": {
       if (!b.project) return json(res, 400, { error: "Choisis un projet." });
       if (!b.text?.trim()) return json(res, 400, { error: "Décris le problème." });
@@ -361,6 +423,7 @@ async function handle(req, res) {
 }
 
 export function startHub() {
+  watch();
   return new Promise((resolve, reject) => {
     const srv = http.createServer((req, res) => handle(req, res).catch((e) => { try { json(res, 500, { error: String(e.message || e) }); } catch { /* réponse déjà partie */ } }));
     srv.on("error", reject);

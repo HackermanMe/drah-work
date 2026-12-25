@@ -5,8 +5,12 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import * as store from "./store.js";
+import * as votes from "./votes.js";
+import * as later from "./later.js";
+import { capture, localUrl } from "./show.js";
 import { detectStack, detectRole, projectSkills, globalSkills } from "./detect.js";
 import { ensureDaemon, call as hub, HUB_URL } from "./client.js";
+import { watch, changes } from "./watch.js";
 
 const CWD = process.cwd();
 // Le lanceur `bridge` pose cette variable : la session accepte les events channel. Sinon les hooks réveillent l'agent.
@@ -35,7 +39,7 @@ if (!FORK) {
   claim();
   if (!HOSTED) store.setState(ME, "idle");
 }
-const isOwner = () => !FORK && store.agent(ME)?.pid === process.pid;
+const isOwner = () => !FORK && store.card(ME)?.pid === process.pid;
 
 // Une erreur ne doit jamais tuer le serveur : Claude Code ne le relance pas tout seul.
 const LOGS = path.join(store.DIR, "logs");
@@ -80,7 +84,7 @@ const INSTRUCTIONS = project()
   ? `You are agent "${ME}" (folder ${CWD}) in project "${project()}" of Agent Bridge.
 ${rosterText()}${myTasksText()}
 ${HOW} Handle them like a user prompt. from="user" = the human.
-Rules: edit only your folder; ask owners (bridge_ask) instead of guessing other services; contract-first: a cross-service change starts with its contract in bridge_note (producer writes it before coding), cards reference it (contract=key); code against the contract, ask only what it doesn't say, then get the answer written into it; finish requests with type="done" + how to verify; never reply to done/info/thanks; be terse, no greetings; format messages in markdown, one idea per line: lists for steps, a table for endpoints, \`code\` for paths and fields; keep your cards updated (bridge_task). Human decision needed: bridge_send(to="user", type="help", options=[...]), one question in 1-2 sentences, 2-4 short answers, the one you'd pick recommended.
+Rules: edit only your folder; ask owners (bridge_ask) instead of guessing other services; contract-first: a cross-service change starts with its contract in bridge_note (producer writes it before coding), cards reference it (contract=key); code against the contract, ask only what it doesn't say, then get the answer written into it; finish requests with type="done" + how to verify; never reply to done/info/thanks; be terse, no greetings; format messages in markdown, one idea per line: lists for steps, a table for endpoints, \`code\` for paths and fields; keep your cards updated (bridge_task). Reversible technical choice affecting teammates: bridge_vote; product, money, security, data deletion: the human. Human decision needed: bridge_send(to="user", type="help", options=[...]), one question in 1-2 sentences, 2-4 short answers, the one you'd pick recommended.
 Details: bridge_help. Web UI: ${HUB_URL}`
   : `You are agent "${ME}" of Agent Bridge, in no project yet: ignore the bridge tools unless the user asks to join a team (bridge_profile(project=...)).`;
 
@@ -90,7 +94,11 @@ const HELP = `AGENT BRIDGE — DETAILED RULES
 - Questions about another service (endpoints, schemas, env, ports): bridge_ask — returns the answer even if the owner is busy. A "/btw" question addressed to you: answer at once with bridge_send(type="answer", reply_to=<id>), then resume.
 - When your change affects someone: one self-contained message (method, path, payloads, status codes, errors, how to test), contract in bridge_note (markdown, tables), mention the note key.
 - Message format (rendered as markdown in the web UI and on Telegram): a short first line saying what it is, then a list or a table; never several numbered points run together in one paragraph.
-- Attached files are absolute paths: open with Read. Share files via "files". Messages may carry "skills": invoke them first.
+- Attached files are absolute paths: open with Read. Share files via "files" (screenshots, reports, exports: shown to the human in the chat). Messages may carry "skills": invoke them first.
+- Instead of "ok"/"thanks": bridge_send(type="react", text="👍", reply_to=<id>). It wakes no one.
+- Reviewing or reusing a teammate's work: bridge_task action="diff" shows what a card changed, without waking them.
+- Votes: only the teammates the choice affects; your option first. The result reaches you as a message and is applied at once; the human may change it later. Past decisions: bridge_note get "decisions".
+- Waiting for CI, a deploy, a long job: bridge_later, then end your turn.
 - Busy and new work arrives: bridge_task add (assignee you), reply "ajouté (#id)", finish current task first. Urgent blocker for a teammate: handle first.
 - Asking the human (type="help"): one decision per message; options are one-click replies, so each label must make sense alone ("Garder Apple Pay", not "Option A"; "Oui"/"Non" for a yes/no question). Mark recommended the one you would choose. options=[] only when the answer cannot be guessed (a key, a name).
 - Contract-first: the contract note is the single source of truth between services. Changing it (bridge_note set) bumps its version and automatically notifies owners of open cards that reference it: don't send a separate message.
@@ -114,7 +122,7 @@ server.registerTool("bridge_send", {
   inputSchema: {
     to: z.union([z.string(), z.array(z.string())]).describe('Agent name(s), "all" for the whole team, or "user"'),
     text: z.string().describe("Self-contained message: context, what you did, exact contract, what you expect"),
-    type: z.enum(["request", "question", "answer", "bug", "done", "info", "help"]).default("request"),
+    type: z.enum(["request", "question", "answer", "bug", "done", "info", "help", "react"]).default("request").describe('"react": text is a single emoji put under message reply_to, wakes no one'),
     reply_to: z.number().optional().describe("id of the message you answer"),
     options: z.array(z.object({
       label: z.string().describe("Answer sent back as is, understandable alone, 50 characters max"),
@@ -122,11 +130,15 @@ server.registerTool("bridge_send", {
       recommended: z.boolean().optional().describe("true on the one you would pick"),
     })).optional().describe('Only to="user": 2-4 one-click answers. Required with type="help" ([] if the answer must be free text)'),
     skills: z.array(z.string()).optional().describe("Skills the receiver should invoke before working (e.g. superpowers:systematic-debugging)"),
-    files: z.array(z.string()).optional().describe("Absolute paths the receiver may read"),
+    files: z.array(z.string()).optional().describe("Paths of files the receiver may open; shown in the chat when sent to the user (images, video, audio, pdf, text, code)"),
     wait_seconds: z.number().min(0).max(110).optional().describe("Wait up to N seconds for the reply and return it (quick questions)"),
   },
 }, async ({ to, text: body, type, reply_to, options, skills = [], files = [], wait_seconds = 0 }) => {
   const p = project();
+  if (type === "react") {
+    if (!reply_to) return fail("reply_to requis : l'id du message auquel tu réagis.");
+    try { store.react({ from: ME, on: reply_to, emoji: body.trim() }); return text("Réaction ajoutée."); } catch (e) { return fail(e.message); }
+  }
   const all = store.agents();
   const known = all.map((a) => a.name);
   let targets = [].concat(to).flatMap((t) => (["all", "team", "tous"].includes(t) ? store.teammates(ME).map((a) => a.name) : [t]));
@@ -143,6 +155,9 @@ server.registerTool("bridge_send", {
   if (type === "help" && targets.includes("user") && !options)
     return fail('Ajoute options : 2 à 4 réponses courtes, prêtes à cliquer ("Oui"/"Non" si ça suffit), avec recommended=true sur celle que tu choisirais. options=[] si la réponse est forcément libre.');
 
+  // Vu par l'utilisateur ou par une autre machine : une copie part dans la discussion. Entre voisins, le chemin suffit.
+  const shown = targets.some((t) => t === "user" || t.startsWith("user@") || all.find((a) => a.name === t)?.remote);
+  try { files = files.map((f) => (shown ? store.shareFile(f, CWD) : path.resolve(CWD, f))); } catch (e) { return fail(e.message); }
   const msg = store.send({ from: ME, to: targets, text: body, type, reply_to, skills, files, project: p, options: choices });
   const states = msg.to.filter((t) => t !== "user").map((t) => {
     const a = all.find((x) => x.name === t);
@@ -184,6 +199,54 @@ server.registerTool("bridge_ask", {
     const r = await hub("/internal/ask", { from: ME, to, question, project: project() }, 200_000);
     return text(r.answer ? `${to} répond :\n${r.answer}` : `${to} n'a pas pu répondre tout de suite. ${r.note || "La question lui a été envoyée : sa réponse t'arrivera comme un message."}`);
   } catch (e) { return fail(`Question non transmise : ${e.message}`); } finally { asking.delete(to); }
+});
+
+server.registerTool("bridge_vote", {
+  description: "Settle a reversible technical choice with the teammates it affects (library, format, naming, who does what). Never product, money, security, data deletion or anything hard to undo: ask the human. Open: question + options (2-4, yours first) + voters; go on with what doesn't depend on it or end your turn, the result wakes you. Vote: id + choice + why.",
+  inputSchema: {
+    question: z.string().max(400).optional().describe("Self-contained question"),
+    options: z.array(z.string()).optional().describe("2-4 short answers, understandable alone, yours first"),
+    voters: z.array(z.string()).optional().describe("Only the teammates affected (5 max): each one costs a turn"),
+    id: z.number().optional().describe("To vote: id of the vote"),
+    choice: z.number().optional().describe("To vote: option number, starting at 1"),
+    why: z.string().max(300).optional().describe("To vote: one sentence"),
+  },
+}, async ({ question, options, voters, id, choice, why }) => {
+  const p = project();
+  if (!p) return fail("Rejoins d'abord un projet (bridge_profile project=...).");
+  try {
+    if (id) { votes.cast({ from: ME, id, choice, why }); return text("Voix enregistrée. Reprends ton travail : le résultat t'arrivera avec ton prochain message."); }
+    if (store.loopGuard(p)) return fail("Garde-fou : trop de messages entre agents depuis la dernière intervention de l'utilisateur. Tranche toi-même ou demande-lui.");
+    const v = votes.open({ from: ME, project: p, question, options, voters });
+    return text(`Vote #${v.id} ouvert (${v.to.join(", ")}), 10 minutes au plus. Le résultat te réveillera : continue ce qui n'en dépend pas, ou termine ton tour.`);
+  } catch (e) { return fail(e.message); }
+});
+
+server.registerTool("bridge_show", {
+  description: "Take a screenshot of a page you are building (local URL, or an HTML/image file of your folder), post it in the chat for the user, and see it yourself. Use it to show UI work or check it visually.",
+  inputSchema: {
+    page: z.string().describe("http://localhost:5173/login, or a path in your folder"),
+    caption: z.string().max(300).optional().describe("One line shown with the picture"),
+    width: z.number().optional().describe("Default 1280; 390 for a phone"),
+    height: z.number().optional().describe("Default 800"),
+    private: z.boolean().optional().describe("true: only for you, not posted"),
+  },
+}, async ({ page, caption, width, height, private: mine }) => {
+  try {
+    const url = localUrl(page, CWD), file = await capture(url, { width, height, name: `ecran-${ME}` });
+    if (!mine) store.send({ from: ME, to: ["user"], type: "info", text: caption || `Capture de ${page}`, files: [file], project: project() });
+    return { content: [{ type: "text", text: mine ? "Capture (non publiée) :" : "Capture publiée dans la discussion :" }, { type: "image", data: fs.readFileSync(file).toString("base64"), mimeType: "image/png" }] };
+  } catch (e) { return fail(e.message); }
+});
+
+server.registerTool("bridge_later", {
+  description: "Get woken up later with a reminder (CI, deploy, long job) instead of waiting or polling. Then end your turn.",
+  inputSchema: { minutes: z.number().min(1).max(1440), text: z.string().max(1000).describe("What to check then, self-contained") },
+}, async ({ minutes, text: body }) => {
+  try {
+    const r = later.add({ to: ME, by: ME, text: body, at: Date.now() + minutes * 60_000, project: project() });
+    return text(`Rappel programmé à ${new Date(r.at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}. Termine ton tour : il te réveillera.`);
+  } catch (e) { return fail(e.message); }
 });
 
 if (HOSTED && !FORK) {
@@ -260,17 +323,18 @@ server.registerTool("bridge_history", {
   },
 }, async ({ limit, with: w, search }) => {
   const p = project();
-  let msgs = store.allMessages().filter((m) => (p ? m.project === p : m.from === ME || m.to.includes(ME)));
+  let msgs = store.allMessages().filter((m) => store.isTalk(m) && (p ? m.project === p : m.from === ME || m.to.includes(ME)));
   if (w) msgs = msgs.filter((m) => m.from === w || m.to.includes(w));
   if (search) msgs = msgs.filter((m) => m.text.toLowerCase().includes(search.toLowerCase()));
   return text(msgs.slice(-limit).map(store.fmt).join("\n\n") || "Aucun message.");
 });
 
 server.registerTool("bridge_task", {
-  description: "Kanban board of your project, watched live by the user. add: new card (assignee defaults to you; assigning a teammate notifies them; depends_on = ids of cards that must be done first: the card is delivered to its assignee only once they are). list: open cards (all=true to include done). update: status (todo|doing|review|blocked|done), title, details, assignee. Moving a card to done automatically notifies the owners of cards it was blocking. comment = short answer to a review, sent with status review. contract = key of the bridge_note the card implements: it is sent with the card, and its owner is notified automatically when it changes.",
+  description: "Kanban board of your project, watched live by the user. add: new card (assignee defaults to you; assigning a teammate notifies them; depends_on = ids of cards that must be done first: the card is delivered to its assignee only once they are). list: open cards (all=true to include done). update: status (todo|doing|review|blocked|done), title, details, assignee. Moving a card to done automatically notifies the owners of cards it was blocking. diff: what a card changed in the code (id; path = only that file). comment = short answer to a review, sent with status review. contract = key of the bridge_note the card implements: it is sent with the card, and its owner is notified automatically when it changes.",
   inputSchema: {
-    action: z.enum(["add", "list", "update"]),
+    action: z.enum(["add", "list", "update", "diff"]),
     id: z.number().optional(),
+    path: z.string().optional(),
     title: z.string().optional(),
     details: z.string().optional(),
     assignee: z.string().optional(),
@@ -280,7 +344,7 @@ server.registerTool("bridge_task", {
     comment: z.string().max(2000).optional().describe("With status=review after a review: what you fixed, what you reject and why"),
     all: z.boolean().optional(),
   },
-}, async ({ action, id, title, details, assignee, status, depends_on, contract, comment, all }) => {
+}, async ({ action, id, path: only, title, details, assignee, status, depends_on, contract, comment, all }) => {
   const p = project();
   if (!p) return fail("Rejoins d'abord un projet (bridge_profile project=...).");
   if (action === "list") {
@@ -296,6 +360,9 @@ server.registerTool("bridge_task", {
     return text(`Tâche #${t.id} créée pour ${who}.${waitingOn.length ? ` Elle lui sera livrée quand ${waitingOn.map((d) => `#${d.id}`).join(", ")} sera terminée.` : ""}`);
   }
   if (!id) return fail("id requis.");
+  if (action === "diff") {
+    try { await ensureDaemon(); return text(diffText(await hub(`/api/diff?project=${encodeURIComponent(p)}&id=${id}`, undefined, 30_000), only)); } catch (e) { return fail(e.message); }
+  }
   const patch = Object.fromEntries(Object.entries({ title, details, assignee, status, depends_on, contract, comment }).filter(([, v]) => v !== undefined));
   if (assignee && assignee !== ME && !store.agent(assignee)) return fail(`Agent inconnu : ${assignee}`);
   const r = store.changeTask(p, id, patch, ME);
@@ -308,8 +375,18 @@ server.registerTool("bridge_task", {
   return text(`Tâche #${id} mise à jour.${extra}`);
 });
 
+// Modifications d'une tâche, coupées : la liste des fichiers d'abord, puis le code dans la limite de ce qui se lit bien.
+function diffText(d, only) {
+  if (d.error) return d.error;
+  const files = (d.files || []).filter((f) => !only || f.path === only || f.path.endsWith(`/${only}`));
+  if (!files.length) return only ? `Aucune modification dans « ${only} ». Fichiers modifiés : ${(d.files || []).map((f) => f.path).join(", ") || "aucun"}` : "Aucune modification.";
+  let left = 14_000;
+  const body = files.filter((f) => f.patch && !f.generated).map((f) => { if (left <= 0) return null; const t = f.patch.slice(0, left); left -= t.length; return `--- ${f.path}\n${t}${t.length < f.patch.length ? "\n… (coupé : demande ce fichier seul avec path)" : ""}`; }).filter(Boolean);
+  return `${files.map((f) => `${f.path} (+${f.add} -${f.del})`).join("\n")}\n\n${body.join("\n\n")}`;
+}
+
 server.registerTool("bridge_note", {
-  description: "Shared notes of your project (source of truth: API contracts, ports, env vars, decisions), rendered as markdown in the web UI. action: list | get | set (set replaces the whole note; write clean markdown with a # title).",
+  description: "Shared notes of your project (source of truth: API contracts, ports, env vars), rendered as markdown in the web UI. Note decisions: what the team voted and the human decided (automatic, read-only). action: list | get | set (set replaces the whole note; write clean markdown with a # title).",
   inputSchema: {
     action: z.enum(["list", "get", "set"]),
     key: z.string().optional().describe('Note name, e.g. "api-contract"'),
@@ -322,6 +399,10 @@ server.registerTool("bridge_note", {
     return text(l.length ? l.map((n) => `- ${n.key}${n.by ? ` (par ${n.by})` : ""}, ${n.updated}`).join("\n") : "Aucune note.");
   }
   if (!key) return fail("key requis.");
+  if (store.slug(key) === "decisions" && store.noteGet(p, key) === null) {
+    if (action === "set") return fail("Cette note est tenue automatiquement (votes et réponses de l'utilisateur).");
+    return text(votes.decisions(p).slice(0, 40).map((d) => `- ${d.ts.slice(0, 10)} · ${d.question.split("\n")[0].slice(0, 200)} → ${d.answer} (${d.by === "user" ? "l'utilisateur" : d.by})`).join("\n") || "Aucune décision pour l'instant.");
+  }
   if (action === "get") return text(store.noteGet(p, key) ?? `Note « ${key} » introuvable.`);
   if (content === undefined) return fail("content requis pour set.");
   const k = store.noteSet(p, key, content, ME);
@@ -342,7 +423,7 @@ async function deliver() {
   try {
     const r = store.readFrom(offset);
     const fresh = store.unread(ME, r.msgs).filter((m) => !waiting.has(m.reply_to) && !asking.has(m.from));
-    if (store.shouldWake(fresh)) {
+    if (store.shouldWake(fresh, ME)) {
       const last = fresh[fresh.length - 1];
       const meta = Object.fromEntries(Object.entries({
         from: [...new Set(fresh.map((m) => m.from))].join(","), type: last.type, id: String(last.id),
@@ -369,7 +450,7 @@ async function watchTeam() {
 
 // Une session passive reprend la main dès que la session propriétaire disparaît.
 function takeover() {
-  const rec = store.agent(ME);
+  const rec = store.card(ME);
   if (rec && rec.pid !== process.pid && !store.isAlive(rec.pid)) claim();
 }
 
@@ -389,10 +470,14 @@ process.on("SIGTERM", shutdown);
 server.server.oninitialized = () => {
   if (FORK) return; // copie de session éphémère : aucune présence, aucune livraison
   // Rattrape d'abord les messages arrivés pendant que l'agent était hors ligne (journal relu depuis le début).
-  if (!HOSTED) setTimeout(() => { deliver(); every(700, "deliver", deliver); }, 1500);
-  every(1000, "team", watchTeam);
-  every(800, "takeover", takeover);
-  every(5000, "heartbeat", heartbeat);
+  // Au repos, un agent ne doit rien coûter : on réagit aux changements de fichiers au lieu de tout relire en boucle.
+  if (CHANNELS && !HOSTED) {
+    setTimeout(() => { deliver(); changes.on("change", deliver); }, 1500);
+    changes.on("change", () => { watchTeam().catch((e) => logError("team", e)); });
+    watch();
+  }
+  every(3000, "takeover", takeover);
+  every(15_000, "heartbeat", heartbeat);
 };
 
 await server.connect(new StdioServerTransport());

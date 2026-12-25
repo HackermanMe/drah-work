@@ -7,6 +7,7 @@ import http from "node:http";
 import path from "node:path";
 import crypto from "node:crypto";
 import * as store from "./store.js";
+import { shownName } from "./files.js";
 
 const FILE = path.join(store.DIR, "peers.json"); // écrit par la CLI (offer, join, remove)
 const STATE = path.join(store.DIR, "peers-state.json"); // écrit par le démon seul (curseurs)
@@ -14,7 +15,8 @@ const MACHINE = path.join(store.DIR, "machine.json");
 const MAX_BODY = 4 * 1024 * 1024;
 const SKEW_MS = 120_000;
 const TICK_MS = Number(process.env.BRIDGE_PEER_TICK) || 1500;
-const TYPES = new Set(["request", "question", "answer", "done", "info", "bug", "help"]);
+const MAX_FILES = 2.5 * 1024 * 1024; // fichiers joints par échange, une fois en base64 l'ensemble reste sous MAX_BODY
+const TYPES = new Set(["request", "question", "answer", "done", "info", "bug", "help", "react", "vote", "ballot", "verdict"]);
 
 const readJ = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
 const writeJ = (f, v) => { const t = `${f}.${process.pid}.tmp`; fs.writeFileSync(t, JSON.stringify(v, null, 2)); fs.renameSync(t, f); };
@@ -98,7 +100,7 @@ const name = (s) => clip(s, 80);
 // « user » d'une machine devient « user@machine » chez l'autre ; le sien redevient « user ».
 const outUser = (n, me) => (n === "user" ? `user@${me}` : n);
 const inUser = (n, me, peer) => (n === `user@${me}` ? "user" : n === "user" ? `user@${peer}` : n); // « user » nu = l'humain du pair, jamais le nôtre
-const RESERVED = new Set(["user", "all", "tous", "moi", "bridge"]);
+const RESERVED = new Set(["user", "all", "tous", "moi", store.SYSTEM, store.REVIEWER]);
 // Tâche reçue : seuls les champs connus, typés, sont gardés.
 const cleanTask = (t) => ({
   id: t.id, title: clip(t.title, 500), details: clip(t.details, 20_000), assignee: name(t.assignee), created_by: name(t.created_by),
@@ -111,15 +113,30 @@ function outbound(projects, { offset, since }) {
   const me = machine().name;
   const end = store.readFrom(0).offset;
   const r = offset == null ? { msgs: [], offset: end } : store.readFrom(offset);
+  let room = MAX_FILES;
+  // Petits fichiers de la discussion : ils traversent. Les autres restent sur leur machine, et le message le dit.
+  const pack = (m) => {
+    const blobs = [], left = [];
+    for (const f of m.files || []) {
+      let size = Infinity;
+      try { if (store.isAttachment(f)) size = fs.statSync(f).size; } catch { /* fichier supprimé */ }
+      if (size > room) { left.push(f); continue; }
+      room -= size;
+      blobs.push({ name: shownName(f), data: fs.readFileSync(f).toString("base64") });
+    }
+    return { ...(blobs.length ? { blobs } : {}), ...(left.length ? { text: `${m.text}\n\n(${left.length} fichier(s) joint(s) restés sur la machine ${me})` } : {}) };
+  };
   const msgs = r.msgs.filter((m) => !m.rid && projects.includes(m.project) && m.type !== "team").map((m) => ({
     rid: m.id, ts: m.ts, project: m.project, from: outUser(m.from, me), to: m.to.map((t) => outUser(t, me)), type: m.type, text: m.text,
     ...(m.reply_to ? { reply_to: localToRid.get(m.reply_to) || m.reply_to } : {}), ...(m.skills ? { skills: m.skills } : {}),
     ...(m.options ? { options: m.options } : {}), ...(m.auto ? { auto: true } : {}),
     ...(m.btw ? { btw: true } : {}), ...(m.quiet ? { quiet: m.quiet.map((q) => outUser(q, me)) } : {}),
-    ...(m.files?.length ? { text: `${m.text}\n\n(${m.files.length} fichier(s) joint(s) restés sur la machine ${me})` } : {}),
+    ...(m.on ? { on: localToRid.get(m.on) || m.on } : {}), ...(m.off ? { off: true } : {}), ...(m.advice ? { advice: true } : {}), ...(Number.isInteger(m.choice) ? { choice: m.choice } : {}),
+    ...(m.until ? { until: m.until } : {}), ...(m.wake ? { wake: m.wake.map((w) => outUser(w, me)) } : {}), ...pack(m),
   }));
   const agents = store.agents().filter((a) => !a.remote && projects.includes(a.project)).map((a) => ({
     name: a.name, project: a.project, role: a.role || "", stack: a.stack || "", status: a.status, now: a.now || "", engine: a.engine || "claude", lead: !!a.lead,
+    label: a.label || "", color: a.color || "", look: a.look || "",
   }));
   const tasks = [], notes = [];
   let maxTask = since?.tasks || "", maxNote = since?.notes || "";
@@ -148,10 +165,12 @@ function ingest(peer, projects, ev) {
     const cur = store.agent(n);
     if (cur && !cur.remote) continue; // un agent local porte déjà ce nom
     store.upsertAgent(n, { remote: peer, project: a.project, role: clip(a.role, 300), stack: clip(a.stack, 120), remoteStatus: clip(a.status, 20),
-      now: clip(a.now, 200), engine: clip(a.engine, 20), lead: !!a.lead, hosted: false, remoteSeen: Date.now(), stateSince: Date.now() });
+      now: clip(a.now, 200), engine: clip(a.engine, 20), lead: !!a.lead, label: clip(a.label, 40), color: /^\d{1,3}$/.test(a.color) ? a.color : "", look: /^[a-z0-9-]{0,60}$/.test(a.look) ? a.look : "", hosted: false, remoteSeen: Date.now(), stateSince: Date.now() });
   }
   for (const m of (ev.msgs || []).slice(0, 2000)) {
     if (!ok(m.project) || !m.rid || ridToLocal.has(m.rid)) continue;
+    const files = [];
+    for (const b of (Array.isArray(m.blobs) ? m.blobs : []).slice(0, 10)) try { files.push(store.saveAttachment(clip(b.name, 120), Buffer.from(String(b.data || ""), "base64"))); } catch { /* type refusé */ }
     const msg = store.receive({
       ts: clip(m.ts, 40), project: m.project, from: inUser(name(m.from), me, peer), to: [].concat(m.to || []).slice(0, 50).map((t) => inUser(name(t), me, peer)),
       type: TYPES.has(m.type) ? m.type : "info", text: clip(m.text, 50_000), rid: m.rid, origin: peer,
@@ -159,6 +178,8 @@ function ingest(peer, projects, ev) {
       ...(Array.isArray(m.skills) ? { skills: m.skills.slice(0, 10).map((s) => clip(s, 80)) } : {}),
       ...(Array.isArray(m.options) ? { options: store.cleanChoices(m.options) } : {}), ...(m.auto ? { auto: true } : {}),
       ...(m.btw ? { btw: true } : {}), ...(Array.isArray(m.quiet) ? { quiet: m.quiet.slice(0, 50).map((q) => inUser(name(q), me, peer)) } : {}),
+      ...(m.on ? { on: ridToLocal.get(m.on) || m.on } : {}), ...(m.off ? { off: true } : {}), ...(m.advice ? { advice: true } : {}), ...(Number.isInteger(m.choice) ? { choice: m.choice } : {}),
+      ...(m.until ? { until: clip(m.until, 40) } : {}), ...(Array.isArray(m.wake) ? { wake: m.wake.slice(0, 50).map((w) => inUser(name(w), me, peer)) } : {}), ...(files.length ? { files } : {}),
     });
     ridToLocal.set(m.rid, msg.id); localToRid.set(msg.id, m.rid);
   }

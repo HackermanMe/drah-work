@@ -37,6 +37,7 @@ const START_GRACE_MS = 45_000; // au démarrage, le serveur MCP peut mettre quel
 const started = Date.now();
 let name = null;
 let offlineSince = null;
+let read = null; // taille du journal et présence au dernier passage : rien de neuf, rien à relire
 
 const waiterFile = (n) => path.join(store.WAITERS, `${n}.pid`);
 const stillMine = () => { try { return Number(fs.readFileSync(waiterFile(name), "utf8")) === process.pid; } catch { return false; } };
@@ -60,7 +61,7 @@ if (input.hook_event_name === "Stop") { const me = findMe(); if (me) store.setSt
 
 for (;;) {
   try {
-    const me = findMe();
+    const me = name ? store.agent(name) : findMe();
     if (name && !me) process.exit(0); // agent oublié entre-temps
     if (me && !name) {
       name = me.name;
@@ -74,12 +75,13 @@ for (;;) {
       if (me.hosted) process.exit(0); // agent hébergé : le démon lui livre ses messages
       if (me.online) {
         offlineSince = null;
-        const msgs = store.unread(name);
-        if (store.shouldWake(msgs)) {
+        const size = store.logSize(), msgs = read === size ? [] : store.unread(name);
+        read = size;
+        if (store.shouldWake(msgs, name)) {
           store.markRead(name, msgs.map((m) => m.id));
           wake(`Nouveau(x) message(s) pour toi, agent « ${name} » :\n\n${store.formatDelivery(name, msgs)}`);
         }
-      } else if (Date.now() - started > START_GRACE_MS) {
+      } else if ((read = null, Date.now() - started > START_GRACE_MS)) {
         // Serveur MCP absent : session fermée ou bridge déconnecté. Ne rien consommer, s'arrêter.
         offlineSince ??= Date.now();
         if (Date.now() - offlineSince > 30_000) process.exit(0);

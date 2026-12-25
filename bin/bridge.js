@@ -239,7 +239,7 @@ switch (cmd) {
     break;
   }
   case "log":
-    console.log(store.allMessages().slice(-(Number(rest[0]) || 20)).map((m) => `${m.project ? `[${m.project}] ` : ""}${store.fmt(m)}`).join("\n\n") || "Aucun message.");
+    console.log(store.allMessages().filter(store.isTalk).slice(-(Number(rest[0]) || 20)).map((m) => `${m.project ? `[${m.project}] ` : ""}${store.fmt(m)}`).join("\n\n") || "Aucun message.");
     break;
   case "agents": {
     const all = store.agents();

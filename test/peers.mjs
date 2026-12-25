@@ -73,6 +73,22 @@ try {
   await new Promise((r) => setTimeout(r, 1200));
   assert.equal(run(A, `return store.noteGet("shop", "api-contract");`), run(B, `return store.noteGet("shop", "api-contract");`), "pas d'écho : les deux copies convergent");
 
+  // Réaction, fichier et vote d'une machine à l'autre : rattachés au bon message, clos une seule fois, par la machine qui a ouvert le vote.
+  run(A, `return store.react({ from: "user", on: ${got.id}, emoji: "👍" });`);
+  const like = await until("réaction reçue", () => run(B, `return store.allMessages().find((m) => m.type === "react") || null;`));
+  assert.deepEqual([like.on, like.from, run(B, `return store.shouldWake(store.unread("front").filter((m) => m.type === "react"), "front");`)], [q.id, "user@bureau", false]);
+  run(B, `const f = store.saveAttachment("Écran d'accueil.png", Buffer.from("image")); return store.send({ from: "front", to: ["back"], text: "Voici l'écran", type: "done", project: "shop", files: [f] });`);
+  const pic = await until("fichier reçu", () => run(A, `const fs = await import("node:fs"); const m = store.allMessages().find((x) => /Voici l'écran/.test(x.text)); return m?.files?.length ? { name: store.shownName(m.files[0]), data: fs.readFileSync(m.files[0], "utf8"), here: store.isAttachment(m.files[0]) } : null;`));
+  assert.deepEqual(pic, { name: "Ecran-d-accueil.png", data: "image", here: true });
+  const VOTES = pathToFileURL(path.join(ROOT, "src", "votes.js")).href;
+  const vote = run(A, `const votes = await import(${JSON.stringify(VOTES)}); return votes.open({ from: "back", project: "shop", question: "Pagination ?", options: ["Curseur", "Page"], voters: ["front"] });`);
+  const seen = await until("vote reçu", () => run(B, `return store.unread("front").find((m) => m.type === "vote") || null;`));
+  run(B, `const votes = await import(${JSON.stringify(VOTES)}); return votes.cast({ from: "front", id: ${seen.id}, choice: 2, why: "Plus simple" });`);
+  const end = await until("résultat", () => run(A, `return store.allMessages().find((m) => m.type === "verdict") || null;`));
+  assert.deepEqual([end.on, end.choice, end.wake], [vote.id, 0, ["back"]], "égalité : le choix de l'auteur");
+  assert.equal((await until("résultat des deux côtés", () => run(B, `return store.allMessages().find((m) => m.type === "verdict") || null;`))).on, seen.id);
+  assert.equal(run(A, `return store.allMessages().filter((m) => m.type === "verdict").length;`), 1);
+
   // Un projet non partagé ne traverse pas.
   run(A, `return store.send({ from: "back", to: ["front"], text: "secret", project: "prive" });`);
   await new Promise((r) => setTimeout(r, 1000));

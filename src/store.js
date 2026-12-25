@@ -5,6 +5,8 @@ import path from "node:path";
 import * as scope from "./scope.js";
 import { diff, snapshot, tally } from "./git.js";
 
+export { ATTACHMENTS, MAX_ATTACHMENT, saveAttachment, isAttachment, shareFile, shownName } from "./files.js";
+
 export const DIR = process.env.BRIDGE_DIR || path.join(os.homedir(), ".agent-bridge");
 const LOG = path.join(DIR, "messages.jsonl");
 const AGENTS = path.join(DIR, "agents");
@@ -16,6 +18,7 @@ const PROJECTS = path.join(DIR, "projects.json");
 for (const d of [DIR, AGENTS, CURSORS, NOTES, TASKS, WAITERS]) fs.mkdirSync(d, { recursive: true });
 
 export const REVIEWER = "relecteur"; // expéditeur des relectures automatiques : ce n'est pas un agent
+export const SYSTEM = "bridge"; // expéditeur des messages du bridge lui-même (résultat d'un vote, rappel)
 
 const HEARTBEAT_STALE_MS = 60_000;
 const LOOP_WINDOW_MS = 10 * 60_000;
@@ -26,7 +29,7 @@ const LOOP_MAX = 60;
 export const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const BUSY = new Set(["EPERM", "EBUSY", "EACCES"]);
 
-const readJson = (f, fallback) => {
+export const readJson = (f, fallback) => {
   for (let i = 0; i < 20; i++) {
     try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) {
       if (e.code === "ENOENT") return fallback;
@@ -37,7 +40,15 @@ const readJson = (f, fallback) => {
   }
   throw new Error(`Fichier illisible : ${f}`);
 };
-const readJsonOrNull = (f) => { try { return readJson(f, null); } catch { return null; } };
+// Lecture seule, relue uniquement si le fichier a changé : l'état de l'équipe est recalculé souvent, ses fichiers bougent peu.
+const seen = new Map();
+function peek(f, fallback) {
+  let sig;
+  try { const s = fs.statSync(f); sig = `${s.mtimeMs}:${s.size}:${s.ino}`; } catch { seen.delete(f); return fallback; }
+  if (seen.get(f)?.sig !== sig) seen.set(f, { sig, v: readJson(f, fallback) });
+  return seen.get(f).v;
+}
+const peekOrNull = (f) => { try { return peek(f, null); } catch { return null; } };
 
 const writeJson = (f, v) => {
   const tmp = `${f}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
@@ -68,7 +79,7 @@ function withLock(file, fn) {
   try { return fn(); } finally { fs.rmSync(lock, { force: true }); }
 }
 
-const mutate = (file, fallback, fn, read = readJson) => withLock(file, () => {
+export const mutate = (file, fallback, fn, read = readJson) => withLock(file, () => {
   const data = read(file, fallback);
   const out = fn(data);
   writeJson(file, data);
@@ -109,11 +120,13 @@ function withStatus(a, projs) {
 export function agents() {
   const projs = projects();
   return fs.readdirSync(AGENTS).filter((f) => f.endsWith(".json"))
-    .map((f) => readJsonOrNull(path.join(AGENTS, f))).filter(Boolean)
+    .map((f) => peekOrNull(path.join(AGENTS, f))).filter(Boolean)
     .map((a) => withStatus(a, projs));
 }
 
-export const agent = (name) => agents().find((a) => a.name === name) || null;
+// Fiche d'un seul agent : ne relit pas toute l'équipe. card : brute, sans état ni projet.
+export const card = (name) => { const a = /^[\w-]+$/.test(name || "") ? peekOrNull(path.join(AGENTS, `${name}.json`)) : null; return a?.name === name ? a : null; };
+export const agent = (name) => { const a = card(name); return a && withStatus(a, projects()); };
 export const agentByCwd = (cwd) => agents().filter((a) => samePath(a.cwd, cwd)).sort((a, b) => a.name.length - b.name.length)[0] || null;
 
 // Nom stable par dossier : nom du dossier, préfixé du parent si un autre dossier porte déjà ce nom.
@@ -123,7 +136,7 @@ export function resolveName(cwd) {
   if (mine) return mine.name;
   const all = agents();
   const base = slug(path.basename(cwd));
-  const taken = (n) => ["user", "all", "tous", "moi", REVIEWER].includes(n) || all.some((a) => a.name === n);
+  const taken = (n) => ["user", "all", "tous", "moi", REVIEWER, SYSTEM].includes(n) || all.some((a) => a.name === n);
   if (!taken(base)) return base;
   const withParent = `${slug(path.basename(path.dirname(cwd)))}-${base}`;
   if (!taken(withParent)) return withParent;
@@ -176,7 +189,7 @@ export function forgetAgent(name) {
 
 // ---------- Projets (équipes) ----------
 
-export const projects = () => readJson(PROJECTS, {});
+export const projects = () => peek(PROJECTS, {});
 
 export function projectOf(cwd, projs = projects()) {
   if (!cwd) return null;
@@ -195,7 +208,10 @@ export function updateProject(project, patch) {
   const p = slug(project);
   return mutate(PROJECTS, {}, (all) => (all[p] ? { ...Object.assign(all[p], patch) } : null));
 }
-export const projectInfo = (project) => { const { label = "", color = "", icon = "", instructions = "", review = "" } = projects()[project] || {}; return { label, color, icon, instructions, review }; };
+export const projectInfo = (project, all = projects()) => {
+  const { label = "", color = "", icon = "", instructions = "", review = "", mood = "", votes = "auto" } = all[project] || {};
+  return { label, color, icon, instructions, review, mood, votes };
+};
 
 // Un dossier n'appartient qu'à un projet à la fois.
 export function joinProject(project, cwd) {
@@ -271,7 +287,16 @@ export function readFrom(offset = 0) {
   return { msgs, offset: offset + end + 1 };
 }
 
-export const allMessages = () => readFrom(0).msgs;
+export const logSize = () => { try { return fs.statSync(LOG).size; } catch { return 0; } };
+
+// Journal complet, gardé en mémoire : seules les nouvelles lignes sont relues.
+let log = { offset: 0, msgs: [] };
+export function allMessages() {
+  if (logSize() < log.offset) log = { offset: 0, msgs: [] }; // journal remplacé
+  const r = readFrom(log.offset);
+  log = { offset: r.offset, msgs: r.msgs.length ? log.msgs.concat(r.msgs) : log.msgs };
+  return log.msgs;
+}
 
 let lastId = 0;
 const nextId = () => (lastId = Math.max(Date.now() * 1000 + Math.floor(Math.random() * 1000), lastId + 1));
@@ -290,13 +315,37 @@ export function mentionsIn(text, project) {
 }
 
 // quiet : destinataires déjà servis autrement (réponse /btw rendue directement) — visibles dans le fil, sans réveil.
-export function send({ from, to, text, type = "request", reply_to = null, skills = [], files = [], project = null, quiet = [], btw = false, by = null, options = [], auto = false }) {
-  const recipients = [...new Set([...[].concat(to || []), ...(quiet.length ? [] : mentionsIn(text, project))])].filter((t) => t && t !== from);
+// wake : seuls ces destinataires sont réveillés, les autres liront le message à leur prochain tour.
+const MORE = ["on", "off", "choice", "until", "wake", "voice", "advice"];
+export function send({ from, to, text, type = "request", reply_to = null, skills = [], files = [], project = null, quiet = [], btw = false, by = null, options = [], auto = false, ...more }) {
+  const recipients = [...new Set([...[].concat(to || []), ...(quiet.length || !isTalk({ type }) || type === "vote" ? [] : mentionsIn(text, project))])].filter((t) => t && t !== from);
   const msg = { id: nextId(), ts: new Date().toISOString(), project, from, to: recipients, type, text,
     ...(reply_to ? { reply_to } : {}), ...(skills.length ? { skills } : {}), ...(files.length ? { files } : {}),
-    ...(quiet.length ? { quiet } : {}), ...(btw ? { btw } : {}), ...(by ? { by } : {}), ...(options.length ? { options } : {}), ...(auto ? { auto } : {}) };
+    ...(quiet.length ? { quiet } : {}), ...(btw ? { btw } : {}), ...(by ? { by } : {}), ...(options.length ? { options } : {}), ...(auto ? { auto } : {}),
+    ...Object.fromEntries(MORE.filter((k) => more[k] != null).map((k) => [k, more[k]])) };
   fs.appendFileSync(LOG, JSON.stringify(msg) + "\n");
   return msg;
+}
+
+// Gestes attachés à un message (réaction, bulletin, résultat de vote) : ce ne sont pas des messages de la conversation.
+export const isTalk = (m) => !["react", "ballot", "verdict"].includes(m.type);
+
+// ---------- Réactions ----------
+
+const EMOJI = /^(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}[\uFE0F\u{1F3FB}-\u{1F3FF}]*(?:\u200D\p{Extended_Pictographic}[\uFE0F\u{1F3FB}-\u{1F3FF}]*)*)$/u;
+
+export const isEmoji = (s) => EMOJI.test(s || "");
+
+// Réagit à un message. L'auteur le voit à son prochain tour, personne n'est réveillé.
+// toggle : un deuxième clic retire la réaction (interface) ; sans lui, réagir deux fois ne fait rien (agents).
+export function react({ from, on, emoji, toggle = false, by = null }) {
+  const all = allMessages(), m = all.find((x) => x.id === Number(on));
+  if (!m || !isTalk(m)) throw new Error("Message introuvable.");
+  if (!isEmoji(emoji)) throw new Error("Une réaction est un seul émoji.");
+  const last = all.findLast((x) => x.type === "react" && x.on === m.id && x.from === from && x.text === emoji);
+  const active = !!last && !last.off;
+  if (active && !toggle) return last;
+  return send({ from, to: [m.from], type: "react", text: emoji, on: m.id, project: m.project, wake: [], by, ...(active ? { off: true } : {}) });
 }
 
 // Réponses proposées avec une question à l'utilisateur : libellés courts, une seule recommandée, en premier.
@@ -315,7 +364,7 @@ export function cleanChoices(list) {
 // Une tâche assignée ou un contrat modifié part en ton nom (auto) mais ne répond à rien.
 export function isOpenQuestion(m, all = allMessages()) {
   const asks = (id) => all.some((x) => x.id === id && x.type === "help");
-  return m?.type === "help" && !all.some((r) => r.id > m.id && r.from === "user" && !r.auto && (r.reply_to === m.id || (r.to.includes(m.from) && !asks(r.reply_to))));
+  return m?.type === "help" && !all.some((r) => r.id > m.id && r.from === "user" && !r.auto && isTalk(r) && (r.reply_to === m.id || (r.to.includes(m.from) && !asks(r.reply_to))));
 }
 
 // Message reçu d'une autre machine : nouvel id local (les curseurs de livraison avancent par id), rid = id d'origine.
@@ -328,7 +377,7 @@ export function receive(m) {
 // Garde-fou anti-boucle : trop de messages entre agents sans intervention humaine.
 export function loopGuard(project) {
   const since = Date.now() - LOOP_WINDOW_MS;
-  const recent = allMessages().filter((m) => m.project === project && Date.parse(m.ts) > since);
+  const recent = allMessages().filter((m) => m.project === project && isTalk(m) && Date.parse(m.ts) > since);
   const lastUser = recent.findLastIndex((m) => m.from === "user");
   return recent.slice(lastUser + 1).length >= LOOP_MAX;
 }
@@ -342,13 +391,13 @@ const cursors = new Map(); // dernière version lue : secours si le fichier est 
 
 export function cursor(name) {
   let c;
-  try { c = readJson(cursorFile(name), null); } catch (e) {
+  try { c = peek(cursorFile(name), null); } catch (e) {
     if (cursors.has(name)) return cursors.get(name);
     if (!/corrompu/.test(e.message)) throw e;
     c = { since: Date.now() * 1000 }; // curseur perdu : on repart de maintenant plutôt que de tout relivrer
   }
   // Nouvel agent : on lui livre tout ce qui lui a été adressé depuis sa création (pas l'historique d'avant).
-  const born = Date.parse(readJsonOrNull(path.join(AGENTS, `${name}.json`))?.created || "") || Date.now();
+  const born = Date.parse(card(name)?.created || "") || Date.now();
   const cur = c ? { since: c.since || c.last || 0, ctx: c.ctx || c.since || 0, done: new Set(c.done || []) }
     : { since: born * 1000 - 1, ctx: born * 1000 - 1, done: new Set() };
   cursors.set(name, cur);
@@ -373,9 +422,15 @@ export function unread(name, msgs = allMessages()) {
 }
 
 // Messages qui justifient de réveiller un agent (un tour LLM complet). Les autres (done, info) attendent son prochain tour.
-const URGENT = new Set(["request", "question", "answer", "bug", "help"]);
-export const isUrgent = (m) => m.from === "user" || m.btw || URGENT.has(m.type);
-export const shouldWake = (msgs) => msgs.some(isUrgent);
+const URGENT = new Set(["request", "question", "answer", "bug", "help", "vote", "verdict"]);
+export const isUrgent = (m, name) => (m.wake ? m.wake.includes(name) : m.from === "user" || m.btw || URGENT.has(m.type));
+export const shouldWake = (msgs, name) => msgs.some((m) => isUrgent(m, name));
+
+// Messages récents qu'un agent n'a pas encore lus : coches de lecture de l'interface.
+export function waiting(name, msgs = allMessages().slice(-400)) {
+  const c = cursor(name);
+  return msgs.filter((m) => isFor(m, name) && isTalk(m) && m.id > c.since && !c.done.has(m.id)).map((m) => m.id);
+}
 
 function editCursor(name, fn) {
   withLock(cursorFile(name), () => { const c = cursor(name); fn(c); saveCursor(name, c); });
@@ -395,7 +450,7 @@ function groupContext(name, upTo, msgs) {
   const me = agent(name);
   const c = cursor(name);
   const ctx = me?.project
-    ? msgs.filter((m) => m.project === me.project && m.id > c.ctx && m.id < upTo && m.from !== name && !isFor(m, name))
+    ? msgs.filter((m) => m.project === me.project && isTalk(m) && m.id > c.ctx && m.id < upTo && m.from !== name && !isFor(m, name))
     : [];
   editCursor(name, (x) => { x.ctx = Math.max(x.ctx, upTo); });
   return ctx.slice(-6);
@@ -405,25 +460,35 @@ const clip = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
 // Texte livré à un agent (par hook ou channel) : les messages, puis ce qui s'est dit dans le groupe entre-temps.
 export function formatDelivery(name, msgs) {
-  const body = msgs.map((m) => {
+  const body = msgs.filter((m) => m.type !== "react").map((m) => {
     // Réponse à une décision : la question est rappelée, un simple « Oui » se comprend même après un changement de session.
     const asked = m.from === "user" && m.reply_to ? allMessages().find((x) => x.id === m.reply_to && x.type === "help") : null;
     const from = m.from === "user" ? (m.by ? `l'humain ${m.by}` : "l'utilisateur (humain)") : m.from;
     const extra = [m.reply_to && `réponse à ton message #${m.reply_to}${asked ? ` « ${clip(asked.text.replace(/\s+/g, " "), 160)} »` : ""}`, m.skills?.length && `skills à utiliser : ${m.skills.join(", ")}`,
-      m.files?.length && `fichiers joints (ouvre-les avec l'outil Read, les images s'affichent) : ${m.files.join(", ")}`,
+      m.voice && "note vocale transcrite automatiquement : un mot peut être mal reconnu", m.files?.length && `fichiers joints (ouvre-les avec l'outil Read, les images s'affichent) : ${m.files.join(", ")}`,
       m.to.length > 1 && `aussi envoyé à : ${m.to.filter((t) => t !== name).join(", ")}`]
       .filter(Boolean).join(" ; ");
     const urgent = m.btw && m.type === "question"
       ? `\n→ Question rapide (/btw) qui bloque ${m.from} : réponds-lui TOUT DE SUITE avec bridge_send(to="${m.from}", type="answer", reply_to=${m.id}), même si tu es en plein travail, puis reprends ta tâche. Si tu ne sais pas, dis-le.`
       : "";
+    if (m.type === "vote") return `Vote #${m.id} demandé par ${m.from} : ${m.text}\n${m.options.map((o, i) => `${i + 1}. ${o.label}${o.detail ? ` — ${o.detail}` : ""}${i ? "" : ` (choix de ${m.from})`}`).join("\n")}\n→ Vote maintenant avec bridge_vote(id=${m.id}, choice=<numéro>, why="une phrase"), puis reprends ton travail.`;
     return `Message #${m.id} de ${from} (${m.type}${extra ? ` ; ${extra}` : ""}) :\n${m.text}${urgent}`;
   }).join("\n\n");
+  const reacts = reactionsText(msgs.filter((m) => m.type === "react"));
   // Contexte du groupe : désactivé par défaut (coûteux en tokens), BRIDGE_GROUP_CONTEXT=1 pour le réactiver.
   const ctx = process.env.BRIDGE_GROUP_CONTEXT === "1" ? groupContext(name, Math.max(...msgs.map((m) => m.id)), allMessages()) : [];
   const context = ctx.length
     ? `\n\nEntre-temps dans le groupe (pour info, ne réponds pas sauf si ça te concerne) :\n${ctx.map((m) => `- ${m.from} → ${m.to.join(", ") || "?"} : ${clip(m.text.replace(/\s+/g, " "), 220)}`).join("\n")}`
     : "";
-  return body + context;
+  return [body, reacts].filter(Boolean).join("\n\n") + context;
+}
+
+// « Réactions à tes messages : 👍 de l'utilisateur sur « Le contrat est prêt… » ». Une réaction aussitôt retirée est oubliée.
+function reactionsText(list) {
+  const kept = list.filter((m, i) => !m.off && !list.slice(i + 1).some((x) => x.off && x.on === m.on && x.from === m.from && x.text === m.text));
+  if (!kept.length) return "";
+  const about = (id) => clip((allMessages().find((x) => x.id === id)?.text || "").replace(/\s+/g, " "), 60);
+  return `Réactions à tes messages (rien à répondre) : ${kept.map((m) => `${m.text} de ${m.from === "user" ? "l'utilisateur" : m.from} sur « ${about(m.on)} »`).join(" ; ")}`;
 }
 
 // ---------- Tâches partagées par projet ----------
@@ -555,11 +620,56 @@ export const noteGet = (project, key) => {
 export function noteSet(project, key, content, by = null) {
   const d = notesDir(project);
   fs.mkdirSync(d, { recursive: true });
-  const k = slug(key);
+  const k = slug(key), before = noteGet(project, k);
+  if (before === content) return k; // rien n'a changé : ni nouvelle version, ni agent prévenu
+  const v = noteVersion(project, k);
+  if (before !== null) archive(project, k, v || 1, before);
   fs.writeFileSync(path.join(d, `${k}.md`), content);
-  mutate(path.join(d, "_meta.json"), {}, (meta) => { meta[k] = { by, at: new Date().toISOString(), v: (meta[k]?.v || 0) + 1 }; });
+  mutate(path.join(d, "_meta.json"), {}, (meta) => { meta[k] = { by, at: new Date().toISOString(), v: v + 1 }; });
   return k;
 }
+
+// Versions précédentes d'un contrat : les 20 dernières.
+const historyDir = (project, k) => path.join(notesDir(project), "_versions", k);
+const versions = (project, k) => { try { return fs.readdirSync(historyDir(project, k)).map((f) => parseInt(f, 10)).filter(Boolean).sort((x, y) => x - y); } catch { return []; } };
+function archive(project, k, v, content) {
+  fs.mkdirSync(historyDir(project, k), { recursive: true });
+  fs.writeFileSync(path.join(historyDir(project, k), `${v}.md`), content);
+  for (const old of versions(project, k).slice(0, -20)) fs.rmSync(path.join(historyDir(project, k), `${old}.md`), { force: true });
+}
+
+// Ce qui a changé dans un contrat entre une version (la précédente par défaut) et l'actuelle, ligne par ligne.
+export function noteDiff(project, key, from = null) {
+  const k = slug(key), now = noteGet(project, k), list = versions(project, k), base = from ? Number(from) : list.at(-1);
+  if (now === null) return null;
+  let old = "";
+  try { old = fs.readFileSync(path.join(historyDir(project, k), `${base}.md`), "utf8"); } catch { /* première version : tout est nouveau */ }
+  return { key: k, v: noteVersion(project, k), from: list.includes(base) ? base : 0, versions: list, lines: lineDiff(old, now) };
+}
+
+// Plus longue suite commune, lignes identiques du début et de la fin mises de côté.
+export function lineDiff(a, b) {
+  const x = a ? a.split("\n") : [], y = b ? b.split("\n") : [], head = [], tail = [];
+  while (x.length && y.length && x[0] === y[0]) { head.push([" ", x.shift()]); y.shift(); }
+  while (x.length && y.length && x.at(-1) === y.at(-1)) { tail.unshift([" ", x.pop()]); y.pop(); }
+  if (x.length * y.length > 4e6) return [...head, ...x.map((s) => ["-", s]), ...y.map((s) => ["+", s]), ...tail];
+  const w = y.length + 1, len = new Uint32Array((x.length + 1) * w), mid = [];
+  for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--)
+    len[i * w + j] = x[i] === y[j] ? len[(i + 1) * w + j + 1] + 1 : Math.max(len[(i + 1) * w + j], len[i * w + j + 1]);
+  let i = 0, j = 0;
+  while (i < x.length || j < y.length) {
+    if (i < x.length && j < y.length && x[i] === y[j]) { mid.push([" ", x[i++]]); j++; }
+    else if (i < x.length && (j >= y.length || len[(i + 1) * w + j] >= len[i * w + j + 1])) mid.push(["-", x[i++]]);
+    else mid.push(["+", y[j++]]);
+  }
+  return [...head, ...mid, ...tail];
+}
+
+// Lignes modifiées et leur contexte immédiat, comme un diff.
+const patchText = (lines, around = 2) => {
+  const keep = lines.map((_, i) => lines.slice(Math.max(0, i - around), i + around + 1).some(([s]) => s !== " "));
+  return lines.map(([s, l], i) => (keep[i] ? `${s}${l}` : keep[i - 1] ? "…" : null)).filter((l) => l !== null).join("\n");
+};
 
 // Résultat de la dernière vérification du contrat. Une nouvelle version du contrat l'efface.
 export const noteCheck = (project, key, check) => mutate(path.join(notesDir(project), "_meta.json"), {}, (meta) => { if (meta[slug(key)]) meta[slug(key)].check = check; });
@@ -579,7 +689,12 @@ export function notifyContractChange(project, key, by) {
   const k = slug(key);
   // Une tâche encore en attente recevra le contrat à jour quand elle démarrera : inutile de réveiller son agent.
   const who = [...new Set(tasks(project).filter((t) => t.contract === k && t.status !== "done" && t.assignee && t.assignee !== by && !openDeps(project, t).length).map((t) => t.assignee))];
-  if (who.length) send({ from: by || "bridge", to: who, type: "request", auto: true, project, text: `Le contrat a changé. Adapte ton travail.\n\n${contractText(project, k)}` });
+  if (!who.length || noteMeta(project)[k]?.told === noteVersion(project, k)) return [];
+  mutate(path.join(notesDir(project), "_meta.json"), {}, (meta) => { if (meta[k]) meta[k].told = meta[k].v; });
+  // Seules les lignes modifiées sont envoyées quand c'est nettement plus court que le contrat entier.
+  const full = contractText(project, k), d = noteDiff(project, k), patch = d?.from ? patchText(d.lines) : "";
+  const short = patch && patch.length < full.length * 0.6;
+  send({ from: by || SYSTEM, to: who, type: "request", auto: true, project, text: `Le contrat a changé. Adapte ton travail.\n\n${short ? `Contrat « ${k} » v${d.v}, lignes modifiées depuis la v${d.from} (en entier : bridge_note get ${k}) :\n\`\`\`diff\n${patch}\n\`\`\`` : full}` });
   return who;
 }
 
@@ -589,9 +704,10 @@ export const noteMeta = (project) => readJson(path.join(notesDir(project), "_met
 export function noteReplace(project, key, content, { by = null, at, v = 1 }) {
   const d = notesDir(project);
   const k = slug(key);
-  const cur = noteMeta(project)[k];
+  const cur = noteMeta(project)[k], before = noteGet(project, k);
   if (cur && (cur.at || "") >= (at || "")) return false;
   fs.mkdirSync(d, { recursive: true });
+  if (before !== null && before !== content) archive(project, k, cur?.v || 1, before);
   fs.writeFileSync(path.join(d, `${k}.md`), content);
   mutate(path.join(d, "_meta.json"), {}, (meta) => { meta[k] = { by, at, v }; });
   return true;
@@ -599,6 +715,7 @@ export function noteReplace(project, key, content, { by = null, at, v = 1 }) {
 
 export function noteDelete(project, key) {
   fs.rmSync(path.join(notesDir(project), `${slug(key)}.md`), { force: true });
+  fs.rmSync(historyDir(project, slug(key)), { recursive: true, force: true });
 }
 
 // ---------- Activité des agents hébergés (ce qu'ils font en direct) ----------
@@ -607,9 +724,14 @@ const ACTIVITY = path.join(DIR, "activity");
 fs.mkdirSync(ACTIVITY, { recursive: true });
 export const LEADS = path.join(DIR, "leads");
 
+const ACTIVITY_MAX = 1_500_000;
+// Un fichier entier écrit par un agent n'a pas sa place dans le journal : seul le début est gardé.
+const brief = (v) => (typeof v === "string" ? clip(v, 1500) : Array.isArray(v) ? v.slice(0, 20).map(brief) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, brief(x)])) : v);
 export function logActivity(name, event) {
-  const e = { ts: new Date().toISOString(), agent: name, ...event };
-  fs.appendFileSync(path.join(ACTIVITY, `${name}.jsonl`), JSON.stringify(e) + "\n");
+  const e = { ts: new Date().toISOString(), agent: name, ...event, ...(event.input ? { input: brief(event.input) } : {}) };
+  const file = path.join(ACTIVITY, `${name}.jsonl`);
+  fs.appendFileSync(file, JSON.stringify(e) + "\n");
+  if (fs.statSync(file).size > ACTIVITY_MAX) { const t = fs.readFileSync(file, "utf8").slice(-ACTIVITY_MAX / 3); fs.writeFileSync(file, t.slice(t.indexOf("\n") + 1)); }
   return e;
 }
 
@@ -623,36 +745,17 @@ export function activity(name, limit = 200) {
 // ---------- Réglages de l'interface : valeurs par défaut des nouveaux agents, chef d'équipe, pause automatique ----------
 
 const SETTINGS = path.join(DIR, "settings.json");
-const DEFAULTS = { defaults: { model: "claude-sonnet-5-6", permissionMode: "auto", effort: "", autocompact: 0, light: false }, leadModel: "claude-opus-5-6", reviewModel: "claude-sonnet-5-6", idleMinutes: 0 };
+const DEFAULTS = { defaults: { model: "claude-sonnet-5-6", permissionMode: "auto", effort: "", autocompact: 0, light: false }, leadModel: "claude-opus-5-6", reviewModel: "claude-sonnet-5-6", idleMinutes: 0, awayOnly: false, me: { label: "", look: "", color: "" } };
 export function settings() {
   let s = {};
   try { s = readJson(SETTINGS, {}); } catch { /* fichier corrompu : valeurs par défaut */ }
-  return { ...DEFAULTS, ...s, defaults: { ...DEFAULTS.defaults, ...s.defaults } };
+  return { ...DEFAULTS, ...s, defaults: { ...DEFAULTS.defaults, ...s.defaults }, me: { ...DEFAULTS.me, ...s.me } };
 }
 export function saveSettings(patch) {
   const cur = settings();
-  writeJson(SETTINGS, { ...cur, ...patch, defaults: { ...cur.defaults, ...patch.defaults } });
+  writeJson(SETTINGS, { ...cur, ...patch, defaults: { ...cur.defaults, ...patch.defaults }, me: { ...cur.me, ...patch.me } });
   return settings();
 }
-
-// ---------- Pièces jointes (captures d'écran collées dans l'interface ou envoyées sur Telegram) ----------
-
-export const ATTACHMENTS = path.join(DIR, "attachments");
-const ATTACH_EXT = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf", ".txt", ".log", ".json", ".md", ".csv"]);
-export const MAX_ATTACHMENT = 15 * 1024 * 1024;
-
-export function saveAttachment(name, buffer) {
-  fs.mkdirSync(ATTACHMENTS, { recursive: true });
-  const ext = path.extname(name || "").toLowerCase() || ".png";
-  if (!ATTACH_EXT.has(ext)) throw new Error(`Type de fichier non accepté : ${ext}`);
-  if (buffer.length > MAX_ATTACHMENT) throw new Error("Fichier trop gros (15 Mo max).");
-  const base = slug(path.basename(name || "capture", ext)).slice(0, 40) || "capture";
-  const file = path.join(ATTACHMENTS, `${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}-${base}-${Math.random().toString(36).slice(2, 6)}${ext}`);
-  fs.writeFileSync(file, buffer);
-  return file;
-}
-
-export const isAttachment = (p) => !!p && path.resolve(p).toLowerCase().startsWith(path.resolve(ATTACHMENTS).toLowerCase() + path.sep);
 
 // ---------- Affichage ----------
 

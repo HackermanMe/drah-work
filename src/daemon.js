@@ -7,6 +7,9 @@ import { startHub, HUB_URL } from "./hub.js";
 import { startTelegram } from "./telegram.js";
 import * as peers from "./peers.js";
 import * as review from "./review.js";
+import * as votes from "./votes.js";
+import * as later from "./later.js";
+import { changes } from "./watch.js";
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 process.on("uncaughtException", (e) => log("[uncaught]", e?.stack || e));
@@ -25,6 +28,7 @@ fs.writeFileSync(path.join(store.DIR, "daemon.pid"), String(process.pid));
 runtime.startDelivery();
 review.start();
 peers.start();
+changes.on("change", () => { try { votes.tick(); later.tick(); } catch (e) { log("[votes]", e.message); } });
 if (!process.env.BRIDGE_NO_TELEGRAM) startTelegram();
 log(`Agent Bridge prêt sur ${HUB_URL}`);
 

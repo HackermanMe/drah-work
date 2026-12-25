@@ -6,6 +6,8 @@ import path from "node:path";
 import crypto from "node:crypto";
 import * as store from "./store.js";
 import * as approvals from "./approvals.js";
+import * as presence from "./presence.js";
+import { isImage, shownName } from "./files.js";
 
 const CFG = path.join(store.DIR, "telegram.json");
 const BASE = process.env.BRIDGE_TELEGRAM_API || "https://api.telegram.org";
@@ -20,6 +22,17 @@ async function call(token, method, body, timeoutMs = 35_000) {
   });
   const j = await r.json();
   if (!j.ok) throw new Error(j.description || `Telegram ${method} a échoué`);
+  return j.result;
+}
+
+// Fichier d'un agent : en photo si c'est une image raisonnable, en document sinon.
+async function sendFile(token, chatId, file) {
+  const photo = isImage(file) && fs.statSync(file).size < 9e6, form = new FormData();
+  form.set("chat_id", String(chatId));
+  form.set(photo ? "photo" : "document", new Blob([fs.readFileSync(file)]), shownName(file));
+  const r = await fetch(API(token, photo ? "sendPhoto" : "sendDocument"), { method: "POST", body: form, signal: AbortSignal.timeout(120_000) });
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.description || "Envoi du fichier refusé");
   return j.result;
 }
 
@@ -61,7 +74,7 @@ const followers = (c, agent) => (c.humans || []).filter((h) => (h.follows || [])
 export const disable = () => { try { fs.rmSync(CFG); } catch { /* déjà désactivé */ } };
 export const setMirror = (on) => save({ mirror: on });
 
-const ICON = { bug: "🐞", done: "✅", help: "🙋", question: "❓", answer: "💬", request: "📨", info: "ℹ️" };
+const ICON = { bug: "🐞", done: "✅", help: "🙋", question: "❓", answer: "💬", request: "📨", info: "ℹ️", vote: "🗳️", verdict: "🗳️" };
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -95,6 +108,8 @@ export function startTelegram() {
   let offset = store.readFrom(0).offset;
   let updateId = 0;
   const msgMap = new Map(); // id du message Telegram → message bridge (pour les réponses)
+  const mine = new Map(); // message de l'utilisateur dans le bridge → id du message Telegram (pour les réactions)
+  let held = []; // questions retenues pendant que l'utilisateur est devant l'interface
 
   async function reply(c, text) { try { await call(c.token, "sendMessage", { chat_id: c.chatId, text }); } catch { /* ignoré */ } }
 
@@ -108,8 +123,19 @@ export function startTelegram() {
       const r = store.readFrom(offset);
       offset = r.offset;
       if (!c.token || !c.chatId) return;
-      for (const m of r.msgs) {
-        if (m.from === "user" || !(m.to.includes("user") || (c.mirror && m.project))) continue;
+      let out = r.msgs;
+      if (store.settings().awayOnly) {
+        // Il a tout sous les yeux : seules ses questions restées sans réponse partent, quand il s'absente.
+        if (!presence.away()) { held.push(...out.filter((m) => m.type === "help")); out = out.filter((m) => m.type === "react"); }
+        else if (held.length) { out = [...held.filter((m) => store.isOpenQuestion(m)), ...out]; held = []; }
+      }
+      for (const m of out) {
+        if (m.type === "react" && m.from !== "user" && mine.has(m.on)) {
+          // Émoji refusé par Telegram (liste limitée) : la réaction reste visible dans l'interface.
+          await call(c.token, "setMessageReaction", { chat_id: c.chatId, message_id: mine.get(m.on), reaction: m.off ? [] : [{ type: "emoji", emoji: m.text }] }).catch(() => {});
+          continue;
+        }
+        if (m.from === "user" || m.type === "react" || m.type === "ballot" || !(m.to.includes("user") || (c.mirror && m.project))) continue;
         // Qui mentionner : l'humain à qui l'agent répond, sinon ceux qui suivent cet agent.
         const asked = m.reply_to && m.to.includes("user") ? store.allMessages().find((x) => x.id === m.reply_to && x.by) : null;
         const ping = m.to.includes("user") ? [...new Set([...(asked ? (c.humans || []).filter((h) => h.name === asked.by) : []), ...(asked ? [] : followers(c, m.from))].map(tag))] : [];
@@ -122,7 +148,8 @@ export function startTelegram() {
           const sent = await call(c.token, "sendMessage", { chat_id: c.chatId, parse_mode: "HTML", text: `<b>${esc(head)}</b>\n\n${toHtml(body)}`, ...buttons })
             .catch(() => call(c.token, "sendMessage", { chat_id: c.chatId, text: `${head}\n\n${body}`, ...buttons }));
           msgMap.set(sent.message_id, m);
-          if (msgMap.size > 500) msgMap.delete(msgMap.keys().next().value);
+          for (const f of (m.files || []).filter((x) => store.isAttachment(x) && fs.existsSync(x)).slice(0, 10)) msgMap.set((await sendFile(c.token, c.chatId, f)).message_id, m);
+          while (msgMap.size > 500) msgMap.delete(msgMap.keys().next().value);
         } catch { /* réseau : le message reste visible dans l'interface web */ }
       }
     } catch { /* journal momentanément illisible */ } finally { sending = false; }
@@ -139,6 +166,7 @@ export function startTelegram() {
     if (!msg) return;
     const files = [];
     const human = c.chatId && msg.chat.id === c.chatId ? humanOf(c, msg.from) : null;
+    if (human && (msg.voice || msg.audio || msg.video_note)) return reply(c, "Je ne sais pas écouter un vocal Telegram : utilise la dictée de ton clavier (le micro à côté de la barre d'espace), ou enregistre-le dans l'application Agent Bridge, qui le transcrit.");
     if (human) {
       try {
         if (msg.photo?.length) files.push(await download(c, msg.photo[msg.photo.length - 1].file_id, "capture-telegram.jpg"));
@@ -146,7 +174,7 @@ export function startTelegram() {
       } catch (e) { await reply(c, `✗ Pièce jointe refusée : ${e.message}`); return; }
     }
     // Dans un groupe, les commandes arrivent sous la forme « /start@nom_du_bot ».
-    const text = (msg.text || msg.caption || (files.length ? "Capture jointe." : "")).trim().replace(/^(\/\w+)@\w+/, "$1");
+    const text = (msg.text || msg.caption || (files.length ? "Fichier joint." : "")).trim().replace(/^(\/\w+)@\w+/, "$1");
     if (!text) return;
     const group = msg.chat.type === "group" || msg.chat.type === "supergroup";
     if (!c.chatId) {
@@ -186,6 +214,8 @@ export function startTelegram() {
     const proj = project || store.agent(to[0])?.project || null;
     const type = replied && ["question", "help"].includes(replied.type) ? "answer" : "request";
     const m = store.send({ from: "user", to, text, project: proj, reply_to: replied?.id || null, type, files, by: (c.humans || []).length > 1 ? human.name : null });
+    mine.set(m.id, msg.message_id);
+    if (mine.size > 300) mine.delete(mine.keys().next().value);
     const states = m.to.map((t) => store.agent(t)).filter(Boolean).map((a) => `${a.name} (${store.statusText(a)})`);
     await reply(c, `✓ Envoyé à ${states.join(", ")}`);
   }
