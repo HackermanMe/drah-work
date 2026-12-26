@@ -212,7 +212,7 @@ export function page(t, base) {
 <link rel="apple-touch-icon" href="${base}apple-touch-icon.png">
 <link rel="preload" href="${base}drah.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${base}site.css">
-<script type="module" src="${base}site.js"></script>
+<script defer src="${base}site.js"></script>
 </head>
 <body data-mode="drah">
 <script>if (!matchMedia("(prefers-reduced-motion: reduce)").matches) document.body.dataset.mode = "hard"</script>
