@@ -71,7 +71,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .building { position: relative; }
 .shaft { display: none; position: absolute; z-index: 1; left: 0; top: 0; bottom: 0; width: calc(34 * var(--px)); }
 .cabin { position: sticky; top: calc(50vh - 16 * var(--px)); margin-left: var(--px); width: calc(32 * var(--px)); height: calc(32 * var(--px)); }
-.floor { background: var(--wall, #e6eff0); }
+.floor { position: relative; background: var(--wall, #e6eff0); }
 .floor > * { position: relative; }
 .floor > .wall { position: absolute; left: 0; }
 .chalk { color: #fff6e4; }
@@ -96,8 +96,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .talk-text { display: grid; gap: .875rem; font-size: 1.125rem; color: #d4dcf5; }
 figure { grid-column: 1 / -1; margin-top: 1.75rem; }
 .screen { --line: #56618f; background: #eef2fa; }
-.screen img { width: 100%; height: auto; }
-figcaption { margin-top: 1.125rem; font-size: .9375rem; color: #b9c4e6; }
+.screen video { display: block; width: 100%; height: auto; }
+figcaption { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 1.125rem; font-size: .9375rem; color: #b9c4e6; }
+.play { min-width: 6.5rem; }
 
 /* Accords : un dépôt de chaque côté, l'accord sur le pilier. */
 .contracts, .plans, .install { display: grid; gap: 1.75rem 3.5rem; }
@@ -198,7 +199,7 @@ details p { padding: 0 2.5rem 1.25rem 0; max-width: 62ch; color: #cbc5e2; }
   .far { display: none; } .talk, .deal { grid-template-columns: minmax(0, 1fr); } .sheet { order: 0; } .nav { gap: 1rem; } .nav nav { gap: 1.125rem; } .brand { gap: .625rem; } .brand img { width: 32px; height: 32px; }
   .diff .path { flex-wrap: nowrap; } .steps { padding: 1.5rem 0; } .steps li { padding: 0 1.125rem; } .tac { right: var(--px); width: calc(24 * var(--px)); }
   code, pre, .rename { font-size: .875rem; } .cmd code { font-size: .875rem; padding: .8125rem .625rem; } .cmd button { min-width: 4.25rem; padding: 0 .625rem; } .fine { grid-template-columns: 1fr; } .fine a { margin: 0 1.125rem 0 0; }
-  .sign { --unit: calc(var(--px) * 3); }
+  .sign { --unit: calc(var(--px) * 3); } .screen video { aspect-ratio: 1; object-fit: cover; object-position: 79% 0; } /* la discussion d'abord */
 }
 @media (max-width: 380px) { :root { --edge: 1.125rem; } .nav { gap: .625rem; } .nav nav { gap: .75rem; } .steps li { padding: 0 .875rem; } }
 @media (pointer: coarse) { .tip span { display: none; } }

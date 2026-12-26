@@ -134,7 +134,7 @@ class Floor {
     const c = sheet(canvas, cols, rows), night = Math.max(mood.night, hourOf(this.hour).dark), { slots } = layout(cols, desks);
     c.translate(0, up);
     paintWall(c, mood, cols, 4 - Math.ceil(rows / 28) * 28, seeded(mood.id));
-    box(c, 0, -up, cols, rows, mood.wall, mood.id === "atelier" ? 0.62 : mood.id === "station" ? 0.75 : 0.5); // la matière s'efface derrière le texte
+    box(c, 0, -up, cols, rows, mood.wall, mood.id === "atelier" ? 0.62 : mood.id === "station" ? 0.86 : 0.5); // la matière s'efface derrière le texte
     if (wide) {
       const x = slots.find((s) => s.kind === "contrat")!.x, k = mix(mood.trim, mood.wall, 0.3);
       box(c, x + 1, -up, 24, rows, k); box(c, x + 1, -up, 1, rows, mix(k, WHITE, 0.25)); box(c, x + 24, -up, 1, rows, dark(k, 0.4)); box(c, x - 1, -up + 4, 28, 4, dark(k, 0.2)); box(c, x - 1, -up + 7, 28, 1, dark(k, 0.4));
@@ -241,6 +241,19 @@ setInterval(() => {
   if (!o.seen || document.hidden || still.matches) return;
   for (let n = 0; n < list.length && !o.play(list[cue++ % list.length]); n++);
 }, 3500);
+
+// ---------- Le film : il tourne tant qu'on le regarde ----------
+{
+  const film = q<HTMLVideoElement>(".screen video"), b = q<HTMLButtonElement>(".play"), pause = b.textContent!;
+  let stopped = still.matches;
+  const label = () => { b.textContent = film.paused ? b.dataset.play! : pause; };
+  const play = () => void film.play().catch(label); // refusé par le navigateur : le bouton propose « Lecture »
+  const toggle = () => { stopped = !film.paused; if (stopped) film.pause(); else play(); };
+  film.controls = false; b.hidden = false; label();
+  for (const e of ["play", "pause"]) film.addEventListener(e, label);
+  for (const e of [film, b]) e.addEventListener("click", toggle);
+  new IntersectionObserver(([e]) => { if (!e.isIntersecting) film.pause(); else if (!stopped) play(); }, { threshold: 0.3 }).observe(film);
+}
 
 // ---------- Accords : renomme le champ, l'autre dépôt suit ----------
 {

@@ -20,7 +20,7 @@ const en = {
     title: "They ask each other, not you",
     text: ["The website needs a field from the server? Its agent goes and asks. You read the exchange like any group chat.", "Step in whenever you like: type, dictate, send a photo, react to a message. You see who is writing, which file is open and which command is running."],
     alt: "The Drah Work window. Four agents work in a pixel art office. Sam asks for a fix, the api agent goes to its desk, does the work and answers. The design agent comes with a question, settled with one key.",
-    caption: "The real app, with a demo team.",
+    caption: "The real app, with a demo team.", play: "Play", pause: "Pause",
   },
   contracts: {
     title: "They agree on contracts across repos",
@@ -102,7 +102,7 @@ const fr = {
     title: "Ils se parlent sans passer par toi",
     text: ["Le site a besoin d'un champ du serveur ? Son agent va le demander à l'autre. Tu lis l'échange comme n'importe quel groupe de discussion.", "Tu interviens quand tu veux : écris, dicte, envoie une photo, réagis à un message. Tu vois qui écrit, quel fichier est ouvert et quelle commande tourne."],
     alt: "La fenêtre de Drah Work. Quatre agents travaillent dans un bureau en pixel art. Sam demande une correction, l'agent api rejoint son bureau, travaille puis répond. L'agent design vient poser une question, réglée d'une touche.",
-    caption: "La vraie application, avec une équipe de démonstration.",
+    caption: "La vraie application, avec une équipe de démonstration.", play: "Lecture", pause: "Pause",
   },
   contracts: {
     title: "Ils s'accordent d'un dépôt à l'autre",
@@ -251,7 +251,7 @@ export function page(t, base) {
     <div class="talk">
       ${title("talk", t.talk.title)}
       <div class="talk-text">${t.talk.text.map((x) => `<p>${x}</p>`).join("")}</div>
-      <figure><div class="screen"><picture><source media="(prefers-reduced-motion: reduce)" srcset="${base}img/${t.lang}/app.webp"><img src="${base}img/${t.lang}/scene.webp" width="1280" height="800" alt="${esc(t.talk.alt)}"></picture></div><figcaption>${t.talk.caption}</figcaption></figure>
+      <figure><div class="screen"><video src="${base}img/${t.lang}/app.mp4" poster="${base}img/${t.lang}/app.webp" width="1280" height="800" muted loop playsinline controls preload="none" aria-label="${esc(t.talk.alt)}"></video></div><figcaption>${t.talk.caption} <button type="button" class="btn play" data-play="${t.talk.play}" hidden>${t.talk.pause}</button></figcaption></figure>
     </div>
   </section>
   ${floor("contracts", "littoral", 13, "ink", `
