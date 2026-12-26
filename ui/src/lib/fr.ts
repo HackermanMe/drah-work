@@ -879,6 +879,7 @@ export default {
   "Attach": "Joindre",
   "Nobody else on this floor: the team lead will have no one to give the work to.": "Personne d'autre à cet étage : le chef n'aura à qui confier le travail.",
   "Give it to the team lead": "Confier au chef",
+  "No folder found yet: paste the path of yours.": "Aucun dossier trouvé pour l'instant : colle le chemin du tien.",
 
   // AgentSheet.tsx
   "on the computer {0}": "sur la machine {0}",

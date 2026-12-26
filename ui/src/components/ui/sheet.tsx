@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import * as React from "react"
 import { cn } from "cn"
 import { XIcon } from "lucide-react"
@@ -76,7 +77,7 @@ function SheetContent({
         {showCloseButton && (
           <SheetPrimitive.Close className="absolute top-2.5 right-2.5 grid size-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
             <XIcon className="size-4" />
-            <span className="sr-only">Fermer</span>
+            <span className="sr-only">{tr("Close")}</span>
           </SheetPrimitive.Close>
         )}
       </SheetPrimitive.Content>

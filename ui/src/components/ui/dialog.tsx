@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import * as React from "react"
 import { cn } from "cn"
 import { XIcon } from "lucide-react"
@@ -75,7 +76,7 @@ function DialogContent({
             className="absolute top-2.5 right-2.5 grid size-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground [&_svg]:size-4"
           >
             <XIcon />
-            <span className="sr-only">Fermer</span>
+            <span className="sr-only">{tr("Close")}</span>
           </DialogPrimitive.Close>
         )}
       </DialogPrimitive.Content>
@@ -113,7 +114,7 @@ function DialogFooter({
       {children}
       {showCloseButton && (
         <DialogPrimitive.Close asChild>
-          <Button variant="outline">Fermer</Button>
+          <Button variant="outline">{tr("Close")}</Button>
         </DialogPrimitive.Close>
       )}
     </div>
