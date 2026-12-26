@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DIR } from "./home.js";
+import { tr } from "./i18n.js";
 
 export const ATTACHMENTS = path.join(DIR, "attachments");
 export const MAX_ATTACHMENT = 15 * 1024 * 1024; // envoyé par le navigateur
@@ -22,7 +23,7 @@ export const isAttachment = (p) => !!p && path.resolve(p).toLowerCase().startsWi
 
 function target(name, ext) {
   fs.mkdirSync(ATTACHMENTS, { recursive: true });
-  const base = path.basename(name || "capture", path.extname(name || "")).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "fichier";
+  const base = path.basename(name || "capture", path.extname(name || "")).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "file";
   return path.join(ATTACHMENTS, `${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}-${base}-${Math.random().toString(36).slice(2, 6)}${ext}`);
 }
 // Nom d'origine, sans la date et le suffixe ajoutés au rangement.
@@ -30,8 +31,8 @@ export const shownName = (f) => path.basename(f).replace(/^\d{4}(-\d\d){5}-/, ""
 
 export function saveAttachment(name, buffer, max = MAX_ATTACHMENT) {
   const ext = path.extname(name || "").toLowerCase() || ".png"; // capture collée sans nom
-  if (!accepted(ext)) throw new Error(`Type de fichier non accepté : ${ext}`);
-  if (buffer.length > max) throw new Error(`Fichier trop gros (${max / 1048576} Mo max).`);
+  if (!accepted(ext)) throw new Error(tr("File type not accepted: {0}", ext));
+  if (buffer.length > max) throw new Error(tr("File too large ({0} MB at most).", max / 1048576));
   const file = target(name, ext);
   fs.writeFileSync(file, buffer);
   return file;
@@ -41,11 +42,11 @@ export function saveAttachment(name, buffer, max = MAX_ATTACHMENT) {
 export function shareFile(p, cwd = process.cwd()) {
   const file = path.resolve(cwd, p), name = path.basename(file);
   if (isAttachment(file)) return file;
-  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Error(`Fichier introuvable : ${file}`);
-  if (SECRET.test(name)) throw new Error(`${name} ressemble à un secret : il n'est pas partagé.`);
+  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Error(tr("File not found: {0}", file));
+  if (SECRET.test(name)) throw new Error(tr("{0} looks like a secret: it isn't shared.", name));
   const ext = path.extname(name).toLowerCase() || ".txt"; // Dockerfile, LICENSE…
-  if (!accepted(ext)) throw new Error(`Type de fichier non accepté : ${ext}`);
-  if (fs.statSync(file).size > MAX_SHARED) throw new Error(`${name} est trop gros (50 Mo max).`);
+  if (!accepted(ext)) throw new Error(tr("File type not accepted: {0}", ext));
+  if (fs.statSync(file).size > MAX_SHARED) throw new Error(tr("{0} is too large (50 MB at most).", name));
   const to = target(name, ext);
   fs.copyFileSync(file, to);
   return to;

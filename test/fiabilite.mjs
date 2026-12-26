@@ -71,7 +71,7 @@ if (process.argv[2] === "child") { // écrit un seul champ de la fiche partagée
   const first = call("/internal/ask", { from: api, to: web, question: "Quel port ?", project: "shop" }, 20_000);
   await until("question posée", () => store.allMessages().some((m) => m.btw));
   const second = await call("/internal/ask", { from: web, to: api, question: "Quel champ ?", project: "shop" }, 3000);
-  assert.match(second.note, /attend déjà ta réponse[\s\S]*Quel port/);
+  assert.match(second.note, /already waiting for your answer[\s\S]*Quel port/);
   store.send({ from: web, to: [api], type: "answer", text: "3000", project: "shop" });
   assert.equal((await first).answer, "3000");
 
@@ -169,7 +169,7 @@ if (process.argv[2] === "child") { // écrit un seul champ de la fiche partagée
   assert.ok(h.proc === avant && !h.stopping, "un tour en cours n'est pas coupé");
   h.setState("idle");
   await until("redémarrage avec les consignes", () => h.proc && h.proc !== avant && h.state === "idle");
-  assert.match(prompt(), /projet :\nRéponds en français\.[\s\S]*pour toi :\nCouvre chaque route par un test\./);
+  assert.match(prompt(), /whole project:\nRéponds en français\.[\s\S]*for you:\nCouvre chaque route par un test\./);
   const st = await call("/api/state");
   assert.deepEqual([st.projectInfo["ma-boutique"].label, st.projectInfo["ma-boutique"].instructions], ["Ma Boutique", "Réponds en français."]);
 

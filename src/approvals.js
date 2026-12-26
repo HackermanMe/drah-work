@@ -2,6 +2,7 @@
 import crypto from "node:crypto";
 import { EventEmitter } from "node:events";
 import { describeTool } from "./runtime.js";
+import { tr } from "./i18n.js";
 
 export const events = new EventEmitter();
 const pending = new Map();
@@ -15,7 +16,7 @@ const preview = (input) => {
 export function request(agent, tool, input) {
   return new Promise((resolve) => {
     const a = { id: crypto.randomBytes(4).toString("hex"), agent, tool, input, summary: describeTool(tool, input || {}), detail: preview(input), ts: new Date().toISOString() };
-    const timer = setTimeout(() => decide(a.id, false, "Pas de réponse en 30 minutes : refusé par sécurité."), TIMEOUT_MS);
+    const timer = setTimeout(() => decide(a.id, false, tr("No answer within 30 minutes: denied to be safe.")), TIMEOUT_MS);
     pending.set(a.id, { ...a, resolve, timer });
     events.emit("change", { added: a });
   });

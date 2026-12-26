@@ -112,7 +112,7 @@ await until("Bob suit front", () => tg.config().humans.find((h) => h.id === 2)?.
 const origin = say(ALICE, "@front ajoute la pagination");
 const asked = await until("message d'Alice", () => find(/pagination/));
 assert.deepEqual([asked.by, asked.via, asked.to], ["Alice", "telegram", ["front"]]);
-assert.match(store.formatDelivery("front", [asked]), /l'humain Alice .*réponds court/);
+assert.match(store.formatDelivery("front", [asked]), /the human Alice .*answer briefly/);
 await until("accusé", () => of("setMessageReaction").some((c) => c.body.message_id === origin && c.body.reaction[0].emoji === "👀"));
 
 // La réponse de front cite la demande et mentionne Alice ; un besoin spontané mentionne Bob, qui suit front.
@@ -143,7 +143,7 @@ tap(EVE, rows[0].callback_data, card1.id);
 tap(BOB, rows[0].callback_data, card1.id);
 const picked = await until("choix transmis", () => store.allMessages().find((m) => m.reply_to === q1.id));
 assert.deepEqual([picked.text, picked.type, picked.by, picked.to[0]], ["Retirer", "answer", "Bob", "front"]);
-assert.match(store.formatDelivery("front", [picked]), /réponse à ton message #\d+ « Je garde Apple Pay \? »/);
+assert.match(store.formatDelivery("front", [picked]), /in reply to your message #\d+ “Je garde Apple Pay \?”/);
 const edits = () => of("editMessageReplyMarkup").map((c) => [c.body.message_id, c.body.reply_markup.inline_keyboard[0]?.[0].text]);
 await until("la réponse remplace les boutons", () => edits().some(([id, t]) => id === card1.id && t === "✓ Retirer"));
 assert.ok(!store.isOpenQuestion(q1) && store.isOpenQuestion(q2), "l'autre question reste ouverte");
@@ -314,7 +314,7 @@ const listen = ({ id, file }) => { assert.ok(fs.existsSync(file)); assert.ok(hea
 hearing.events.on("listen", listen);
 const spoken = say(ALICE, undefined, { voice: { file_id: "vo", duration: 3 }, reply_to_message: { message_id: sent().find((c) => /Test ajouté/.test(c.body.text)).id } });
 const heard = await until("vocal transcrit", () => find(/relance les tests/));
-assert.deepEqual([heard.to, heard.voice.seconds, heard.voice.peaks, store.shownName(heard.voice.file)], [["front"], 3, [10, 90], "vocal.ogg"]);
+assert.deepEqual([heard.to, heard.voice.seconds, heard.voice.peaks, store.shownName(heard.voice.file)], [["front"], 3, [10, 90], "voice.ogg"]);
 await until("ce qui a été compris", () => sent().some((c) => /<blockquote expandable>relance les tests/.test(c.body.text) && c.body.reply_parameters.message_id === spoken));
 hearing.events.off("listen", listen);
 say(ALICE, undefined, { voice: { file_id: "vo2", duration: 2 }, reply_to_message: { message_id: sent().find((c) => /Test ajouté/.test(c.body.text)).id } });

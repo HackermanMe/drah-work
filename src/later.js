@@ -1,6 +1,7 @@
 // Messages programmés : un agent se fait réveiller plus tard au lieu d'attendre en consommant ; l'utilisateur envoie à l'heure dite.
 import path from "node:path";
 import * as store from "./store.js";
+import { tr } from "./i18n.js";
 
 const FILE = path.join(store.DIR, "later.json");
 const MAX_BY_AGENT = 5;
@@ -10,12 +11,12 @@ export const list = (project) => store.readJson(FILE, []).filter((x) => project 
 
 export function add({ to, text, at, every = "", by, project = null }) {
   const when = new Date(at);
-  if (Number.isNaN(when.getTime())) throw new Error("Date invalide.");
-  if (!String(text || "").trim()) throw new Error("Message vide.");
-  if (!REPEATS.includes(every)) throw new Error("Répétition inconnue.");
+  if (Number.isNaN(when.getTime())) throw new Error(tr("Invalid date."));
+  if (!String(text || "").trim()) throw new Error(tr("Empty message."));
+  if (!REPEATS.includes(every)) throw new Error(tr("Unknown repeat."));
   const entry = { id: Date.now() * 100 + Math.floor(Math.random() * 100), at: when.toISOString(), every, to: [].concat(to), text: String(text).trim(), by, project, created: new Date().toISOString() };
   return store.mutate(FILE, [], (all) => {
-    if (by !== "user" && all.filter((x) => x.by === by).length >= MAX_BY_AGENT) throw new Error(`Tu as déjà ${MAX_BY_AGENT} rappels en attente.`);
+    if (by !== "user" && all.filter((x) => x.by === by).length >= MAX_BY_AGENT) throw new Error(`You already have ${MAX_BY_AGENT} reminders waiting.`);
     all.push(entry);
     return entry;
   });
@@ -41,6 +42,6 @@ export function tick(now = Date.now()) {
   });
   for (const x of due) {
     if (x.by === "user") store.send({ from: "user", to: x.to, text: x.text, project: x.project });
-    else if (store.exists(x.by)) store.send({ from: store.SYSTEM, to: x.to, type: "request", auto: true, project: x.project, text: `Rappel que tu as programmé : ${x.text}` });
+    else if (store.exists(x.by)) store.send({ from: store.SYSTEM, to: x.to, type: "request", auto: true, project: x.project, text: tr("Reminder you set: {0}", x.text) });
   }
 }

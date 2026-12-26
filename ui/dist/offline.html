@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <title>Drah Work est arrêté</title>
+    <title>Drah Work is stopped</title>
     <style>
       :root { --bg: oklch(0.985 0.002 262); --fg: oklch(0.22 0.018 265); --dim: oklch(0.48 0.015 265); --box: oklch(0.945 0.005 262); }
       @media (prefers-color-scheme: dark) { :root { --bg: oklch(0.185 0.008 265); --fg: oklch(0.93 0.004 262); --dim: oklch(0.72 0.01 262); --box: oklch(0.26 0.01 265); } }
@@ -17,12 +17,20 @@
   </head>
   <body>
     <main>
-      <h1>Drah Work est arrêté</h1>
-      <p>Lance cette commande dans un terminal :</p>
+      <h1>Drah Work is stopped</h1>
+      <p>Run this command in a terminal:</p>
       <code>drah</code>
-      <p role="status">Cette fenêtre se reconnecte toute seule. Tes agents reprendront leur conversation.</p>
+      <p role="status">This window reconnects on its own. Your agents will pick up where they left off.</p>
     </main>
     <script>
+      // La dernière langue de l'interface : le moteur est arrêté, il ne peut plus la donner.
+      let lang = navigator.language;
+      try { lang = localStorage.getItem("bridge.lang") || lang; } catch { /* stockage indisponible */ }
+      if (lang.startsWith("fr")) {
+        document.documentElement.lang = "fr";
+        document.title = document.querySelector("h1").textContent = "Drah Work est arrêté";
+        document.querySelectorAll("p").forEach((p, i) => { p.textContent = ["Lance cette commande dans un terminal :", "Cette fenêtre se reconnecte toute seule. Tes agents reprendront leur conversation."][i]; });
+      }
       setInterval(async () => { try { if ((await fetch("/api/ping", { cache: "no-store" })).ok) location.reload(); } catch { /* encore arrêté */ } }, 1500);
     </script>
   </body>

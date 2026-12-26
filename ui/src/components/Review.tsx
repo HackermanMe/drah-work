@@ -6,8 +6,9 @@ import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { actions, useStore, type DiffFile, type Finding, type Task, type TaskDiff } from "@/lib/api";
-import { ago, displayName, money, plural } from "@/lib/util";
+import { ago, displayName, money } from "@/lib/util";
 import { Field, run } from "./shared";
+import { tr, trn, trx } from "@/lib/i18n";
 
 export const isReviewing = (t: Task) => t.review?.state === "queued" || t.review?.state === "running";
 export const openFindings = (t: Task) => (t.review?.state === "done" ? (t.review.findings || []).filter((f) => f.open) : []);
@@ -15,10 +16,10 @@ export const openFindings = (t: Task) => (t.review?.state === "done" ? (t.review
 // Résumé en un mot, partagé par le tableau et la carte.
 export function ReviewBadge({ t }: { t: Task }) {
   const n = openFindings(t).length, s = t.review?.state;
-  if (isReviewing(t)) return <span className="flex items-center gap-1 text-primary"><span className="working size-1.5 rounded-full bg-primary" />Relecture en cours</span>;
-  if (s === "error") return <span className="text-destructive">Relecture impossible</span>;
+  if (isReviewing(t)) return <span className="flex items-center gap-1 text-primary"><span className="working size-1.5 rounded-full bg-primary" />{tr("Review in progress")}</span>;
+  if (s === "error") return <span className="text-destructive">{tr("Review failed")}</span>;
   if (s !== "done") return null;
-  return n ? <span className="font-medium text-signal-ink">{plural(n, "problème")}</span> : <span className="flex items-center gap-1 text-ok"><Check size={12} />Relue</span>;
+  return n ? <span className="font-medium text-signal-ink">{trn(n, "{0} issue", "{0} issues")}</span> : <span className="flex items-center gap-1 text-ok"><Check size={12} />{tr("Reviewed")}</span>;
 }
 export const Delta = ({ add, del }: { add: number; del: number }) => <span className="shrink-0 font-mono text-[12px]"><span className="text-ok">+{add}</span> <span className="text-destructive">−{del}</span></span>;
 
@@ -48,7 +49,7 @@ function parse(patch: string): Line[] {
   }
   return out;
 }
-const STATUS = { added: "nouveau", deleted: "supprimé", renamed: "renommé", modified: "" };
+const STATUS = { added: tr("new"), deleted: tr("deleted"), renamed: tr("renamed"), modified: "" };
 const anchor = (file: string, line?: number | null) => `d-${file}${line ? `-${line}` : ""}`;
 
 const FileDiff = memo(function FileDiff({ f, findings, remarks, open, onToggle, onRemark }: { f: DiffFile; findings: Finding[]; remarks: Remark[]; open: boolean; onToggle: (path: string) => void; onRemark: (r: Remark, text: string | null) => void }) {
@@ -60,12 +61,12 @@ const FileDiff = memo(function FileDiff({ f, findings, remarks, open, onToggle, 
         <button onClick={() => onToggle(f.path)} aria-expanded={open} className={cn("flex w-full items-center gap-2 rounded-[inherit] px-3 py-2 text-left hover:bg-accent", open && "rounded-b-none border-b")}>
           <ChevronRight size={14} className={cn("shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
           <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] font-normal" title={f.old ? `${f.old} → ${f.path}` : f.path}>{f.path}</span>
-          {findings.length > 0 && <span className="shrink-0 text-[12px] font-medium text-signal-ink">{plural(findings.length, "problème")}</span>}
-          <span className="shrink-0 text-[12px] font-normal text-muted-foreground">{f.generated ? "généré" : STATUS[f.status]}</span>
+          {findings.length > 0 && <span className="shrink-0 text-[12px] font-medium text-signal-ink">{trn(findings.length, "{0} issue", "{0} issues")}</span>}
+          <span className="shrink-0 text-[12px] font-normal text-muted-foreground">{f.generated ? tr("generated") : STATUS[f.status]}</span>
           <Delta add={f.add} del={f.del} />
         </button>
       </h4>
-      {open && (f.binary ? <p className="px-3 py-3 text-[13px] text-muted-foreground">Fichier binaire.</p> : !lines.length ? <p className="px-3 py-3 text-[13px] text-muted-foreground">{f.old ? `Renommé depuis ${f.old}, contenu identique.` : "Aucune ligne modifiée."}</p> : (
+      {open && (f.binary ? <p className="px-3 py-3 text-[13px] text-muted-foreground">{tr("Binary file.")}</p> : !lines.length ? <p className="px-3 py-3 text-[13px] text-muted-foreground">{f.old ? tr("Renamed from {0}, same content.", f.old) : tr("No line changed.")}</p> : (
         <div className="overflow-hidden rounded-b-lg py-1 font-mono text-[12.5px] leading-[1.55]">
           {lines.map((l, i) => {
             if (l.kind === "@") return !i && !l.text ? null : <div key={i} className={cn("truncate bg-muted px-3 text-[12px] text-muted-foreground", i > 0 && "my-1")}>{l.text || "…"}</div>;
@@ -74,7 +75,7 @@ const FileDiff = memo(function FileDiff({ f, findings, remarks, open, onToggle, 
               <div key={i} id={l.kind === "-" ? undefined : anchor(f.path, l.n)} className="scroll-mt-20">
                 <div className={cn("group/line flex", l.kind === "+" && "bg-ok/10", l.kind === "-" && "bg-destructive/10")}>
                   {l.kind === "-" ? <span className="w-12 shrink-0 select-none pr-2 text-right text-muted-foreground">{l.n}</span> : (
-                    <button tabIndex={-1} onClick={() => setWriting(l.n)} aria-label={`Commenter la ligne ${l.n}`} className="relative flex w-12 shrink-0 select-none items-start justify-end pr-2 text-muted-foreground hover:bg-primary hover:text-primary-foreground group-hover/line:text-foreground">
+                    <button tabIndex={-1} onClick={() => setWriting(l.n)} aria-label={tr("Comment on line {0}", l.n)} className="relative flex w-12 shrink-0 select-none items-start justify-end pr-2 text-muted-foreground hover:bg-primary hover:text-primary-foreground group-hover/line:text-foreground">
                       <Plus size={12} className="absolute left-1.5 top-1 opacity-0 group-hover/line:opacity-100" />{l.n}
                     </button>
                   )}
@@ -88,7 +89,7 @@ const FileDiff = memo(function FileDiff({ f, findings, remarks, open, onToggle, 
               </div>
             );
           })}
-          {f.cut && <p className="px-3 py-2 font-sans text-[13px] text-muted-foreground">Fichier très long : la suite se lit dans ton éditeur.</p>}
+          {f.cut && <p className="px-3 py-2 font-sans text-[13px] text-muted-foreground">{tr("Very long file: read the rest in your editor.")}</p>}
         </div>
       ))}
     </section>
@@ -100,21 +101,21 @@ function RemarkBox({ value, fresh, onSave, onCancel }: { value: string; fresh: b
   const save = () => { if (text.trim()) { onSave(text.trim()); setEdit(false); } else if (value) onSave(null); else onCancel(); };
   if (!edit) return (
     <div className="mx-3 my-1.5 flex items-start gap-2 rounded-md bg-primary/10 px-3 py-2 font-sans text-[13px] leading-snug">
-      <button className="min-w-0 flex-1 whitespace-pre-wrap text-left [overflow-wrap:anywhere]" title="Modifier la remarque" onClick={() => setEdit(true)}>{value}</button>
-      <button aria-label="Retirer la remarque" title="Retirer la remarque" className="rounded text-muted-foreground hover:text-foreground" onClick={() => onSave(null)}><X size={14} /></button>
+      <button className="min-w-0 flex-1 whitespace-pre-wrap text-left [overflow-wrap:anywhere]" title={tr("Edit the remark")} onClick={() => setEdit(true)}>{value}</button>
+      <button aria-label={tr("Remove the remark")} title={tr("Remove the remark")} className="rounded text-muted-foreground hover:text-foreground" onClick={() => onSave(null)}><X size={14} /></button>
     </div>
   );
   return (
     <div className="mx-3 my-1.5 grid gap-2 font-sans">
-      <Textarea autoFocus rows={2} value={text} onChange={(e) => setText(e.target.value)} aria-label="Remarque sur cette ligne" placeholder="Ce qu'il faut changer ici" className="min-h-16 bg-background text-[13px]"
+      <Textarea autoFocus rows={2} value={text} onChange={(e) => setText(e.target.value)} aria-label={tr("Remark on this line")} placeholder={tr("What should change here")} className="min-h-16 bg-background text-[13px]"
         onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); } else if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); if (value) setEdit(false); else onCancel(); } }} />
-      <div className="flex justify-end gap-2"><Button size="xs" variant="ghost" onClick={() => (value ? setEdit(false) : onCancel())}>Annuler</Button><Button size="xs" onClick={save} disabled={!text.trim() && !value}>Ajouter la remarque</Button></div>
+      <div className="flex justify-end gap-2"><Button size="xs" variant="ghost" onClick={() => (value ? setEdit(false) : onCancel())}>{tr("Cancel")}</Button><Button size="xs" onClick={save} disabled={!text.trim() && !value}>{tr("Add the remark")}</Button></div>
     </div>
   );
 }
 
 // ---------- Panneau ----------
-const CONTRACT = { respecte: ["respecté", "text-ok"], ecart: ["non respecté", "text-destructive"], incertain: ["pas vérifiable d'ici", "text-muted-foreground"] } as const;
+const CONTRACT = { respecte: [tr("respected"), "text-ok"], ecart: [tr("not respected"), "text-destructive"], incertain: [tr("can't be checked from here"), "text-muted-foreground"] } as const;
 export function useReviewerName(id?: string) {
   const hub = useStore((s) => s.hub), model = id ?? hub?.settings.reviewModel ?? "";
   return hub?.models.find((m) => m.id === model)?.label ?? hub?.engines.find((e) => e.id === model)?.label ?? model;
@@ -143,62 +144,62 @@ export function ReviewPane({ task: t, onClose }: { task: Task; onClose: () => vo
   };
   const act = async (p: Promise<unknown>, ok?: string, close = false) => { setBusy(true); const done = await run(p.then(() => true), ok); setBusy(false); if (done && close) onClose(); return done; };
   const count = picked.length + draft.remarks.length + (draft.comment.trim() ? 1 : 0);
-  const back = async () => { if (await act(actions.sendBack(t.id, { findings: picked.map((f) => f.id), remarks: draft.remarks, comment: draft.comment }), `Renvoyée à ${displayName(t.assignee)}.`, true)) clearDraft(); };
+  const back = async () => { if (await act(actions.sendBack(t.id, { findings: picked.map((f) => f.id), remarks: draft.remarks, comment: draft.comment }), tr("Sent back to {0}.", displayName(t.assignee)), true)) clearDraft(); };
   const again = r?.state === "done" && open.length > 0;
 
-  if (diff?.error) return <><p className="rounded-xl bg-muted px-4 py-10 text-center text-pretty text-muted-foreground">{diff.error}</p><DialogFooter><Button variant="ghost" onClick={onClose}>Fermer</Button></DialogFooter></>;
+  if (diff?.error) return <><p className="rounded-xl bg-muted px-4 py-10 text-center text-pretty text-muted-foreground">{diff.error}</p><DialogFooter><Button variant="ghost" onClick={onClose}>{tr("Close")}</Button></DialogFooter></>;
   return (
     <>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto md:flex-row md:overflow-visible">
-        <aside className="grid shrink-0 grid-cols-[minmax(0,1fr)] content-start gap-4 md:w-72 md:overflow-y-auto md:pr-1" aria-label="Relecture">
+        <aside className="grid shrink-0 grid-cols-[minmax(0,1fr)] content-start gap-4 md:w-72 md:overflow-y-auto md:pr-1" aria-label={tr("Review details")}>
           <div className="grid gap-1.5 text-[13px]" aria-live="polite">
-            {reviewing ? <p className="flex items-center gap-2 font-medium text-primary"><Loader2 size={14} className="animate-spin" />{r!.state === "queued" ? "Relecture en attente…" : r!.round > 1 ? "Vérifie les corrections…" : "Relecture en cours…"}</p>
+            {reviewing ? <p className="flex items-center gap-2 font-medium text-primary"><Loader2 size={14} className="animate-spin" />{r!.state === "queued" ? tr("Review pending…") : r!.round > 1 ? tr("Checking the fixes…") : tr("Reviewing…")}</p>
               : r?.state === "done" ? <>
-                <h3 className={cn("text-[15px] font-semibold", !open.length && "text-ok")}>{open.length ? `${plural(open.length, "problème")} à regarder` : findings.length ? "Tout est réglé" : "Rien à signaler"}</h3>
+                <h3 className={cn("text-[15px] font-semibold", !open.length && "text-ok")}>{open.length ? trn(open.length, "{0} issue to look at", "{0} issues to look at") : findings.length ? tr("Everything is fixed") : tr("Nothing to report")}</h3>
                 {r.summary && <p>{r.summary}</p>}
-                {verdict && <p>Accord <span className="font-medium">{t.contract}</span> <span className={verdict[1]}>{verdict[0]}</span></p>}
-                <p className="text-[12px] text-muted-foreground">{who}, {ago(r.at!)}{r.cost ? `, ${money(r.cost)}` : ""}{diff?.stale && ". Le code a changé depuis."}</p>
-              </> : r?.state === "error" ? <><h3 className="text-[15px] font-semibold text-destructive">Relecture impossible</h3><p>{r.error}</p></>
-              : <><h3 className="text-[15px] font-semibold">Pas encore relue</h3><p className="text-muted-foreground">{next} peut chercher ce qui casse{t.contract ? " et vérifier l'accord" : ""}. Il lit seulement, et signale 5 problèmes au plus.</p></>}
-            {t.comment && <p className="mt-1 whitespace-pre-line rounded-md bg-muted px-3 py-2"><span className="font-medium">{displayName(t.assignee)} :</span> {t.comment}</p>}
+                {verdict && <p>{trx("Contract {0} {1}", <span className="font-medium">{t.contract}</span>, <span className={verdict[1]}>{verdict[0]}</span>)}</p>}
+                <p className="text-[12px] text-muted-foreground">{who}, {ago(r.at!)}{r.cost ? `, ${money(r.cost)}` : ""}{diff?.stale && tr(". The code has changed since.")}</p>
+              </> : r?.state === "error" ? <><h3 className="text-[15px] font-semibold text-destructive">{tr("Review failed")}</h3><p>{r.error}</p></>
+              : <><h3 className="text-[15px] font-semibold">{tr("Not reviewed yet")}</h3><p className="text-muted-foreground">{tr(t.contract ? "{0} can look for what breaks and check the contract. It only reads, and reports 5 issues at most." : "{0} can look for what breaks. It only reads, and reports 5 issues at most.", next)}</p></>}
+            {t.comment && <p className="mt-1 whitespace-pre-line rounded-md bg-muted px-3 py-2"><span className="font-medium">{tr("{0}:", displayName(t.assignee))}</span> {t.comment}</p>}
           </div>
           {findings.length > 0 && !reviewing && (
             <ul className="grid gap-3">
               {findings.map((f) => (
                 <li key={f.id} className={cn("flex items-start gap-2.5 text-[13px]", !f.open && "text-muted-foreground")}>
-                  {f.open ? <input type="checkbox" checked={!off.has(f.id)} aria-label={`Renvoyer : ${f.title}`} className="mt-0.5 size-4 shrink-0 accent-primary" onChange={(e) => setOff((s) => { const n = new Set(s); if (e.target.checked) n.delete(f.id); else n.add(f.id); return n; })} />
-                    : f.dismissed ? <X size={16} className="mt-0.5 shrink-0" aria-label="Écarté" /> : <Check size={16} className="mt-0.5 shrink-0 text-ok" aria-label="Réglé" />}
+                  {f.open ? <input type="checkbox" checked={!off.has(f.id)} aria-label={tr("Send back: {0}", f.title)} className="mt-0.5 size-4 shrink-0 accent-primary" onChange={(e) => setOff((s) => { const n = new Set(s); if (e.target.checked) n.delete(f.id); else n.add(f.id); return n; })} />
+                    : f.dismissed ? <X size={16} className="mt-0.5 shrink-0" aria-label={tr("Dismissed")} /> : <Check size={16} className="mt-0.5 shrink-0 text-ok" aria-label={tr("Fixed")} />}
                   <div className="min-w-0">
                     <p className={cn("font-medium", f.open && f.severity === "grave" && "text-destructive")}>{f.title}</p>
                     {f.file && <button onClick={() => goTo(f.file, f.line)} className="max-w-full truncate rounded font-mono text-[12px] text-primary underline-offset-2 hover:underline" title={f.file}>{f.file.split("/").slice(-2).join("/")}{f.line ? `:${f.line}` : ""}</button>}
-                    <p className="mt-0.5 text-pretty">{f.open ? f.scenario : f.dismissed ? "Écarté par toi." : f.why}</p>
+                    <p className="mt-0.5 text-pretty">{f.open ? f.scenario : f.dismissed ? tr("Dismissed by you.") : f.why}</p>
                   </div>
                 </li>
               ))}
             </ul>
           )}
-          <Field label="Ta remarque" hint="Pour viser une ligne, clique son numéro.">{(id) => <Textarea id={id} rows={3} className="min-h-20 max-h-48 text-[13px]" value={draft.comment} onChange={(e) => setDraft((d) => ({ ...d, comment: e.target.value }))} placeholder="Ce que l'agent doit revoir" />}</Field>
+          <Field label={tr("Your remark")} hint={tr("To point at a line, click its number.")}>{(id) => <Textarea id={id} rows={3} className="min-h-20 max-h-48 text-[13px]" value={draft.comment} onChange={(e) => setDraft((d) => ({ ...d, comment: e.target.value }))} placeholder={tr("What the agent should look at again")} />}</Field>
         </aside>
         <div ref={box} className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3 md:min-h-0 md:flex-1 md:overflow-y-auto md:pr-1">
           {diff && (
             <div className="flex items-center gap-3 text-[13px] text-muted-foreground">
-              <span>{plural(files.length, "fichier")}</span>{files.length > 0 && <Delta {...diff.total!} />}
-              <span className="min-w-0 flex-1 truncate">{diff.since === "task" ? "depuis le début de la tâche" : "non commités, début de la tâche inconnu"}</span>
-              {t.status !== "done" && <Button size="xs" variant="ghost" onClick={load}><RefreshCw />Actualiser</Button>}
+              <span>{trn(files.length, "{0} file", "{0} files")}</span>{files.length > 0 && <Delta {...diff.total!} />}
+              <span className="min-w-0 flex-1 truncate">{diff.since === "task" ? tr("since the task started") : tr("uncommitted, start of the task unknown")}</span>
+              {t.status !== "done" && <Button size="xs" variant="ghost" onClick={load}><RefreshCw />{tr("Refresh")}</Button>}
             </div>
           )}
-          {!diff ? <p className="flex items-center gap-2 py-10 text-[13px] text-muted-foreground"><Loader2 size={14} className="animate-spin" />Lecture des modifications…</p>
+          {!diff ? <p className="flex items-center gap-2 py-10 text-[13px] text-muted-foreground"><Loader2 size={14} className="animate-spin" />{tr("Reading the changes…")}</p>
             : files.length ? files.map((f) => <FileDiff key={f.path} f={f} open={isOpen(f)} onToggle={toggle} findings={open.filter((x) => x.file === f.path)} remarks={draft.remarks.filter((x) => x.file === f.path)} onRemark={remark} />)
-            : <p className="rounded-xl bg-muted px-4 py-10 text-center text-muted-foreground">{t.status === "todo" ? "La tâche n'a pas commencé." : "Aucun fichier modifié pour l'instant."}</p>}
+            : <p className="rounded-xl bg-muted px-4 py-10 text-center text-muted-foreground">{t.status === "todo" ? tr("The task hasn't started.") : tr("No file changed yet.")}</p>}
         </div>
       </div>
       <DialogFooter>
         <div className="flex sm:mr-auto">
-          {reviewing ? <Button variant="outline" className="flex-1" disabled={busy} onClick={() => act(actions.stopReview(t.id))}><Square />Arrêter la relecture</Button>
-            : <Button variant="outline" className="flex-1 max-sm:disabled:hidden" disabled={busy || !files.length || (r?.state === "done" && !diff?.stale)} title={r?.state === "done" && !diff?.stale ? "Rien n'a changé depuis la dernière relecture" : `Relecteur : ${next}`} onClick={() => act(actions.review(t.id))}><ScanSearch />{again ? "Vérifier les corrections" : r?.state === "done" ? "Relire à nouveau" : "Relire"}</Button>}
+          {reviewing ? <Button variant="outline" className="flex-1" disabled={busy} onClick={() => act(actions.stopReview(t.id))}><Square />{tr("Stop the review")}</Button>
+            : <Button variant="outline" className="flex-1 max-sm:disabled:hidden" disabled={busy || !files.length || (r?.state === "done" && !diff?.stale)} title={r?.state === "done" && !diff?.stale ? tr("Nothing has changed since the last review") : tr("Reviewer: {0}", next)} onClick={() => act(actions.review(t.id))}><ScanSearch />{again ? tr("Check the fixes") : r?.state === "done" ? tr("Review again") : tr("Review")}</Button>}
         </div>
-        <Button variant={count ? "default" : "outline"} disabled={busy || reviewing || !count} title={count ? undefined : "Coche un problème ou écris une remarque"} onClick={back}><Undo2 />Renvoyer à l'agent{count ? ` (${count})` : ""}</Button>
-        {t.status !== "done" && <Button variant={count ? "outline" : "default"} disabled={busy || t.status === "todo"} onClick={() => act(actions.updateTask(t.id, { status: "done" }), "Tâche acceptée.", true)}><Check />Accepter</Button>}
+        <Button variant={count ? "default" : "outline"} disabled={busy || reviewing || !count} title={count ? undefined : tr("Tick an issue or write a remark")} onClick={back}><Undo2 />{tr("Send back to the agent")}{count ? ` (${count})` : ""}</Button>
+        {t.status !== "done" && <Button variant={count ? "outline" : "default"} disabled={busy || t.status === "todo"} onClick={() => act(actions.updateTask(t.id, { status: "done" }), tr("Task accepted."), true)}><Check />{tr("Accept")}</Button>}
       </DialogFooter>
     </>
   );

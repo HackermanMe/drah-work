@@ -22,7 +22,9 @@ if (mode === "prompt") {
   const msgs = store.unread(me.name);
   if (msgs.length && !(me.channels && me.online)) {
     store.markRead(me.name, msgs.map((m) => m.id));
-    const ctx = `[Drah Work] Messages reçus pour toi :\n\n${store.formatDelivery(me.name, msgs)}`;
+    const ctx = `[Drah Work] Messages for you:
+
+${store.formatDelivery(me.name, msgs)}`;
     console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: ctx } }));
   }
   process.exit(0);
@@ -44,7 +46,9 @@ const stillMine = () => { try { return Number(fs.readFileSync(waiterFile(name), 
 
 function wake(text) {
   store.setState(name, "busy");
-  process.stderr.write(`[Drah Work] ${text}\n\nTraite ceci maintenant comme une demande normale (règles : instructions du serveur MCP drah).`);
+  process.stderr.write(`[Drah Work] ${text}
+
+Handle this now like a normal request (rules: instructions of the drah MCP server).`);
   process.exit(2);
 }
 
@@ -53,8 +57,10 @@ function pendingTasksNudge(me) {
   const mine = store.tasks(me.project).filter((t) => t.assignee === me.name && t.status === "todo" && t.created_by !== me.name && !t.nudged && !store.openDeps(me.project, t).length);
   if (!mine.length) return null;
   for (const t of mine) store.updateTask(me.project, t.id, { nudged: true });
-  return `Tâches en attente pour toi dans le projet « ${me.project} » :\n${mine.map((t) => `- #${t.id} ${t.title} (demandée par ${t.created_by})${t.details ? `\n  ${t.details}` : ""}`).join("\n")}\n` +
-    `Prends la première (drah_task update status=doing), fais-la, puis passe-la en done et préviens qui l'a demandée.`;
+  return `Tasks waiting for you in the project “${me.project}”:
+${mine.map((t) => `- #${t.id} ${t.title} (asked by ${t.created_by})${t.details ? `\n  ${t.details}` : ""}`).join("\n")}
+` +
+    "Take the first one (drah_task update status=doing), do it, then set it to done and tell whoever asked for it.";
 }
 
 if (input.hook_event_name === "Stop") { const me = findMe(); if (me) store.setState(me.name, "idle"); }
@@ -79,7 +85,9 @@ for (;;) {
         read = size;
         if (store.shouldWake(msgs, name)) {
           store.markRead(name, msgs.map((m) => m.id));
-          wake(`Nouveau(x) message(s) pour toi, agent « ${name} » :\n\n${store.formatDelivery(name, msgs)}`);
+          wake(`New message(s) for you, agent “${name}”:
+
+${store.formatDelivery(name, msgs)}`);
         }
       } else if ((read = null, Date.now() - started > START_GRACE_MS)) {
         // Serveur MCP absent : session fermée ou serveur déconnecté. Ne rien consommer, s'arrêter.

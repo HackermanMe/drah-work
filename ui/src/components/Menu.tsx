@@ -5,6 +5,7 @@ import { Check, MoreHorizontal, type LucideIcon } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Face } from "./Face";
 import { IconAction, Keys } from "./shared";
+import { tr } from "@/lib/i18n";
 
 export type Item = "-" | { title: string } | { emojis: string[]; mine?: string[]; pick: (emoji: string) => void }
   | { label: string; icon?: LucideIcon; face?: string; keys?: string; hint?: string; danger?: boolean; off?: boolean; on?: boolean; run?: () => void; sub?: Item[] };
@@ -20,7 +21,7 @@ function Rows({ items, act }: { items: Item[]; act: (f?: () => void) => void }) 
     if ("title" in it) return <DropdownMenuLabel key={i} className="px-2.5 text-[12px] font-medium text-muted-foreground">{it.title}</DropdownMenuLabel>;
     if ("emojis" in it) return (
       <div key={i} className="flex max-w-[272px] flex-wrap gap-0.5 px-1 py-0.5">
-        {it.emojis.map((e) => <DropdownMenuItem key={e} onSelect={() => act(() => it.pick(e))} aria-label={`Réagir ${e}`} className={cn("size-9 justify-center rounded-full p-0 text-[19px] transition-transform focus:scale-115", it.mine?.includes(e) && "bg-mine")}>{e}</DropdownMenuItem>)}
+        {it.emojis.map((e) => <DropdownMenuItem key={e} onSelect={() => act(() => it.pick(e))} aria-label={tr("React with {0}", e)} className={cn("size-9 justify-center rounded-full p-0 text-[19px] transition-transform focus:scale-115", it.mine?.includes(e) && "bg-mine")}>{e}</DropdownMenuItem>)}
       </div>
     );
     const inner = <>{it.face ? <Face name={it.face} size={20} className="-mx-0.5" /> : it.icon ? <it.icon /> : null}<span className="min-w-0 truncate">{it.label}</span>{it.hint && <span className="ml-auto max-w-32 truncate pl-3 text-[12px] text-muted-foreground">{it.hint}</span>}</>;

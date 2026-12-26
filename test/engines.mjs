@@ -40,7 +40,7 @@ assert.ok(c[0].args.includes("stream-json") && c[0].args.includes("--skip-trust"
 assert.equal(c[0].args[c[0].args.indexOf("--approval-mode") + 1], "yolo", "Auto autorise le shell");
 assert.equal(c[0].args[c[0].args.indexOf("-m") + 1], "gemini-2.5-flash");
 assert.ok(!c[0].args.includes("--resume"), "première session : pas de reprise");
-assert.match(c[0].prompt, /agent hébergé par Drah Work/, "le prompt système est joint au premier tour");
+assert.match(c[0].prompt, /agent hosted by Drah Work/, "le prompt système est joint au premier tour");
 assert.match(c[0].prompt, /Ajoute la page de connexion/);
 const settings = JSON.parse(fs.readFileSync(path.join(store.agent(g).cwd, ".gemini", "settings.json"), "utf8"));
 assert.equal(settings.mcpServers.drah.trust, true);
@@ -56,7 +56,7 @@ if (act.length) {
 const a2 = await ask(g, "Et le bouton ?");
 c = calls();
 assert.ok(c[1].args.includes("--resume"), "tour suivant : session reprise");
-assert.doesNotMatch(c[1].prompt, /agent hébergé par Drah Work/, "le prompt système n'est pas répété");
+assert.doesNotMatch(c[1].prompt, /agent hosted by Drah Work/, "le prompt système n'est pas répété");
 
 // ---- Codex
 const x = runtime.launch({ cwd: mk("back"), engine: "codex", permissionMode: "plan" });

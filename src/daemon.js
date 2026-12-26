@@ -18,7 +18,7 @@ process.on("unhandledRejection", (e) => log("[rejection]", e?.stack || e));
 try {
   await startHub();
 } catch (e) {
-  log(e.code === "EADDRINUSE" ? "Un moteur tourne déjà." : `Démarrage impossible : ${e.message}`);
+  log(e.code === "EADDRINUSE" ? "An engine is already running." : `Could not start: ${e.message}`);
   process.exit(e.code === "EADDRINUSE" ? 0 : 1);
 }
 
@@ -30,7 +30,7 @@ review.start();
 peers.start();
 changes.on("change", () => { try { votes.tick(); later.tick(); } catch (e) { log("[votes]", e.message); } });
 if (!process.env.DRAH_NO_TELEGRAM) startTelegram();
-log(`Drah Work prêt sur ${HUB_URL}`);
+log(`Drah Work ready on ${HUB_URL}`);
 
 const shutdown = () => { runtime.stopAll(); review.stopAll(); setTimeout(() => process.exit(0), 1500); };
 process.on("SIGINT", shutdown);

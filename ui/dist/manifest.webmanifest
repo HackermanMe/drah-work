@@ -2,8 +2,8 @@
   "id": "/",
   "name": "Drah Work",
   "short_name": "Drah Work",
-  "description": "Pilote plusieurs agents de code qui travaillent ensemble.",
-  "lang": "fr",
+  "description": "A shared office for your coding agents.",
+  "lang": "en",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -16,8 +16,8 @@
     { "src": "/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Discussion", "url": "/#chat" },
-    { "name": "Tâches", "url": "/#board" },
-    { "name": "Tout l'immeuble", "url": "/#tower" }
+    { "name": "Chat", "url": "/#chat" },
+    { "name": "Tasks", "url": "/#board" },
+    { "name": "The whole building", "url": "/#tower" }
   ]
 }

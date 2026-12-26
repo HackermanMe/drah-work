@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { actions, fileUrl } from "@/lib/api";
 import { fileName } from "@/lib/util";
 import { IconAction, toast } from "./shared";
+import { tr } from "@/lib/i18n";
 
 const has = (re: RegExp) => (f: string) => re.test(f);
 export const isPicture = has(/\.(png|jpe?g|gif|webp|avif|svg)$/i), isVideo = has(/\.(mp4|webm|mov)$/i), isSound = has(/\.(weba|ogg|oga|mp3|m4a|wav)$/i);
@@ -18,7 +19,7 @@ export function Files({ files }: { files?: string[] }) {
   return (
     <div className="mt-1.5 grid gap-1.5 first:mt-0">
       {pictures.length > 0 && <div className={cn("grid gap-1.5", pictures.length > 1 && "grid-cols-2")}>{pictures.map((f, i) => (
-        <button key={f} onClick={() => setShown(i)} aria-label={`Agrandir ${fileName(f)}`} className={cn("overflow-hidden rounded-[10px] border bg-muted", pictures.length === 1 && "w-fit max-w-[440px]")}>
+        <button key={f} onClick={() => setShown(i)} aria-label={tr("Enlarge {0}", fileName(f))} className={cn("overflow-hidden rounded-[10px] border bg-muted", pictures.length === 1 && "w-fit max-w-[440px]")}>
           <img src={fileUrl(f)} alt={fileName(f)} loading="lazy" className={cn("block", pictures.length > 1 ? "h-36 w-full object-cover" : "max-h-80 max-w-full")} />
         </button>
       ))}</div>}
@@ -46,11 +47,11 @@ function Viewer({ files, at, onAt }: { files: string[]; at: number | null; onAt:
     <Dialog open={!!f} onOpenChange={(v) => !v && onAt(null)}>
       <DialogContent showCloseButton={false} className="flex max-h-[94dvh] w-auto max-w-[94vw] flex-col gap-2 p-2.5 sm:max-w-[94vw]">
         {f && <>
-          <div className="flex items-center gap-1 pl-2"><DialogTitle className="min-w-0 flex-1 truncate text-[14px]">{fileName(f)}</DialogTitle><DialogDescription className="sr-only">Image en grand</DialogDescription>
-            <IconAction label="Ouvrir dans un onglet" asChild><a href={fileUrl(f)} target="_blank" rel="noopener"><ExternalLink /></a></IconAction>
-            <IconAction label="Enregistrer" asChild><a href={fileUrl(f)} download={fileName(f)}><Download /></a></IconAction><IconAction label="Fermer" onClick={() => onAt(null)}><X /></IconAction></div>
+          <div className="flex items-center gap-1 pl-2"><DialogTitle className="min-w-0 flex-1 truncate text-[14px]">{fileName(f)}</DialogTitle><DialogDescription className="sr-only">{tr("Full-size image")}</DialogDescription>
+            <IconAction label={tr("Open in a tab")} asChild><a href={fileUrl(f)} target="_blank" rel="noopener"><ExternalLink /></a></IconAction>
+            <IconAction label={tr("Save")} asChild><a href={fileUrl(f)} download={fileName(f)}><Download /></a></IconAction><IconAction label={tr("Close")} onClick={() => onAt(null)}><X /></IconAction></div>
           <img src={fileUrl(f)} alt={fileName(f)} className="min-h-0 rounded-xl object-contain" />
-          {files.length > 1 && <><IconAction label="Image précédente" className={cn(nav, "left-4")} onClick={() => step(-1)}><ChevronLeft /></IconAction><IconAction label="Image suivante" className={cn(nav, "right-4")} onClick={() => step(1)}><ChevronRight /></IconAction></>}
+          {files.length > 1 && <><IconAction label={tr("Previous image")} className={cn(nav, "left-4")} onClick={() => step(-1)}><ChevronLeft /></IconAction><IconAction label={tr("Next image")} className={cn(nav, "right-4")} onClick={() => step(1)}><ChevronRight /></IconAction></>}
         </>}
       </DialogContent>
     </Dialog>
@@ -66,7 +67,7 @@ export function useAttachments() {
   const remove = useCallback((id: number) => setFiles((x) => { drop(x.filter((y) => y.id === id)); return x.filter((y) => y.id !== id); }), []);
   const add = async (list: File[]) => {
     for (const f of list) {
-      if (f.size > 15 * 1024 * 1024) { toast(`${f.name} dépasse 15 Mo.`, "error"); continue; }
+      if (f.size > 15 * 1024 * 1024) { toast(tr("{0} is over 15 MB.", f.name), "error"); continue; }
       const id = ++seq;
       setFiles((x) => [...x, { id, name: f.name || "capture.png", preview: f.type.startsWith("image/") ? URL.createObjectURL(f) : null, path: null }]);
       try { const r = await actions.upload(f); setFiles((x) => x.map((y) => (y.id === id ? { ...y, path: r.path } : y))); } catch (e) { toast((e as Error).message, "error"); remove(id); }
@@ -91,7 +92,7 @@ export function AttachmentStrip({ at, className }: { at: Attachments; className?
         <li key={f.id} className={cn("arrive relative overflow-hidden rounded-[10px] border bg-muted", !f.path && "opacity-60")}>
           {f.preview ? <img src={f.preview} alt={f.name} className="block h-16 max-w-36 object-cover" /> : <span className="flex max-w-56 items-center gap-2 py-2.5 pr-9 pl-3 text-[13px]"><Icon f={f.name} /><span className="truncate">{f.name}</span></span>}
           {!f.path && <Loader2 size={16} className="absolute inset-0 m-auto animate-spin" />}
-          <button type="button" onClick={() => at.remove(f.id)} aria-label={`Retirer ${f.name}`} className="absolute top-1 right-1 rounded-full bg-black/65 p-1 text-white hover:bg-black"><X size={12} /></button>
+          <button type="button" onClick={() => at.remove(f.id)} aria-label={tr("Remove {0}", f.name)} className="absolute top-1 right-1 rounded-full bg-black/65 p-1 text-white hover:bg-black"><X size={12} /></button>
         </li>
       ))}
     </ul>

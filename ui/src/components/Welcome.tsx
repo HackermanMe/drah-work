@@ -6,25 +6,26 @@ import { useCrew, useStore, type Agent } from "@/lib/api";
 import { displayName } from "@/lib/util";
 import { ui } from "@/lib/ui";
 import { Face } from "./Face";
+import { tr, trx } from "@/lib/i18n";
 
 export function NoClaude() {
   const missing = useStore((s) => !!s.hub && !s.hub.engines.some((e) => e.installed));
   if (!missing) return null;
-  return <p role="alert" className="mb-5 flex gap-2.5 rounded-xl bg-signal-soft px-3.5 py-2.5 text-[13.5px] text-pretty text-signal-ink"><TriangleAlert size={17} className="mt-0.5 shrink-0" /><span>Il manque un outil pour faire travailler tes agents : Claude Code, Codex ou Antigravity. <button onClick={() => ui.open("settings", "plans")} className="font-medium underline underline-offset-2">Relier ton abonnement</button></span></p>;
+  return <p role="alert" className="mb-5 flex gap-2.5 rounded-xl bg-signal-soft px-3.5 py-2.5 text-[13.5px] text-pretty text-signal-ink"><TriangleAlert size={17} className="mt-0.5 shrink-0" /><span>{tr("A tool is missing to put your agents to work: Claude Code, Codex or Antigravity.")} <button onClick={() => ui.open("settings", "plans")} className="font-medium underline underline-offset-2">{tr("Connect your plan")}</button></span></p>;
 }
 
 export function Steps() {
   const project = useStore((s) => s.project), mates = useCrew().filter((a) => !a.lead).length, wrote = useStore((s) => s.talk.list.some((m) => m.from === "user"));
   const steps = [
-    { done: !!project, title: "Ouvre un étage", text: "Un étage par projet. Ceux qui y travaillent partagent la même discussion.", action: "Ouvrir un étage", run: () => ui.open("project") },
-    { done: mates > 0, title: "Installe un agent par dossier", text: "Le backend, le frontend, l'application : chacun le sien.", action: "Installer un agent", run: () => ui.open("launch") },
-    { done: wrote, title: "Écris-leur", text: "Comme à des collègues. Ensuite, ils se parlent entre eux.", action: "Écrire", run: () => ui.write({}) },
+    { done: !!project, title: tr("Open a floor"), text: tr("One floor per project. Everyone who works there shares the same chat."), action: tr("Open one"), run: () => ui.open("project") },
+    { done: mates > 0, title: tr("Set up one agent per folder"), text: tr("The backend, the frontend, the app: one each."), action: tr("Set up an agent"), run: () => ui.open("launch") },
+    { done: wrote, title: tr("Write to them"), text: tr("Like you would to colleagues. After that, they talk to each other."), action: tr("Write"), run: () => ui.write({}) },
   ], next = steps.findIndex((s) => !s.done);
   return (
     <ol className="grid gap-1">
       {steps.map((s, i) => (
         <li key={s.title} aria-current={i === next ? "step" : undefined} className={cn("flex flex-wrap items-center gap-x-3.5 gap-y-3 rounded-2xl px-4 py-3", i === next && "bg-card shadow-lift")}>
-          <span className={cn("grid size-7 shrink-0 place-items-center self-start rounded-full text-[13px] font-semibold", s.done ? "bg-ok/14 text-ok" : i === next ? "bg-primary text-primary-foreground" : "bg-accent text-muted-foreground")}>{s.done ? <><Check size={15} /><span className="sr-only">Fait</span></> : i + 1}</span>
+          <span className={cn("grid size-7 shrink-0 place-items-center self-start rounded-full text-[13px] font-semibold", s.done ? "bg-ok/14 text-ok" : i === next ? "bg-primary text-primary-foreground" : "bg-accent text-muted-foreground")}>{s.done ? <><Check size={15} /><span className="sr-only">{tr("Completed")}</span></> : i + 1}</span>
           <div className="min-w-0 flex-1 basis-52"><h3 className={cn("text-[15px] font-medium", s.done && "text-muted-foreground")}>{s.title}</h3>{!s.done && <p className="text-pretty text-muted-foreground">{s.text}</p>}</div>
           {i === next && <Button onClick={s.run}>{s.action}</Button>}
         </li>
@@ -38,13 +39,13 @@ const server = (n: string) => (/(^|[-_])(api|back|backend|server|serveur|service
 function samples(crew: Agent[]) {
   const [a, b] = [...crew].sort((x, y) => server(x.name) - server(y.name)).map((x) => `@${x.name}`);
   return b ? [
-    { title: "Une fonctionnalité à deux", text: `On ajoute : décris la fonctionnalité.\n${a} fais la partie serveur et écris le contrat dans un accord.\n${b} fais l'écran : demande le contrat à ${a} et renvoie-lui directement les erreurs.`, select: "décris la fonctionnalité" },
-    { title: "Un bug entre deux dossiers", text: `Bug : décris ce qui se passe.\n${b} montre la requête que tu envoies, ${a} ce que tu reçois. Trouvez la cause ensemble et corrigez du bon côté.`, select: "décris ce qui se passe" },
-    { title: "Un choix technique", text: `${a} ${b} on hésite entre : première solution ou deuxième solution. Votez, puis appliquez.`, select: "première solution ou deuxième solution" },
+    { title: tr("One feature, two agents"), text: tr("We're adding: describe the feature.\n{0} build the server side and write the contract.\n{1} build the screen: ask {2} for the contract and send errors straight back to it.", a, b, a), select: tr("describe the feature") },
+    { title: tr("A bug between two folders"), text: tr("Bug: describe what happens.\n{0} show the request you send, {1} what you receive. Find the cause together and fix it on the right side.", b, a), select: tr("describe what happens") },
+    { title: tr("A technical choice"), text: tr("{0} {1} we're torn between: first solution or second solution. Vote, then apply it.", a, b), select: tr("first solution or second solution") },
   ] : [
-    { title: "Faire connaissance", text: `${a} explique en cinq lignes ce que fait ce dossier, et ce qui y est fragile.` },
-    { title: "Corriger un bug", text: `${a} corrige ce bug : décris ce qui se passe. Écris d'abord un test qui le montre.`, select: "décris ce qui se passe" },
-    { title: "Préparer une fonctionnalité", text: `${a} propose un plan pour : décris la fonctionnalité. Ne code rien avant mon accord.`, select: "décris la fonctionnalité" },
+    { title: tr("Get acquainted"), text: tr("{0} explain in five lines what this folder does, and what is fragile in it.", a) },
+    { title: tr("Fix a bug"), text: tr("{0} fix this bug: describe what happens. First write a test that shows it.", a), select: tr("describe what happens") },
+    { title: tr("Prepare a feature"), text: tr("{0} suggest a plan for: describe the feature. Don't code anything before I agree.", a), select: tr("describe the feature") },
   ];
 }
 
@@ -54,17 +55,17 @@ export function Welcome() {
   if (!crew.length) return (
     <div className="m-auto w-full max-w-[640px] px-4 py-10">
       <NoClaude />
-      <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.02em] text-balance">Fini le copier-coller entre tes sessions</h2>
-      <p className="mt-2 mb-6 max-w-[54ch] text-[15px] text-pretty text-muted-foreground">Tes agents travaillent au même étage : ils se posent leurs questions, se mettent d'accord et te demandent ce qui compte.</p>
+      <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.02em] text-balance">{tr("No more copy-pasting between your sessions")}</h2>
+      <p className="mt-2 mb-6 max-w-[54ch] text-[15px] text-pretty text-muted-foreground">{tr("Your agents work on the same floor: they ask each other their questions, agree on things, and ask you what matters.")}</p>
       <Steps />
-      <p className="mt-5 px-4 text-muted-foreground">Envie de voir avant ? <button onClick={() => ui.go("guide")} className="font-medium text-primary hover:underline">La visite guidée</button> ne consomme rien.</p>
+      <p className="mt-5 px-4 text-muted-foreground">{trx("Want to look around first? {0} costs nothing.", <button onClick={() => ui.go("guide")} className="font-medium text-primary hover:underline">{tr("The guided tour")}</button>)}</p>
     </div>
   );
   return (
     <div className="m-auto w-full max-w-[640px] px-4 py-10">
       <NoClaude />
-      <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.02em] text-balance">Par quoi on commence ?</h2>
-      <p className="mt-2 mb-5 text-[15px] text-muted-foreground">Choisis un exemple, complète-le, envoie.</p>
+      <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.02em] text-balance">{tr("Where do we start?")}</h2>
+      <p className="mt-2 mb-5 text-[15px] text-muted-foreground">{tr("Pick an example, fill it in, send.")}</p>
       <ul className="grid gap-3">
         {samples(crew).map((s) => (
           <li key={s.title} className="flex justify-end gap-2.5">
@@ -76,7 +77,7 @@ export function Welcome() {
           </li>
         ))}
       </ul>
-      {crew.length === 1 && <p className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2 text-pretty text-muted-foreground"><span className="min-w-0 flex-1 basis-60">{displayName(crew[0].name)} est seul. Installe l'agent d'un deuxième dossier et ils avanceront ensemble.</span><Button size="sm" variant="outline" onClick={() => ui.open("launch")}><UserPlus />En installer un autre</Button></p>}
+      {crew.length === 1 && <p className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2 text-pretty text-muted-foreground"><span className="min-w-0 flex-1 basis-60">{tr("{0} is alone. Set up the agent of a second folder and they'll move forward together.", displayName(crew[0].name))}</span><Button size="sm" variant="outline" onClick={() => ui.open("launch")}><UserPlus />{tr("Set up another one")}</Button></p>}
     </div>
   );
 }

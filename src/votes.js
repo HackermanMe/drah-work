@@ -1,6 +1,7 @@
 // Votes : les agents tranchent entre eux un choix technique réversible. L'utilisateur voit le résultat et peut le changer.
 // Tout est dans le journal des messages : la question (vote), les bulletins (ballot) et le résultat (verdict).
 import * as store from "./store.js";
+import { quoted, tr, trn } from "./i18n.js";
 
 const VOTE_MS = Number(process.env.DRAH_VOTE_MS) || 10 * 60_000;
 export const MAX_VOTERS = 5;
@@ -18,28 +19,28 @@ export function ballotsOf(vote, all = store.allMessages()) {
 
 export function open({ from, project, question, options, voters }) {
   const mode = store.projectInfo(project).votes;
-  if (mode === "off") throw new Error("L'utilisateur a désactivé les votes dans ce projet : pose-lui la question avec drah_send(to=\"user\", type=\"help\", options=[…]).");
+  if (mode === "off") throw new Error("The user turned votes off in this project: ask them with drah_send(to=\"user\", type=\"help\", options=[…]).");
   const q = String(question || "").trim();
-  if (!q) throw new Error("question requise.");
+  if (!q) throw new Error("question required.");
   const labels = [...new Set((options || []).map((o) => String(o).replace(/\s+/g, " ").trim().slice(0, 120)).filter(Boolean))].slice(0, 4);
-  if (labels.length < 2) throw new Error("Donne 2 à 4 options, la tienne en premier.");
+  if (labels.length < 2) throw new Error("Give 2 to 4 options, yours first.");
   const team = store.teammates(from).map((a) => a.name), who = [...new Set(voters || [])].filter((v) => v !== from);
-  if (!who.length) throw new Error(`voters requis : seulement les agents concernés par ce choix (${team.join(", ") || "aucun coéquipier"}).`);
+  if (!who.length) throw new Error(`voters required: only the agents this choice affects (${team.join(", ") || "no teammates"}).`);
   const unknown = who.filter((v) => !team.includes(v));
-  if (unknown.length) throw new Error(`Pas dans ton équipe : ${unknown.join(", ")}. Coéquipiers : ${team.join(", ") || "aucun"}.`);
-  if (who.length > MAX_VOTERS) throw new Error(`${MAX_VOTERS} votants maximum : chaque votant coûte un tour. Garde ceux que ce choix concerne vraiment.`);
+  if (unknown.length) throw new Error(`Not in your team: ${unknown.join(", ")}. Teammates: ${team.join(", ") || "none"}.`);
+  if (who.length > MAX_VOTERS) throw new Error(`${MAX_VOTERS} voters at most: each voter costs a turn. Keep those this choice really affects.`);
   const mine = pending().find((v) => v.from === from);
-  if (mine) throw new Error(`Ton vote #${mine.id} est encore ouvert : attends son résultat.`);
+  if (mine) throw new Error(`Your vote #${mine.id} is still open: wait for its result.`);
   return store.send({ from, to: who, type: "vote", text: q, project, options: labels.map((label) => ({ label })), until: new Date(Date.now() + VOTE_MS).toISOString() });
 }
 
 export function cast({ from, id, choice, why }) {
   const v = find(id);
-  if (!v) throw new Error(`Vote #${id} introuvable.`);
-  if (!v.to.includes(from) && v.from !== from) throw new Error("Tu ne fais pas partie des votants.");
-  if (verdictOf(v.id)) throw new Error("Ce vote est déjà clos.");
+  if (!v) throw new Error(`Vote #${id} not found.`);
+  if (!v.to.includes(from) && v.from !== from) throw new Error("You are not one of the voters.");
+  if (verdictOf(v.id)) throw new Error("This vote is already closed.");
   const n = Number(choice) - 1;
-  if (!v.options[n]) throw new Error(`choice : un numéro de 1 à ${v.options.length}.`);
+  if (!v.options[n]) throw new Error(`choice: a number from 1 to ${v.options.length}.`);
   // Le bulletin se lit sous la question ; l'auteur recevra le résultat, pas chaque voix.
   store.send({ from, to: [v.from], quiet: [v.from], type: "ballot", text: String(why || "").replace(/\s+/g, " ").trim().slice(0, 300), on: v.id, choice: n, project: v.project });
   return v;
@@ -51,24 +52,22 @@ export function pending(all = store.allMessages()) {
   return all.filter((m) => m.type === "vote" && !m.rid && !closed.has(m.id));
 }
 
-const count = (n, one, many) => `${n} ${n > 1 ? many : one}`;
-
 function close(v, all) {
   const ballots = ballotsOf(v, all), tally = v.options.map((_, i) => [...ballots.values()].filter((b) => b.choice === i).length);
   const top = Math.max(...tally), choice = tally[0] === top ? 0 : tally.indexOf(top); // égalité : le choix de l'auteur l'emporte
-  const label = v.options[choice].label, votes = `${count(tally[choice], "voix", "voix")} sur ${ballots.size}`;
-  const reasons = [...ballots].filter(([n, b]) => b.why && n !== v.from).map(([n, b]) => `- ${n} : ${v.options[b.choice].label} — ${b.why}`).join("\n");
+  const label = v.options[choice].label, votes = trn(ballots.size, "{1} of {0} vote", "{1} of {0} votes", tally[choice]);
+  const reasons = [...ballots].filter(([n, b]) => b.why && n !== v.from).map(([n, b]) => tr("- {0}: {1} — {2}", n, v.options[b.choice].label, b.why)).join("\n");
   const missing = v.to.filter((n) => !ballots.has(n));
-  const head = `« ${v.text} » → **${label}** (${votes}${missing.length ? `, sans réponse de ${missing.join(", ")}` : ""})`;
+  const head = `${quoted(v.text)} → **${label}** (${votes}${missing.length ? tr(", no answer from {0}", missing.join(", ")) : ""})`;
   if (store.projectInfo(v.project).votes === "advice") {
     store.send({ from: store.SYSTEM, to: [], type: "verdict", advice: true, on: v.id, choice, project: v.project, text: head });
-    store.send({ from: v.from, to: ["user"], type: "help", project: v.project, text: `${v.text}\n\nAvis de l'équipe : ${label} (${votes}).${reasons ? `\n${reasons}` : ""}`,
+    store.send({ from: v.from, to: ["user"], type: "help", project: v.project, text: tr("{0}\n\nThe team's opinion: {1} ({2}).{3}", v.text, label, votes, reasons ? `\n${reasons}` : ""),
       options: store.cleanChoices(v.options.map((o, i) => ({ label: o.label, recommended: i === choice }))) });
     return;
   }
   // Seul l'auteur est réveillé : il attend la décision pour avancer. Les votants la liront à leur prochain tour.
   store.send({ from: store.SYSTEM, to: [v.from, ...v.to], wake: [v.from], type: "verdict", on: v.id, choice, project: v.project,
-    text: `Vote terminé : ${head}. C'est décidé, applique-le.${reasons ? `\n${reasons}` : ""}` });
+    text: tr("Vote closed: {0}. It's decided, apply it.{1}", head, reasons ? `\n${reasons}` : "") });
 }
 
 // Clôt les votes complets ou arrivés à échéance.
@@ -80,11 +79,11 @@ export function tick(now = Date.now()) {
 // L'utilisateur tranche, avant ou après la fin du vote.
 export function decide({ id, choice, by = null }) {
   const v = find(id), n = Number(choice), before = v && verdictOf(v.id);
-  if (!v?.options[n]) throw new Error("Vote ou choix introuvable.");
+  if (!v?.options[n]) throw new Error(tr("Vote or choice not found."));
   if (before?.choice === n && !before.advice) return before;
   const label = v.options[n].label, changed = before && !before.advice;
   return store.send({ from: "user", by, to: [v.from, ...v.to], ...(changed ? {} : { wake: [v.from] }), type: "verdict", on: v.id, choice: n, project: v.project,
-    text: changed ? `J'ai changé la décision « ${v.text} » : ${label}, au lieu de ${v.options[before.choice].label}. Adapte ce que tu as déjà fait.` : `J'ai tranché « ${v.text} » : ${label}. Applique-le.` });
+    text: changed ? tr("I changed the decision “{0}”: {1}, instead of {2}. Adapt what you have already done.", v.text, label, v.options[before.choice].label) : tr("I decided “{0}”: {1}. Apply it.", v.text, label) });
 }
 
 // Décisions du projet, déduites de la discussion : votes clos et questions auxquelles l'utilisateur a répondu.

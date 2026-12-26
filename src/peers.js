@@ -8,6 +8,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import * as store from "./store.js";
 import { shownName } from "./files.js";
+import { tr } from "./i18n.js";
 
 const FILE = path.join(store.DIR, "peers.json"); // écrit par la CLI (offer, join, remove)
 const STATE = path.join(store.DIR, "peers-state.json"); // écrit par le moteur seul (curseurs)
@@ -37,7 +38,7 @@ export function machine() {
 const encode = (o) => `drah1.${Buffer.from(JSON.stringify(o)).toString("base64url")}`;
 const decode = (code) => {
   const m = /^(?:drah|bridge)1\.([A-Za-z0-9_-]+)$/.exec(String(code).trim());
-  if (!m) throw new Error("Code d'appairage invalide.");
+  if (!m) throw new Error(tr("Invalid pairing code."));
   return JSON.parse(Buffer.from(m[1], "base64url").toString("utf8"));
 };
 
@@ -59,9 +60,9 @@ export function offer(project, { url, bind = "0.0.0.0", port = 7778 } = {}) {
 
 export function join(code) {
   const d = decode(code);
-  if (!/^https?:\/\//.test(d.u || "") || !d.s || !Array.isArray(d.p)) throw new Error("Code d'appairage incomplet.");
+  if (!/^https?:\/\//.test(d.u || "") || !d.s || !Array.isArray(d.p)) throw new Error(tr("Incomplete pairing code."));
   const c = config();
-  if (c.peers.some((x) => x.secret === d.s)) throw new Error("Ce code est déjà utilisé sur cette machine.");
+  if (c.peers.some((x) => x.secret === d.s)) throw new Error(tr("This code is already used on this machine."));
   const projects = d.p.map((p) => store.slug(p));
   for (const p of projects) if (!store.projects()[p]) store.createProject(p);
   const rec = { role: "guest", url: d.u.replace(/\/+$/, ""), secret: d.s, projects, id: null, name: store.slug(d.m || "hote"), created: new Date().toISOString() };
@@ -124,7 +125,7 @@ function outbound(projects, { offset, since }) {
       room -= size;
       blobs.push({ name: shownName(f), data: fs.readFileSync(f).toString("base64") });
     }
-    return { ...(blobs.length ? { blobs } : {}), ...(left.length ? { text: `${m.text}\n\n(${left.length} fichier(s) joint(s) restés sur la machine ${me})` } : {}) };
+    return { ...(blobs.length ? { blobs } : {}), ...(left.length ? { text: tr("{0}\n\n({1} attached file(s) stayed on the machine {2})", m.text, left.length, me) } : {}) };
   };
   const msgs = r.msgs.filter((m) => !m.rid && projects.includes(m.project) && m.type !== "team").map((m) => ({
     rid: m.id, ts: m.ts, project: m.project, from: outUser(m.from, me), to: m.to.map((t) => outUser(t, me)), type: m.type, text: m.text,
@@ -209,7 +210,7 @@ function readBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
-    req.on("data", (c) => { size += c.length; if (size > MAX_BODY) { req.destroy(); reject(new Error("trop gros")); } else chunks.push(c); });
+    req.on("data", (c) => { size += c.length; if (size > MAX_BODY) { req.destroy(); reject(new Error("too large")); } else chunks.push(c); });
     req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
     req.on("error", reject);
   });
@@ -226,7 +227,7 @@ async function handle(req, res) {
   if (!rec) return deny(401, "signature");
   const body = JSON.parse(raw);
   if (!body.machine?.id) return deny(400, "machine");
-  if (rec.id && rec.id !== body.machine.id) return deny(403, "ce code est lié à une autre machine");
+  if (rec.id && rec.id !== body.machine.id) return deny(403, tr("this code belongs to another machine"));
   if (!rec.id) { rec.id = body.machine.id; rec.name = store.slug(body.machine.name || "invite"); saveConfig(c); }
   ingest(rec.name, rec.projects, body.events || {});
   const out = outbound(rec.projects, { offset: body.ack ?? null, since: body.since });
@@ -246,7 +247,7 @@ function ensureServer() {
   if (!l) return;
   const srv = http.createServer((req, res) => handle(req, res).catch(() => { try { res.writeHead(400); res.end(); } catch { /* déjà répondu */ } }));
   srv.key = key;
-  srv.on("error", (e) => console.log(new Date().toISOString(), `[relais] port ${key} indisponible : ${e.message}`));
+  srv.on("error", (e) => console.log(new Date().toISOString(), `[relay] port ${key} unavailable: ${e.message}`));
   srv.listen(l.port, l.host);
   server = srv;
 }
@@ -265,7 +266,7 @@ async function exchange(rec) {
   const text = await r.text();
   if (!r.ok) { let e = ""; try { e = JSON.parse(text).error; } catch { /* pas du JSON */ } throw new Error(`${r.status} ${e || ""}`.trim()); }
   const rts = r.headers.get("x-bridge-ts");
-  if (!fresh(rts) || !same(sign(rec.secret, rts, text), r.headers.get("x-bridge-sig"))) throw new Error("réponse non signée");
+  if (!fresh(rts) || !same(sign(rec.secret, rts, text), r.headers.get("x-bridge-sig"))) throw new Error(tr("unsigned answer"));
   const reply = JSON.parse(text);
   const got = ingest(rec.name, rec.projects, reply.events || {});
   const max = (a, b) => ((a || "") > (b || "") ? a : b);
@@ -274,7 +275,7 @@ async function exchange(rec) {
 }
 
 function tick() {
-  try { ensureServer(); } catch (e) { console.log(new Date().toISOString(), "[relais]", e.message); }
+  try { ensureServer(); } catch (e) { console.log(new Date().toISOString(), "[relay]", e.message); }
   for (const rec of config().peers.filter((p) => p.role === "guest")) {
     if (busy.has(rec.secret)) continue;
     busy.add(rec.secret);

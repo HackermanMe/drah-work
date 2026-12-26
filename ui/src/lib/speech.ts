@@ -2,6 +2,7 @@
 import { toast } from "sonner";
 import { actions, fileUrl, hooks, type Listen } from "./api";
 import { store, stored } from "./util";
+import { LANG, LOCALE, tr } from "@/lib/i18n";
 
 interface Result { isFinal: boolean; 0: { transcript: string } }
 interface Recognition extends EventTarget {
@@ -12,7 +13,7 @@ interface Recognition extends EventTarget {
 type Where = { langs: string[]; processLocally: boolean; quality?: string };
 interface Ctor { new (): Recognition; available?: (o: Where) => Promise<string>; install?: (o: Where) => Promise<boolean> }
 const Speech = (window as unknown as { SpeechRecognition?: Ctor; webkitSpeechRecognition?: Ctor }).SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: Ctor }).webkitSpeechRecognition;
-const here: Where = { langs: ["fr-FR"], processLocally: true, quality: "dictation" };
+const here: Where = { langs: [LOCALE], processLocally: true, quality: "dictation" };
 
 // "local" : la voix ne quitte pas l'ordinateur ; "download" : le modèle du navigateur reste à installer ; "cloud" : elle passe par le service du navigateur.
 export type Mode = "local" | "download" | "cloud" | "none";
@@ -29,7 +30,7 @@ export function listen(local: boolean, on: (text: string) => void, failed: (why:
   if (!Speech) return () => {};
   const r = new Speech();
   let done = "", live = true;
-  Object.assign(r, { lang: "fr-FR", continuous: true, interimResults: true });
+  Object.assign(r, { lang: LOCALE, continuous: true, interimResults: true });
   if (local) r.processLocally = true;
   r.onresult = (e) => {
     let now = "";
@@ -63,7 +64,7 @@ async function onListen({ id, file, seconds }: Listen) {
   const ctx = new AudioContext();
   if (ctx.state !== "running") await Promise.race([ctx.resume(), wait(800)]); // une page où l'on n'a encore rien fait n'a pas le droit au son
   if (ctx.state !== "running" || !(await actions.takeVoice(id).catch(() => null))?.ok) return void ctx.close(); // une autre fenêtre s'en charge
-  const say = toast.loading("J'écris un vocal reçu de Telegram…");
+  const say = toast.loading(tr("Writing out a voice note from Telegram…"));
   let text = "", peaks: number[] = [];
   try {
     const sound = await ctx.decodeAudioData(await (await fetch(fileUrl(file))).arrayBuffer()), data = sound.getChannelData(0), n = 44, size = Math.ceil(data.length / n);
@@ -72,7 +73,7 @@ async function onListen({ id, file, seconds }: Listen) {
     const out = ctx.createMediaStreamDestination(), src = ctx.createBufferSource(), r = new Speech();
     src.buffer = sound;
     src.connect(out);
-    Object.assign(r, { lang: "fr-FR", continuous: true, interimResults: true, ...(how === "local" ? { processLocally: true } : {}) });
+    Object.assign(r, { lang: LOCALE, continuous: true, interimResults: true, ...(how === "local" ? { processLocally: true } : {}) });
     await Promise.race([wait((Math.max(seconds, sound.duration) + 12) * 1000), new Promise<void>((done) => {
       r.onresult = (e) => { text = Array.from(e.results, (x) => x[0].transcript).join(" "); };
       r.onend = () => done();
@@ -94,7 +95,7 @@ export function speak(text: string) {
   speechSynthesis.cancel();
   if (!text) return;
   const u = new SpeechSynthesisUtterance(text.slice(0, 4000));
-  u.lang = "fr-FR";
-  u.voice = speechSynthesis.getVoices().find((v) => v.lang.startsWith("fr") && v.localService) ?? null; // une voix de l'appareil : le texte ne part nulle part
+  u.lang = LOCALE;
+  u.voice = speechSynthesis.getVoices().find((v) => v.lang.startsWith(LANG) && v.localService) ?? null; // une voix de l'appareil : le texte ne part nulle part
   speechSynthesis.speak(u);
 }

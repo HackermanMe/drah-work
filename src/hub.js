@@ -24,6 +24,7 @@ import { fileHeaders } from "./files.js";
 import { watch, changes } from "./watch.js";
 import { PORT, HUB_URL, TOKEN, VERSION } from "./client.js";
 import { CLAUDE_JSON } from "./home.js";
+import { lang, reread, tr } from "./i18n.js";
 
 export { PORT, HUB_URL };
 const UI_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ui", "dist");
@@ -59,6 +60,9 @@ function openQuestions() {
   return asked.ids;
 }
 
+// Choix proposés par l'interface, dans la langue du moment.
+const said = (list) => list.map((o) => ({ ...o, label: tr(o.label), ...(o.hint ? { hint: tr(o.hint) } : {}) }));
+
 function state() {
   const tg = telegram.config(), projs = store.projects(), recent = store.allMessages().slice(-400), reminders = later.list(), all = store.agents();
   const limitUntil = (a) => { const l = a.hosted && !a.remote && usage.limitOf(a); return l ? new Date(l.until).toISOString() : null; };
@@ -71,6 +75,7 @@ function state() {
   })).sort((a, b) => Number(b.lead) - Number(a.lead) || a.name.localeCompare(b.name));
   return {
     version: VERSION,
+    lang: lang(),
     projects: Object.keys(projs).sort(),
     projectInfo: Object.fromEntries(Object.keys(projs).map((p) => [p, store.projectInfo(p, projs)])),
     agents,
@@ -78,14 +83,14 @@ function state() {
     approvals: approvals.list(),
     autostart: autostart.enabled(),
     telegram: { configured: !!tg.token, paired: !!tg.chatId, group: tg.chatId < 0, bot: tg.bot || null, mirror: !!tg.mirror, pairCode: tg.chatId ? null : tg.pairCode || null, humans: (tg.humans || []).map((h) => ({ id: h.id, name: h.name, follows: h.follows || [] })) },
-    models: runtime.MODELS,
+    models: said(runtime.MODELS),
     engines: engines(),
     usage: runtime.subscriptions(all),
-    efforts: runtime.EFFORTS,
+    efforts: said(runtime.EFFORTS),
     contextLimits: runtime.CONTEXT_LIMITS,
     settings: store.settings(),
-    engineModels: runtime.ENGINE_MODELS,
-    permissionModes: runtime.PERMISSION_MODES,
+    engineModels: Object.fromEntries(Object.entries(runtime.ENGINE_MODELS).map(([id, list]) => [id, said(list)])),
+    permissionModes: said(runtime.PERMISSION_MODES),
     machine: peers.machine().name,
     peers: peers.status(),
   };
@@ -174,15 +179,15 @@ const has = (cmd) => spawnSync(isWin ? "where" : "which", [cmd], { stdio: "ignor
 // Ouvre le dossier d'un agent dans VS Code, l'explorateur ou un terminal (pour reprendre la main soi-même).
 function openFolder(a, how) {
   const opts = { detached: true, stdio: "ignore", cwd: a.cwd };
-  if (how === "vscode") { spawn("code", [`"${a.cwd}"`], { ...opts, shell: true }).unref(); return "VS Code s'ouvre sur le dossier."; }
-  if (how === "explorer") { spawn(isWin ? "explorer" : process.platform === "darwin" ? "open" : "xdg-open", [a.cwd], opts).unref(); return "Dossier ouvert."; }
+  if (how === "vscode") { spawn("code", [`"${a.cwd}"`], { ...opts, shell: true }).unref(); return tr("VS Code is opening the folder."); }
+  if (how === "explorer") { spawn(isWin ? "explorer" : process.platform === "darwin" ? "open" : "xdg-open", [a.cwd], opts).unref(); return tr("Folder opened."); }
   if (isWin) {
     if (has("wt")) spawn("wt", ["-d", a.cwd, "cmd", "/k", "drah", "claude"], opts).unref();
     else spawn(`start "" /D "${a.cwd}" cmd /k drah claude`, { ...opts, shell: true }).unref();
   } else if (process.platform === "darwin") {
     spawn("osascript", ["-e", `tell application "Terminal" to do script ${JSON.stringify(`cd ${JSON.stringify(a.cwd)} && drah claude`)}`], opts).unref();
   } else spawn("x-terminal-emulator", ["-e", "bash", "-lc", `cd ${JSON.stringify(a.cwd)} && drah claude; exec bash`], opts).unref();
-  return "Un terminal s'ouvre dans le dossier.";
+  return tr("A terminal is opening in the folder.");
 }
 
 // Changer une tâche photographie le dossier de l'agent : dans un fil à part, et dans l'ordre des clics.
@@ -194,11 +199,11 @@ const board = (name, ...args) => (lastChange = lastChange.catch(() => {}).then((
 const questions = new Map(); // « demandeur>interrogé » → question en attente
 async function ask({ from, to, question, project }) {
   const target = store.agent(to);
-  if (!target) return { answer: null, note: `Agent inconnu : ${to}.` };
+  if (!target) return { answer: null, note: `Unknown agent: ${to}.` };
   const p = project || target.project || null;
   // Il attend déjà notre réponse : s'attendre l'un l'autre bloquerait les deux jusqu'au délai maximal.
   const theirs = questions.get(`${to}>${from}`);
-  if (theirs) return { answer: null, note: `${to} attend déjà ta réponse à sa question #${theirs.id} : « ${theirs.text} ». Réponds-lui d'abord avec drah_send(to="${to}", type="answer", reply_to=${theirs.id}), puis repose ta question.` };
+  if (theirs) return { answer: null, note: `${to} is already waiting for your answer to its question #${theirs.id}: “${theirs.text}”. Answer it first with drah_send(to="${to}", type="answer", reply_to=${theirs.id}), then ask your question again.` };
   const set = runtime.awaiting.get(from) || new Set();
   set.add(to);
   runtime.awaiting.set(from, set);
@@ -217,7 +222,7 @@ async function ask({ from, to, question, project }) {
         return { answer: reply.text };
       }
     }
-    return { answer: null, note: target.status === "paused" ? `${to} démarrait : sa réponse t'arrivera comme un message.` : undefined };
+    return { answer: null, note: target.status === "paused" ? `${to} was starting: its answer will reach you as a message.` : undefined };
   } finally {
     questions.delete(`${from}>${to}`);
     set.delete(to);
@@ -245,11 +250,11 @@ function voiceOf(v) {
 function serveStatic(req, res, p) {
   let file = path.join(UI_DIR, path.normalize(decodeURIComponent(p)).replace(/^([\\/]*\.\.)+/, ""));
   if (!file.startsWith(UI_DIR) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(UI_DIR, "index.html");
-  if (!fs.existsSync(file)) { res.writeHead(500, { "content-type": "text/plain; charset=utf-8" }); return res.end("Interface non compilée : lance « npm run build » dans le dossier de Drah Work."); }
+  if (!fs.existsSync(file)) { res.writeHead(500, { "content-type": "text/plain; charset=utf-8" }); return res.end(tr("Interface not built: run “npm run build” in the Drah Work folder.")); }
   const ext = path.extname(file);
   if (ext === ".html") {
     res.writeHead(200, { "content-type": MIME[".html"], "cache-control": "no-store" });
-    return res.end(fs.readFileSync(file, "utf8").replace("__DRAH_TOKEN__", TOKEN));
+    return res.end(fs.readFileSync(file, "utf8").replace("__DRAH_TOKEN__", TOKEN).replace('<html lang="en"', `<html lang="${lang()}"`));
   }
   res.writeHead(200, { "content-type": MIME[ext] || "application/octet-stream", "cache-control": p.includes("/assets/") ? "public, max-age=31536000, immutable" : "no-cache" });
   fs.createReadStream(file).pipe(res);
@@ -285,7 +290,7 @@ async function handle(req, res) {
     if (p === "/api/folders") return json(res, 200, recentFolders());
     if (p === "/api/file") {
       const f = q("path");
-      if (!store.isAttachment(f) || !fs.existsSync(f)) return json(res, 404, { error: "Fichier introuvable." });
+      if (!store.isAttachment(f) || !fs.existsSync(f)) return json(res, 404, { error: tr("File not found.") });
       return serveFile(req, res, f);
     }
     return json(res, 404, { error: "not found" });
@@ -301,7 +306,7 @@ async function handle(req, res) {
       spawn(process.execPath, [path.join(UI_DIR, "..", "..", "bin", "drah.js"), "start"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
       return json(res, 200, { ok: true });
     case "POST /api/shutdown":
-      if (!b.version) return json(res, 409, { error: "Drah Work a été mis à jour : relance cette session." }); // session ouverte avec la 3.5
+      if (!b.version) return json(res, 409, { error: tr("Drah Work has been updated: restart this session.") }); // session ouverte avec la 3.5
       json(res, 200, { ok: true });
       runtime.stopAll();
       review.stopAll();
@@ -310,11 +315,11 @@ async function handle(req, res) {
 
     // ---- projets et agents ----
     case "POST /api/projects":
-      if (!b.name?.trim()) return json(res, 400, { error: "Donne un nom au projet." });
+      if (!b.name?.trim()) return json(res, 400, { error: tr("Give the project a name.") });
       return json(res, 200, { project: store.createProject(b.name) });
     case "POST /api/projects/update": {
       const p = store.slug(b.name || ""), patch = { ...runtime.cleanProfile(b), ...(b.review === undefined ? {} : { review: b.review === "auto" ? "auto" : "" }), ...(["auto", "advice", "off"].includes(b.votes) ? { votes: b.votes } : {}) }, before = store.projectInfo(p).instructions;
-      if (!store.updateProject(p, patch)) return json(res, 404, { error: "Projet inconnu." });
+      if (!store.updateProject(p, patch)) return json(res, 404, { error: tr("Unknown project.") });
       if (patch.instructions !== undefined && patch.instructions !== before) for (const a of store.agents().filter((x) => x.hosted && !x.remote && x.project === p)) runtime.get(a.name).applyPrompt();
       return json(res, 200, store.projectInfo(p));
     }
@@ -324,7 +329,7 @@ async function handle(req, res) {
     }
     case "POST /api/members": {
       const a = store.agent(b.agent);
-      if (!a) return json(res, 404, { error: "Agent inconnu." });
+      if (!a) return json(res, 404, { error: tr("Unknown agent.") });
       if (b.project) store.joinProject(b.project, a.cwd); else store.leaveProject(a.cwd);
       return json(res, 200, {});
     }
@@ -335,8 +340,8 @@ async function handle(req, res) {
       } catch (e) { return json(res, 400, { error: e.message }); }
     case "POST /api/agents/control": {
       const a = store.agent(b.name);
-      if (!a) return json(res, 404, { error: "Agent inconnu." });
-      if (a.remote && b.action !== "forget") return json(res, 400, { error: `Cet agent tourne sur la machine « ${a.remote} » : pilote-le depuis là-bas.` });
+      if (!a) return json(res, 404, { error: tr("Unknown agent.") });
+      if (a.remote && b.action !== "forget") return json(res, 400, { error: tr("This agent runs on the machine “{0}”: steer it from there.", a.remote) });
       const h = runtime.get(a.name);
       if (b.action === "start") { store.upsertAgent(a.name, { hosted: true }); h.start(); }
       else if (b.action === "stop") h.stop();
@@ -375,21 +380,22 @@ async function handle(req, res) {
       try { return json(res, 200, { autostart: autostart.setAutostart(!!b.on) }); }
       catch (e) { return json(res, 400, { error: e.message }); }
     case "POST /api/settings": {
-      const { leadModel, reviewModel, idleMinutes, awayOnly, defaults, me } = b;
-      const saved = store.saveSettings({ ...(typeof leadModel === "string" ? { leadModel } : {}), ...(typeof reviewModel === "string" ? { reviewModel } : {}), ...(Number(idleMinutes) >= 0 && idleMinutes != null ? { idleMinutes: Number(idleMinutes) } : {}),
+      const { leadModel, reviewModel, language, idleMinutes, awayOnly, defaults, me } = b;
+      const saved = store.saveSettings({ ...(typeof leadModel === "string" ? { leadModel } : {}), ...(typeof reviewModel === "string" ? { reviewModel } : {}), ...(["", "en", "fr"].includes(language) ? { language } : {}), ...(Number(idleMinutes) >= 0 && idleMinutes != null ? { idleMinutes: Number(idleMinutes) } : {}),
         ...(typeof awayOnly === "boolean" ? { awayOnly } : {}), ...(me ? { me: runtime.cleanProfile(me) } : {}), ...(defaults ? { defaults: runtime.cleanOptions(defaults) } : {}) });
+      reread(); found.at = 0; // les noms des outils suivent la langue
       return json(res, 200, saved);
     }
     case "POST /api/approvals":
-      return json(res, approvals.decide(b.id, !!b.allow, b.allow ? undefined : "Refusé par l'utilisateur.") ? 200 : 404, {});
+      return json(res, approvals.decide(b.id, !!b.allow, b.allow ? undefined : tr("Denied by the user.")) ? 200 : 404, {});
 
     // ---- conversation ----
     case "POST /api/send": {
       const to = [].concat(b.to || []).filter(Boolean);
       const files = [].concat(b.files || []).filter((f) => store.isAttachment(f) && fs.existsSync(f)), voice = voiceOf(b.voice);
-      const text = b.text?.trim() || (files.length ? "Fichier joint." : "");
-      if (!text) return json(res, 400, { error: voice ? "Transcription vide : écris ce que tu as dit, les agents ne lisent que le texte." : "Message vide." });
-      if (!to.length && !store.mentionsIn(text, proj(b.project)).length) return json(res, 400, { error: "Choisis un destinataire, ou mentionne-le avec @." });
+      const text = b.text?.trim() || (files.length ? tr("Attached file.") : "");
+      if (!text) return json(res, 400, { error: voice ? tr("Empty transcript: write what you said, the agents only read text.") : tr("Empty message.") });
+      if (!to.length && !store.mentionsIn(text, proj(b.project)).length) return json(res, 400, { error: tr("Choose who gets it, or mention them with @.") });
       if (b.at) try { return json(res, 200, { later: later.add({ to: to.length ? to : store.mentionsIn(text, proj(b.project)), text, at: b.at, every: b.every || "", by: "user", project: proj(b.project) }) }); } catch (e) { return json(res, 400, { error: e.message }); }
       return json(res, 200, store.send({ from: "user", to, text, type: b.type === "answer" ? "answer" : "request", project: proj(b.project), reply_to: b.reply_to || null, files, voice }));
     }
@@ -408,8 +414,8 @@ async function handle(req, res) {
       else { presence.here(); found.at = 0; pump(); } // de retour sur la page : un outil installé ou connecté entre-temps apparaît tout de suite
       return json(res, 200, {});
     case "POST /api/problem": {
-      if (!b.project) return json(res, 400, { error: "Choisis un projet." });
-      if (!b.text?.trim()) return json(res, 400, { error: "Décris le problème." });
+      if (!b.project) return json(res, 400, { error: tr("Choose a project.") });
+      if (!b.text?.trim()) return json(res, 400, { error: tr("Describe the problem.") });
       const lead = runtime.ensureLead(b.project);
       const files = [].concat(b.files || []).filter((f) => store.isAttachment(f) && fs.existsSync(f));
       return json(res, 200, { lead, message: store.send({ from: "user", to: [lead], text: b.text.trim(), type: "request", project: b.project, files }) });
@@ -420,7 +426,7 @@ async function handle(req, res) {
 
     // ---- tableau et notes ----
     case "POST /api/tasks": {
-      if (!b.title?.trim() || !b.assignee) return json(res, 400, { error: "Titre et agent requis." });
+      if (!b.title?.trim() || !b.assignee) return json(res, 400, { error: tr("A title and an agent are needed.") });
       const t = store.addTask(proj(b.project), { title: b.title.trim(), details: b.details || "", assignee: b.assignee, created_by: "user", depends_on: b.depends_on || [], contract: b.contract || null });
       await board("announceTask", proj(b.project), t, "user");
       return json(res, 200, t);
@@ -428,7 +434,7 @@ async function handle(req, res) {
     case "POST /api/tasks/update": {
       const task = (await board("changeTask", proj(b.project), b.id, b.patch || {}, "user"))?.task;
       if (task?.status === "done") review.stop(proj(b.project), task.id); // acceptée : inutile de finir de la relire
-      if (task && ["done", "doing"].includes(b.patch?.status)) review.settle(proj(b.project), task, task.status === "done" ? `J'accepte la tâche #${task.id} en l'état.` : `Je reprends la tâche #${task.id}.`);
+      if (task && ["done", "doing"].includes(b.patch?.status)) review.settle(proj(b.project), task, task.status === "done" ? tr("I accept task #{0} as it is.", task.id) : tr("I'm taking over task #{0}.", task.id));
       return json(res, 200, task || null);
     }
     case "POST /api/tasks/review":
@@ -440,11 +446,11 @@ async function handle(req, res) {
     case "DELETE /api/tasks": {
       const t = store.tasks(proj(b.project)).find((x) => x.id === Number(b.id));
       store.deleteTask(proj(b.project), b.id);
-      if (t && t.status !== "done") await board("notifyUnblocked", proj(b.project), t, "user", "supprimée");
+      if (t && t.status !== "done") await board("notifyUnblocked", proj(b.project), t, "user", tr("deleted"));
       return json(res, 200, {});
     }
     case "POST /api/notes":
-      if (!b.key?.trim()) return json(res, 400, { error: "Titre requis." });
+      if (!b.key?.trim()) return json(res, 400, { error: tr("A title is needed.") });
     {
       const key = store.noteSet(proj(b.project), b.key, b.content || "", "user");
       store.notifyContractChange(proj(b.project), key, "user"); // l'utilisateur modifie un contrat : ses implémenteurs sont prévenus
@@ -461,7 +467,7 @@ async function handle(req, res) {
         if (b.action === "remove") return json(res, 200, { name: telegram.removeHuman(b.id).name });
         const r = await telegram.configure(String(b.token || "").trim());
         return json(res, 200, { ...r, link: `https://t.me/${r.bot}?start=${r.pairCode}` });
-      } catch (e) { return json(res, 400, { error: b.action ? e.message : `Jeton refusé par Telegram : ${e.message}` }); }
+      } catch (e) { return json(res, 400, { error: b.action ? e.message : tr("Telegram refused the token: {0}", e.message) }); }
     default: return json(res, 404, { error: "not found" });
   }
 }

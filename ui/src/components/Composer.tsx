@@ -15,6 +15,7 @@ import { openMenuAt, type Item } from "./Menu";
 import { Quote } from "./Row";
 import { Field, IconAction, Pick, run, toast } from "./shared";
 import { Recorder, VoicePlayer, type Take } from "./Voice";
+import { tr, trn } from "@/lib/i18n";
 
 export function Composer() {
   const project = useStore((s) => s.project);
@@ -74,16 +75,16 @@ function ComposerOf({ project }: { project: string | null }) {
   useEffect(() => { const h = (e: Event) => at.add((e as CustomEvent<File[]>).detail); addEventListener("drah:files", h); return () => removeEventListener("drah:files", h); }); // fichiers déposés sur un personnage
 
   const send = async (body = text, voice = take, plan: { at?: string; every?: Later["every"] } = {}) => {
-    if (!body.trim() && !at.files.length) return voice && toast("Écris en quelques mots ce que tu as dit : les agents lisent, ils n'écoutent pas.", "error");
+    if (!body.trim() && !at.files.length) return voice && toast(tr("Write in a few words what you said: agents read, they don't listen."), "error");
     if (!to.length) return chooseWho();
-    if (at.uploading) return toast("Un fichier est encore en cours d'envoi.", "error");
+    if (at.uploading) return toast(tr("A file is still being sent."), "error");
     const was = { text: body, picked, replyTo };
     setText(""); setPicked(null); setTake(null); setSuggest(null); ui.noReply();
     ta.current?.focus();
     const ok = await run(actions.send({ to, text: body.trim(), reply_to: was.replyTo?.id ?? null, files: at.paths, ...(voice ? { voice: voice.voice } : {}), ...plan }).then(() => true));
     if (!ok) { setText((t) => t || was.text); setPicked(was.picked); setTake(voice); if (was.replyTo) ui.reply(was.replyTo); return; } // rien ne se perd si l'envoi échoue
     at.take();
-    if (plan.at) { reloadBoard(); toast(`Partira ${when(plan.at)}.`); }
+    if (plan.at) { reloadBoard(); toast(tr("Goes out {0}.", when(plan.at))); }
   };
   const recorded = useCallback((t: Take, now: boolean) => {
     setRecording(false);
@@ -101,25 +102,25 @@ function ComposerOf({ project }: { project: string | null }) {
   // ---------- Menus ----------
   const who = useRef<HTMLButtonElement>(null);
   const chooseWho = () => who.current && openMenuAt(who.current, [
-    { title: "À qui écrire" }, ...crew.map((a): Item => ({ label: displayName(a.name), face: a.name, hint: doing(a).text, on: to.includes(a.name), run: () => { setPicked(to.includes(a.name) && to.length > 1 ? to.filter((n) => n !== a.name) : [a.name]); ta.current?.focus(); } })),
-    ...(crew.length > 1 ? ["-", { label: "Toute l'équipe", icon: UsersRound, on: to.length === crew.length, run: () => setPicked(crew.map((a) => a.name)) }] as Item[] : []),
-    ...(crew.length > 2 && to.length < crew.length ? [{ label: "Ajouter quelqu'un", icon: Plus, sub: crew.filter((a) => !to.includes(a.name)).map((a) => ({ label: displayName(a.name), face: a.name, run: () => setPicked([...to, a.name]) })) }] as Item[] : []),
+    { title: tr("Who to write to") }, ...crew.map((a): Item => ({ label: displayName(a.name), face: a.name, hint: doing(a).text, on: to.includes(a.name), run: () => { setPicked(to.includes(a.name) && to.length > 1 ? to.filter((n) => n !== a.name) : [a.name]); ta.current?.focus(); } })),
+    ...(crew.length > 1 ? ["-", { label: tr("The whole team"), icon: UsersRound, on: to.length === crew.length, run: () => setPicked(crew.map((a) => a.name)) }] as Item[] : []),
+    ...(crew.length > 2 && to.length < crew.length ? [{ label: tr("Add someone"), icon: Plus, sub: crew.filter((a) => !to.includes(a.name)).map((a) => ({ label: displayName(a.name), face: a.name, run: () => setPicked([...to, a.name]) })) }] as Item[] : []),
   ]);
   const planItems = (): Item[] => {
     const now = new Date(), later = (m: number) => new Date(Date.now() + m * 60_000), tomorrow = new Date(now), monday = new Date(now);
     tomorrow.setDate(now.getDate() + 1); tomorrow.setHours(9, 0, 0, 0);
     monday.setDate(now.getDate() + ((8 - now.getDay()) % 7 || 7)); monday.setHours(9, 0, 0, 0);
     const go = (d: Date) => () => { send(text, take, { at: d.toISOString() }); }, off = !text.trim() || at.files.length > 0;
-    return [{ title: at.files.length ? "Un envoi programmé ne garde que le texte" : "Envoyer plus tard" }, { label: "Dans 30 minutes", off, run: go(later(30)) }, { label: "Dans 2 heures", off, run: go(later(120)) }, { label: "Demain à 9:00", off, run: go(tomorrow) }, ...(monday.getTime() !== tomorrow.getTime() ? [{ label: "Lundi à 9:00", off, run: go(monday) }] : []), "-", { label: "Choisir, répéter…", icon: CalendarClock, off, run: () => setTiming(true) }];
+    return [{ title: at.files.length ? tr("A scheduled message only keeps the text") : tr("Send later") }, { label: tr("In 30 minutes"), off, run: go(later(30)) }, { label: tr("In 2 hours"), off, run: go(later(120)) }, { label: tr("Tomorrow at 9:00"), off, run: go(tomorrow) }, ...(monday.getTime() !== tomorrow.getTime() ? [{ label: tr("Monday at 9:00"), off, run: go(monday) }] : []), "-", { label: tr("Choose, repeat…"), icon: CalendarClock, off, run: () => setTiming(true) }];
   };
-  const plus = (el: HTMLElement) => openMenuAt(el, [{ label: "Joindre un fichier", icon: Paperclip, hint: "ou colle, ou dépose", run: () => file.current?.click() }, { label: "Message vocal", icon: Mic, keys: "V", run: () => setRecording(true) }, { label: "Envoyer plus tard", icon: Clock, sub: planItems().slice(1) }, "-",
+  const plus = (el: HTMLElement) => openMenuAt(el, [{ label: tr("Attach a file"), icon: Paperclip, hint: tr("or paste, or drop"), run: () => file.current?.click() }, { label: tr("Voice note"), icon: Mic, keys: "V", run: () => setRecording(true) }, { label: tr("Send later"), icon: Clock, sub: planItems().slice(1) }, "-",
     ...commands().filter((c) => ["task", "problem"].includes(c.id)).map((c): Item => ({ label: c.label, icon: c.icon, keys: c.keys, run: () => c.run("") }))]);
-  const planned = (el: HTMLElement) => openMenuAt(el, later.flatMap((l): Item[] => [{ title: `${when(l.at)}${l.every ? { day: ", tous les jours", weekday: ", en semaine", week: ", chaque semaine" }[l.every] : ""} · ${l.by === "user" ? "toi" : displayName(l.by)} à ${l.to.map(displayName).join(", ")}` }, { label: plain(l.text).slice(0, 60), icon: Trash2, hint: "annuler", run: () => run(actions.unschedule(l.id), "Envoi annulé.") }]), true);
+  const planned = (el: HTMLElement) => openMenuAt(el, later.flatMap((l): Item[] => [{ title: tr("{0}{1} · {2} to {3}", when(l.at), l.every ? { day: tr(", every day"), weekday: tr(", on weekdays"), week: tr(", every week") }[l.every] : "", l.by === "user" ? tr("you") : displayName(l.by), l.to.map(displayName).join(", ")) }, { label: plain(l.text).slice(0, 60), icon: Trash2, hint: tr("cancel"), run: () => run(actions.unschedule(l.id), tr("Message canceled.")) }]), true);
 
   // ---------- Suggestions : @ pour quelqu'un, / pour une action ----------
   type Hint = { id: string; label: string; hint: string; face?: string; cmd?: Command };
   const hints: Hint[] = !suggest ? [] : suggest.kind === "@"
-    ? [...crew.map((a) => ({ id: a.name, label: displayName(a.name), hint: a.lead ? "chef d'équipe" : doing(a).text, face: a.name })), ...(crew.length > 1 ? [{ id: "tous", label: "tous", hint: "toute l'équipe" }] : [])].filter((h) => bare(`${h.id} ${h.label}`).includes(suggest.q)).slice(0, 8)
+    ? [...crew.map((a) => ({ id: a.name, label: displayName(a.name), hint: a.lead ? tr("team lead") : doing(a).text, face: a.name })), ...(crew.length > 1 ? [{ id: tr("all"), label: tr("all"), hint: tr("the whole team") }] : [])].filter((h) => bare(`${h.id} ${h.label}`).includes(suggest.q)).slice(0, 8)
     : commands().filter((c) => c.slash && !c.off && bare(`${c.slash} ${c.label}`).includes(suggest.q)).slice(0, 9).map((c) => ({ id: c.slash!, label: `/${c.slash}`, hint: c.hint ?? c.label, cmd: c }));
   const onInput = (v: string) => {
     setText(v);
@@ -150,13 +151,13 @@ function ComposerOf({ project }: { project: string | null }) {
     }
   };
 
-  if (!crew.length) return <div className="flex items-center gap-3 rounded-2xl bg-card px-4 py-3 text-muted-foreground shadow-lift"><span className="flex-1">Personne à qui écrire pour l'instant.</span><Button size="sm" variant="ink" onClick={() => ui.open("launch")}><Plus />Installer un agent</Button></div>;
+  if (!crew.length) return <div className="flex items-center gap-3 rounded-2xl bg-card px-4 py-3 text-muted-foreground shadow-lift"><span className="flex-1">{tr("Nobody to write to yet.")}</span><Button size="sm" variant="ink" onClick={() => ui.open("launch")}><Plus />{tr("Set up an agent")}</Button></div>;
   const full = !!text.trim() || at.files.length > 0 || !!take, only = to.length === 1 ? crew.find((a) => a.name === to[0]) : undefined;
-  const warn = crew.filter((a) => to.includes(a.name)).flatMap((a) => a.overBudget ? [`${displayName(a.name)} a atteint son budget : augmente-le dans sa fiche`] : a.status === "paused" && a.hosted ? [`${displayName(a.name)} dort, ton message le réveille`] : ["offline", "disconnected"].includes(a.status) && !a.hosted ? [`${displayName(a.name)} est absent, il lira à son retour`] : []);
+  const warn = crew.filter((a) => to.includes(a.name)).flatMap((a) => a.overBudget ? [tr("{0} has reached its budget: raise it in its profile", displayName(a.name))] : a.status === "paused" && a.hosted ? [tr("{0} is asleep, your message wakes it up", displayName(a.name))] : ["offline", "disconnected"].includes(a.status) && !a.hosted ? [tr("{0} is away, it will read this when it's back", displayName(a.name))] : []);
   return (
     <div className="relative">
       {suggest && hints.length > 0 && (
-        <div id="hints" role="listbox" aria-label={suggest.kind === "@" ? "Agents" : "Commandes"} className="float arrive absolute bottom-[calc(100%+6px)] left-0 z-20 w-88 max-w-full rounded-xl bg-popover p-1">
+        <div id="hints" role="listbox" aria-label={suggest.kind === "@" ? tr("Agents") : tr("Commands")} className="float arrive absolute bottom-[calc(100%+6px)] left-0 z-20 w-88 max-w-full rounded-xl bg-popover p-1">
           {hints.map((h, i) => (
             <button key={h.id} id={`hint-${i}`} role="option" aria-selected={i === suggest.i} tabIndex={-1} onMouseDown={(e) => { e.preventDefault(); complete(h); }} onMouseMove={() => i !== suggest.i && setSuggest({ ...suggest, i })} className={cn("flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left", i === suggest.i && "bg-accent")}>
               {h.face ? <Face name={h.face} size={24} /> : <span className="grid size-6 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">{h.cmd ? <h.cmd.icon size={14} /> : <UsersRound size={14} />}</span>}
@@ -168,27 +169,27 @@ function ComposerOf({ project }: { project: string | null }) {
       <div {...at.zone} className={cn("rounded-2xl bg-card shadow-lift ring-1 ring-border transition-shadow focus-within:ring-2 focus-within:ring-ring", at.drag && "ring-2 ring-primary")}>
         {recording ? <Recorder onDone={recorded} onCancel={cancelled} /> : <>
           {(replyTo || at.files.length > 0 || take) && <div className="grid grid-cols-[minmax(0,1fr)] gap-2 px-2.5 pt-2.5">
-            {replyTo && <div className="flex items-center gap-1"><Quote m={replyTo} onClick={() => ui.jump(replyTo.id)} className="mb-0" /><IconAction label="Ne plus répondre à ce message" onClick={ui.noReply}><X /></IconAction></div>}
+            {replyTo && <div className="flex items-center gap-1"><Quote m={replyTo} onClick={() => ui.jump(replyTo.id)} className="mb-0" /><IconAction label={tr("Stop replying to this message")} onClick={ui.noReply}><X /></IconAction></div>}
             <AttachmentStrip at={at} />
-            {take && <div className="arrive flex w-fit items-center gap-1 rounded-xl bg-mine py-1 pr-1 pl-2.5"><VoicePlayer v={take.voice} src={take.url} /><IconAction label="Retirer le vocal" onClick={() => setTake(null)}><X /></IconAction></div>}
+            {take && <div className="arrive flex w-fit items-center gap-1 rounded-xl bg-mine py-1 pr-1 pl-2.5"><VoicePlayer v={take.voice} src={take.url} /><IconAction label={tr("Remove the voice note")} onClick={() => setTake(null)}><X /></IconAction></div>}
           </div>}
           <div className="flex items-end gap-1 p-1.5">
-            <IconAction label="Joindre, programmer…" className="size-9 shrink-0 rounded-full text-muted-foreground" onClick={(e) => plus(e.currentTarget)}><Plus className="size-[18px]!" /></IconAction>
-            <button ref={who} onClick={chooseWho} aria-label={`À ${to.map(displayName).join(", ") || "choisir"}. Changer de destinataire`} className={cn("flex h-9 shrink-0 items-center gap-1.5 rounded-full pr-2 pl-1.5 text-[13px] font-medium hover:bg-muted", !to.length && "bg-mine pl-3")}>
-              {only ? <><Face name={only.name} size={24} /><span className="max-w-28 truncate max-sm:hidden">{displayName(only.name)}</span></> : to.length ? <Faces names={to} size={24} max={4} /> : "À qui ?"}<ChevronDown size={13} className="text-muted-foreground" />
+            <IconAction label={tr("Attach, schedule…")} className="size-9 shrink-0 rounded-full text-muted-foreground" onClick={(e) => plus(e.currentTarget)}><Plus className="size-[18px]!" /></IconAction>
+            <button ref={who} onClick={chooseWho} aria-label={tr("To {0}. Change who gets it", to.map(displayName).join(", ") || tr("choose"))} className={cn("flex h-9 shrink-0 items-center gap-1.5 rounded-full pr-2 pl-1.5 text-[13px] font-medium hover:bg-muted", !to.length && "bg-mine pl-3")}>
+              {only ? <><Face name={only.name} size={24} /><span className="max-w-28 truncate max-sm:hidden">{displayName(only.name)}</span></> : to.length ? <Faces names={to} size={24} max={4} /> : tr("To whom?")}<ChevronDown size={13} className="text-muted-foreground" />
             </button>
-            <textarea ref={ta} rows={1} value={text} onChange={(e) => onInput(e.target.value)} onKeyDown={onKey} onPaste={at.onPaste} onBlur={() => setSuggest(null)} aria-label="Message"
+            <textarea ref={ta} rows={1} value={text} onChange={(e) => onInput(e.target.value)} onKeyDown={onKey} onPaste={at.onPaste} onBlur={() => setSuggest(null)} aria-label={tr("Message")}
               aria-controls={suggest ? "hints" : undefined} aria-activedescendant={suggest && hints.length ? `hint-${suggest.i}` : undefined}
-              placeholder={take ? "Écris en quelques mots ce que tu as dit" : replyTo ? "Ta réponse" : narrow ? "Message" : only ? "Écris un message, @ pour quelqu'un, / pour agir" : "Écris à l'équipe"}
+              placeholder={take ? tr("Write in a few words what you said") : replyTo ? tr("Your answer") : narrow ? tr("Message") : only ? tr("Write a message, @ for someone, / to act") : tr("Write to the team")}
               className="max-h-[280px] min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-[7px] leading-[22px] outline-none placeholder:truncate placeholder:text-muted-foreground max-sm:text-base" />
-            <IconAction label={full ? "Envoyer" : "Message vocal"} keys={full ? "Entrée" : "V"} variant="default" className="size-9 shrink-0 rounded-full transition-transform active:scale-92" onClick={() => (full ? send() : setRecording(true))}
+            <IconAction label={full ? tr("Send") : tr("Voice note")} keys={full ? tr("Enter") : "V"} variant="default" className="size-9 shrink-0 rounded-full transition-transform active:scale-92" onClick={() => (full ? send() : setRecording(true))}
               onContextMenu={(e) => { if (!full) return; e.preventDefault(); e.stopPropagation(); openMenuAt(e.currentTarget, planItems(), true); }}>{full ? <ArrowUp className="size-[18px]!" /> : <Mic className="size-[18px]!" />}</IconAction>
           </div>
         </>}
         <input ref={file} type="file" multiple hidden onChange={(e) => { at.add([...(e.target.files ?? [])]); e.target.value = ""; }} />
       </div>
       {(warn.length > 0 || later.length > 0) && <div className="flex items-center gap-3 px-2 pt-1.5 text-[12.5px] text-muted-foreground"><span className="min-w-0 flex-1 truncate">{warn.join(". ")}</span>
-        {later.length > 0 && <button onClick={(e) => planned(e.currentTarget)} className="flex shrink-0 items-center gap-1.5 rounded-md hover:text-foreground"><Clock size={13} />{later.length} programmé{later.length > 1 ? "s" : ""}, {when(later.reduce((a, b) => (a.at < b.at ? a : b)).at)}</button>}</div>}
+        {later.length > 0 && <button onClick={(e) => planned(e.currentTarget)} className="flex shrink-0 items-center gap-1.5 rounded-md hover:text-foreground"><Clock size={13} />{trn(later.length, "{0} message scheduled, {1}", "{0} messages scheduled, {1}", when(later.reduce((a, b) => (a.at < b.at ? a : b)).at))}</button>}</div>}
       {timing && <PlanDialog onClose={() => setTiming(false)} onPlan={(d, every) => { setTiming(false); send(text, take, { at: d, every }); }} />}
     </div>
   );
@@ -201,11 +202,11 @@ function PlanDialog({ onClose, onPlan }: { onClose: () => void; onPlan: (at: str
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="sm:max-w-sm">
-        <DialogHeader><DialogTitle>Envoyer plus tard</DialogTitle><DialogDescription>Le message part même si cette fenêtre est fermée, tant que Drah Work tourne.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{tr("Send later")}</DialogTitle><DialogDescription>{tr("The message goes out even if this window is closed, as long as Drah Work is running.")}</DialogDescription></DialogHeader>
         <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); if (!past) onPlan(new Date(at).toISOString(), every); }}>
-          <Field label="Quand">{(id) => <Input id={id} type="datetime-local" value={at} min={iso(new Date())} onChange={(e) => setAt(e.target.value)} />}</Field>
-          <Field label="Répéter">{(id) => <Pick id={id} value={every} onChange={(v) => setEvery(v as Later["every"])} options={[{ id: "", label: "Une seule fois" }, { id: "day", label: "Tous les jours" }, { id: "weekday", label: "Du lundi au vendredi" }, { id: "week", label: "Chaque semaine" }]} />}</Field>
-          <DialogFooter><Button type="button" variant="ghost" onClick={onClose}>Annuler</Button><Button type="submit" disabled={past}>Programmer</Button></DialogFooter>
+          <Field label={tr("When")}>{(id) => <Input id={id} type="datetime-local" value={at} min={iso(new Date())} onChange={(e) => setAt(e.target.value)} />}</Field>
+          <Field label={tr("Repeat")}>{(id) => <Pick id={id} value={every} onChange={(v) => setEvery(v as Later["every"])} options={[{ id: "", label: tr("Just once") }, { id: "day", label: tr("Every day") }, { id: "weekday", label: tr("Monday to Friday") }, { id: "week", label: tr("Every week") }]} />}</Field>
+          <DialogFooter><Button type="button" variant="ghost" onClick={onClose}>{tr("Cancel")}</Button><Button type="submit" disabled={past}>{tr("Schedule")}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

@@ -35,7 +35,7 @@ assert.equal(opt(c, "--output-format"), "stream-json");
 assert.equal(opt(c, "--mode"), "auto");
 assert.equal(opt(c, "--model"), "gemini-helium-high");
 assert.ok(!c.args.includes("--conversation"), "première conversation");
-assert.match(c.prompt, /agent hébergé par Drah Work[\s\S]*dans CLAUDE\.md : lis-le[\s\S]*Corrige le panier/, "consignes, fichier de consignes du dépôt, puis la demande");
+assert.match(c.prompt, /agent hosted by Drah Work[\s\S]*in CLAUDE\.md: read it[\s\S]*Corrige le panier/, "consignes, fichier de consignes du dépôt, puis la demande");
 assert.ok(c.settings.permissions.allow.includes("mcp(drah/*)") && c.settings.trustedWorkspaces[0] === front, "outils d'équipe autorisés, dossier de confiance, pour ce seul lancement");
 assert.equal(store.agent(web).sessionId, "agy-conv-1");
 assert.equal(store.agent(web).context, 278 + 4 + 30214, "contexte relu à chaque appel");
@@ -49,7 +49,7 @@ assert.ok(store.activity(web).some((e) => e.kind === "tool_result" && !e.ok && e
 await ask(web, "[lentement] Et le total ?");
 c = calls().at(-1);
 assert.equal(opt(c, "--conversation"), "agy-conv-1", "la conversation continue");
-assert.doesNotMatch(c.prompt, /agent hébergé/, "les consignes ne sont pas répétées");
+assert.doesNotMatch(c.prompt, /agent hosted/, "les consignes ne sont pas répétées");
 assert.ok(drafts.includes("Le panier "), "la réponse se lit pendant qu'elle s'écrit");
 
 // ---- Conversation disparue : on repart d'une neuve, le message n'est pas perdu
@@ -90,15 +90,15 @@ await until("api sur Codex", () => store.agent(api).engine === "codex" && calm(a
 assert.equal(store.agent(api).model, "");
 await ask(api, "Continue");
 c = calls().at(-1);
-assert.match(c.prompt, /tenu jusqu'ici par Claude Code[\s\S]*git diff[\s\S]*Brancher le paiement[\s\S]*Crée l'endpoint \/panier[\s\S]*---[\s\S]*Continue/);
+assert.match(c.prompt, /taking over from Claude Code[\s\S]*git diff[\s\S]*Brancher le paiement[\s\S]*Crée l'endpoint \/panier[\s\S]*---[\s\S]*Continue/);
 await ask(api, "Encore");
-assert.doesNotMatch(calls().at(-1).prompt, /tenu jusqu'ici/, "le relais n'est donné qu'une fois");
+assert.doesNotMatch(calls().at(-1).prompt, /taking over from/, "le relais n'est donné qu'une fois");
 runtime.setEngine(api, "claude");
 await until("api de retour sur Claude", () => store.agent(api).engine === "claude" && calm(api) && runtime.get(api).proc);
 await ask(api, "Tu as vu ?");
 c = calls().at(-1);
 assert.equal(c.session, before.sessionId, "Claude retrouve sa conversation");
-assert.match(c.prompt, /Codex a travaillé à ta place/);
+assert.match(c.prompt, /Codex worked in this folder in your place/);
 assert.doesNotMatch(c.prompt, /Crée l'endpoint/, "ce qu'il savait déjà n'est pas répété");
 assert.ok(store.agent(api).cost < 0.03, "la reprise d'une session ne recompte pas son coût passé");
 store.updateTask("billetterie", task.id, { status: "done" });

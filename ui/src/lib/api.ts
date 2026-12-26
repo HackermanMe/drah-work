@@ -1,6 +1,7 @@
 // Client du moteur : types, appels HTTP et état temps réel (SSE) partagé par toute l'interface.
 import { useSyncExternalStore } from "react";
 import { build, fold, type Talk } from "./talk";
+import { tr } from "@/lib/i18n";
 
 export type Status = "idle" | "busy" | "starting" | "paused" | "disconnected" | "offline";
 export interface Agent {
@@ -45,11 +46,11 @@ export interface Option { id: string; label: string; hint?: string; installed?: 
 export interface AgentOptions { model?: string; permissionMode?: string; effort?: string; autocompact?: number; budget?: number; role?: string; light?: boolean; teams?: boolean; label?: string; color?: string; icon?: string; look?: string; instructions?: string }
 export interface ProjectInfo { label: string; color: string; icon: string; instructions: string; review?: "auto" | ""; mood: string; votes: "auto" | "advice" | "off" }
 export interface Me { label: string; look: string; color: string }
-export interface Settings { defaults: Required<Pick<AgentOptions, "model" | "permissionMode" | "effort" | "autocompact" | "light">>; leadModel: string; reviewModel: string; idleMinutes: number; awayOnly: boolean; me: Me }
+export interface Settings { defaults: Required<Pick<AgentOptions, "model" | "permissionMode" | "effort" | "autocompact" | "light">>; leadModel: string; reviewModel: string; language: string; idleMinutes: number; awayOnly: boolean; me: Me }
 export interface Peer { name: string | null; role: string; projects: string[]; url: string | null; ok?: boolean; at?: number; error?: string }
 export interface Folder { path: string; name: string; parent: string; known: boolean }
 export interface HubState {
-  version: string; projects: string[]; projectInfo: Record<string, ProjectInfo>; agents: Agent[]; approvals: Approval[]; questions: { id: number; project: string | null; from: string }[];
+  version: string; lang: string; projects: string[]; projectInfo: Record<string, ProjectInfo>; agents: Agent[]; approvals: Approval[]; questions: { id: number; project: string | null; from: string }[];
   autostart: boolean | null; // null : pas proposé sur ce système
   telegram: { configured: boolean; paired: boolean; group: boolean; bot: string | null; mirror: boolean; pairCode: string | null; humans?: { id: number; name: string; follows: string[] }[] };
   models: Option[]; engines: Engine[]; usage: Usage; engineModels: Record<string, Option[]>; permissionModes: Option[];
@@ -65,7 +66,7 @@ export async function api<T = unknown>(path: string, body?: unknown, method?: st
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error((j as { error?: string }).error || `Erreur ${r.status}`);
+  if (!r.ok) throw new Error((j as { error?: string }).error || tr("Error {0}", r.status));
   return j as T;
 }
 export const fileUrl = (p: string) => `/api/file?t=${TOKEN}&path=${encodeURIComponent(p)}`;
@@ -164,7 +165,7 @@ export function connect() {
   es.onerror = () => set({ connected: false, drafts: {} });
   on<HubState>("state", (hub) => {
     const first = !S.hub, was = S.stale ?? S.hub?.version;
-    if (was && was !== hub.version) return location.reload(); // moteur mis à jour : une fenêtre ouverte depuis des jours suit
+    if (was && (was !== hub.version || (S.hub && S.hub.lang !== hub.lang))) return location.reload(); // moteur mis à jour ou langue changée : une fenêtre ouverte depuis des jours suit
     if (hub.version.localeCompare(VERSION, "en", { numeric: true }) < 0) return set({ stale: hub.version }); // l'état d'un ancien moteur est illisible ici
     set({ hub, ...agentsOf(hub.agents) });
     hooks.state.forEach((f) => f(hub));
@@ -230,7 +231,7 @@ export const actions = {
   readUsage: () => api("/api/usage", {}),
   limits: (body: { engine: string; scope?: string; action: "wait" | "retry" | "switch" | "back" | "stay"; to?: string }) => api("/api/limits", body),
   team: (action: "start" | "stop" | "interrupt", project = S.project) => api("/api/team", { project, action }),
-  saveSettings: (patch: { defaults?: Partial<Settings["defaults"]>; leadModel?: string; reviewModel?: string; idleMinutes?: number; awayOnly?: boolean; me?: Partial<Me> }) => api<Settings>("/api/settings", patch),
+  saveSettings: (patch: { defaults?: Partial<Settings["defaults"]>; leadModel?: string; reviewModel?: string; language?: string; idleMinutes?: number; awayOnly?: boolean; me?: Partial<Me> }) => api<Settings>("/api/settings", patch),
   shutdown: () => api("/api/shutdown", { version: VERSION }),
   restart: () => api("/api/restart", {}),
   approve: (id: string, allow: boolean) => api("/api/approvals", { id, allow }),

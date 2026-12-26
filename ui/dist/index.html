@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -11,9 +11,10 @@
       try { const t = localStorage.getItem("bridge.theme"); if (t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches)) document.documentElement.classList.add("dark"); } catch { /* stockage indisponible */ }
     </script>
     <link rel="manifest" href="/manifest.webmanifest" />
+    <script>if (document.documentElement.lang === "fr") document.querySelector("[rel=manifest]").href = "/manifest.fr.webmanifest";</script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Drah Work</title>
-    <script type="module" crossorigin src="/assets/index-CJ-GWfcB.js"></script>
+    <script type="module" crossorigin src="/assets/index-gh5qV-P5.js"></script>
     <link rel="stylesheet" crossorigin href="/assets/index-D7S52DUn.css">
   </head>
   <body>

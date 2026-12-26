@@ -10,9 +10,10 @@ import { EXTRA, H, HAIR, OUTFIT, person, SKIN, TONE, W, type Look, type Pose, ty
 import { css } from "@/office/pixels";
 import { Portrait } from "./Face";
 import { IconAction } from "./shared";
+import { tr } from "@/lib/i18n";
 
-const HUES: [string, string][] = [["25", "Rouge"], ["50", "Orange"], ["85", "Ocre"], ["140", "Vert"], ["185", "Turquoise"], ["235", "Bleu ciel"], ["262", "Bleu"], ["300", "Violet"], ["350", "Rose"]];
-const NAMES: Record<string, string> = { court: "Court", carre: "Carré", chignon: "Chignon", afro: "Afro", long: "Long", meche: "Mèche", barbe: "Barbe", bonnet: "Bonnet", foulard: "Foulard", rien: "Rien", lunettes: "Lunettes", casque: "Casque", moustache: "Moustache", pull: "Pull", mariniere: "Marinière", salopette: "Salopette", veste: "Veste" };
+const HUES: [string, string][] = [["25", tr("Red")], ["50", tr("Orange")], ["85", tr("Ochre")], ["140", tr("Green")], ["185", tr("Turquoise")], ["235", tr("Sky blue")], ["262", tr("Blue")], ["300", tr("Purple")], ["350", tr("Pink")]];
+const NAMES: Record<string, string> = { court: tr("Short"), carre: tr("Bob"), chignon: tr("Bun"), afro: tr("Afro"), long: tr("Long"), meche: tr("Side-swept"), barbe: tr("Beard"), bonnet: tr("Beanie"), foulard: tr("Headscarf"), rien: tr("None"), lunettes: tr("Glasses"), casque: tr("Headphones"), moustache: tr("Mustache"), pull: tr("Sweater"), mariniere: tr("Striped shirt"), salopette: tr("Overalls"), veste: tr("Jacket") };
 
 // Le personnage en pied, qui cligne des yeux, travaille ou dort.
 const LOOPS: Record<string, Pose[]> = { fixe: ["stand"], libre: ["stand", "stand", "stand", "blink", "stand", "mug", "mug", "sip", "mug", "stand"], travail: ["type1", "type2"], pause: ["sleep"], salut: ["wave", "stand", "wave", "stand", "stand", "stand", "blink", "stand", "stand"] };
@@ -28,8 +29,8 @@ export function Body({ name, hue, look, role, loop = "libre", scale = 4, classNa
 
 export function Hues({ value, auto, onChange }: { value: string; auto: number; onChange: (v: string) => void }) {
   return (
-    <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Couleur">
-      {([["", "Automatique"], ...HUES] as [string, string][]).map(([h, label]) => (
+    <div className="flex flex-wrap gap-1" role="radiogroup" aria-label={tr("Color")}>
+      {([["", tr("Automatic")], ...HUES] as [string, string][]).map(([h, label]) => (
         <button key={label} type="button" role="radio" aria-checked={value === h} aria-label={label} title={label} onClick={() => onChange(h)} className={cn("grid size-8 place-items-center rounded-full hover:bg-accent", value === h && "ring-2 ring-foreground")}>
           <span className="grid size-6 place-items-center rounded-full text-[11px] font-semibold text-white" style={{ background: solid(h || auto) }}>{!h && "A"}</span>
         </button>
@@ -46,19 +47,19 @@ export function Character({ name, role, look, color, onChange }: { name: string;
   const put = (p: Partial<Look>) => onChange({ look: writeLook({ ...l, ...p }) });
   const cell = (on: boolean) => cn("grid place-items-center rounded-lg p-0.5 hover:bg-accent", on && "bg-mine ring-2 ring-primary hover:bg-mine");
   const face = <K extends "hair" | "extra">(k: K, v: Look[K]) => <button key={v} type="button" role="radio" aria-checked={l[k] === v} aria-label={NAMES[v]} title={NAMES[v]} onClick={() => put({ [k]: v } as Partial<Look>)} className={cell(l[k] === v)}><Portrait name={name} hue={hue} look={writeLook({ ...l, [k]: v })} role={role} size={36} /></button>;
-  const paint = (k: "skin" | "tone", list: typeof SKIN) => list.map((c, i) => <button key={i} type="button" role="radio" aria-checked={l[k] === i} aria-label={`Teinte ${i + 1}`} onClick={() => put({ [k]: i })} className={cn("grid size-8 place-items-center rounded-full hover:bg-accent", l[k] === i && "ring-2 ring-foreground")}><span className="size-6 rounded-full ring-1 ring-black/10" style={{ background: css(c) }} /></button>);
+  const paint = (k: "skin" | "tone", list: typeof SKIN) => list.map((c, i) => <button key={i} type="button" role="radio" aria-checked={l[k] === i} aria-label={tr("Shade {0}", i + 1)} onClick={() => put({ [k]: i })} className={cn("grid size-8 place-items-center rounded-full hover:bg-accent", l[k] === i && "ring-2 ring-foreground")}><span className="size-6 rounded-full ring-1 ring-black/10" style={{ background: css(c) }} /></button>);
   return (
-    <section aria-label="Personnage" className="grid gap-4">
+    <section aria-label={tr("Character")} className="grid gap-4">
       <div className="flex items-end gap-4 overflow-hidden rounded-2xl px-4 pt-3" style={{ background: `linear-gradient(oklch(0.84 0.075 ${hue}) 82%, oklch(0.68 0.09 ${hue}) 82%)` }}>
         <Body name={name} hue={hue} look={look} role={role} loop="salut" scale={4} className="-mb-1" />
-        <div className="mb-8 ml-auto flex gap-1.5">{(look || color) && open && <IconAction label="Revenir à son apparence d'origine" variant="outline" className="border-transparent" onClick={() => onChange({ look: "", color: "" })}><RotateCcw /></IconAction>}<Button type="button" size="sm" variant="outline" aria-expanded={open} className="border-transparent" onClick={() => ui.dress(!open)}><Shirt />{open ? "Terminé" : "Habiller"}</Button><Button type="button" size="sm" variant="ink" onClick={() => onChange({ color: any(HUES)[0], look: writeLook({ skin: Math.floor(Math.random() * SKIN.length), tone: Math.floor(Math.random() * TONE.length), hair: any(HAIR), extra: any(EXTRA), outfit: any(OUTFIT) }) })}><Dices />Au hasard</Button></div>
+        <div className="mb-8 ml-auto flex gap-1.5">{(look || color) && open && <IconAction label={tr("Back to the original look")} variant="outline" className="border-transparent" onClick={() => onChange({ look: "", color: "" })}><RotateCcw /></IconAction>}<Button type="button" size="sm" variant="outline" aria-expanded={open} className="border-transparent" onClick={() => ui.dress(!open)}><Shirt />{open ? tr("Done") : tr("Dress up")}</Button><Button type="button" size="sm" variant="ink" onClick={() => onChange({ color: any(HUES)[0], look: writeLook({ skin: Math.floor(Math.random() * SKIN.length), tone: Math.floor(Math.random() * TONE.length), hair: any(HAIR), extra: any(EXTRA), outfit: any(OUTFIT) }) })}><Dices />{tr("Random")}</Button></div>
       </div>
       {open && <>
-      <Line label="Couleur d'habit"><Hues value={color} auto={auto} onChange={(v) => onChange({ color: v })} /></Line>
-      <Line label="Tenue">{OUTFIT.map((v) => <button key={v} type="button" role="radio" aria-checked={l.outfit === v} aria-label={NAMES[v]} title={NAMES[v]} onClick={() => put({ outfit: v })} className={cn(cell(l.outfit === v), "px-2")}><Body name={name} hue={hue} look={writeLook({ ...l, outfit: v })} role={role} loop="fixe" scale={1.5} /></button>)}</Line>
-      <Line label="Coiffure">{HAIR.map((v) => face("hair", v))}</Line>
-      <Line label="Accessoire">{EXTRA.map((v) => face("extra", v))}</Line>
-      <div className="flex flex-wrap gap-x-6 gap-y-4"><Line label="Peau">{paint("skin", SKIN)}</Line><Line label="Cheveux">{paint("tone", TONE)}</Line></div></>}
+      <Line label={tr("Clothing color")}><Hues value={color} auto={auto} onChange={(v) => onChange({ color: v })} /></Line>
+      <Line label={tr("Outfit")}>{OUTFIT.map((v) => <button key={v} type="button" role="radio" aria-checked={l.outfit === v} aria-label={NAMES[v]} title={NAMES[v]} onClick={() => put({ outfit: v })} className={cn(cell(l.outfit === v), "px-2")}><Body name={name} hue={hue} look={writeLook({ ...l, outfit: v })} role={role} loop="fixe" scale={1.5} /></button>)}</Line>
+      <Line label={tr("Hairstyle")}>{HAIR.map((v) => face("hair", v))}</Line>
+      <Line label={tr("Accessory")}>{EXTRA.map((v) => face("extra", v))}</Line>
+      <div className="flex flex-wrap gap-x-6 gap-y-4"><Line label={tr("Skin")}>{paint("skin", SKIN)}</Line><Line label={tr("Hair")}>{paint("tone", TONE)}</Line></div></>}
     </section>
   );
 }

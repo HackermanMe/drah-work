@@ -5,7 +5,7 @@ import { ArrowDown, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getStore, loadOlder, useCrew, useStore, type Message } from "@/lib/api";
 import { extraOf, type Talk } from "@/lib/talk";
-import { dayOf, displayName, isMine, listOf, moodOf, plural, store, stored } from "@/lib/util";
+import { dayOf, displayName, isMine, listOf, moodOf, store, stored } from "@/lib/util";
 import { ui, useUi } from "@/lib/ui";
 import { objects, type MoodId } from "@/office/rooms";
 import { Dock } from "./Cards";
@@ -16,6 +16,7 @@ import { EMOJIS, messageItems, react, taskFrom } from "./menus";
 import { Draft, Row } from "./Row";
 import { copy, IconAction, toast } from "./shared";
 import { Welcome } from "./Welcome";
+import { tr, trn, trx } from "@/lib/i18n";
 
 const FIRST = 30, PAGE = 60; // les derniers messages tout de suite, la suite en remontant
 
@@ -42,7 +43,7 @@ const readMark = (p: string | null): Mark => { const [id, at] = (stored(`seen.${
 
 // ---------- Recherche ----------
 type Filter = "all" | "you" | "pins" | "files" | "votes";
-const FILTERS: [Filter, string][] = [["all", "Tout"], ["you", "Pour toi"], ["votes", "Décisions"], ["files", "Fichiers"], ["pins", "Épinglés"]];
+const FILTERS: [Filter, string][] = [["all", tr("All")], ["you", tr("For you")], ["votes", tr("Decisions")], ["files", tr("Files")], ["pins", tr("Pinned")]];
 const KEEP: Record<Filter, (m: Message, t: Talk) => boolean> = { all: () => true, you: (m) => m.to.includes("user"), votes: (m) => m.type === "vote" || m.type === "help", files: (m) => !!m.files?.length || !!m.voice, pins: (m, t) => extraOf(t, m.id).reactions.some((r) => r.emoji === "📌") };
 const bare = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
@@ -94,7 +95,7 @@ function ThreadOf({ project }: { project: string | null }) {
     const i = talk.list.findIndex((m) => m.id === jump.id);
     if (i < 0 && older) { loadOlder(true).catch(() => {}); return; } // le fil se complète, puis on réessaie
     jumped = jump.n;
-    if (i < 0) { toast("Ce message n'est plus dans le fil.", "error"); return; }
+    if (i < 0) { toast(tr("This message is no longer in the thread."), "error"); return; }
     setCount((c) => Math.max(c, talk.list.length - i + 20));
     const go = (left: number) => requestAnimationFrame(() => { const el = document.getElementById(`m${jump.id}`); el?.scrollIntoView({ block: "center" }); if (left) return go(left - 1); el?.classList.add("flash"); setTimeout(() => el?.classList.remove("flash"), 1700); });
     go(3); // les lignes lointaines prennent leur vraie hauteur en approchant
@@ -110,7 +111,7 @@ function ThreadOf({ project }: { project: string | null }) {
     if (!m || e.ctrlKey || e.metaKey || e.altKey) return;
     const rows = [...box.current!.querySelectorAll<HTMLElement>("[data-row]")], at = rows.indexOf(row);
     const act = ({ ArrowUp: () => rows[at - 1]?.focus(), ArrowDown: () => (rows[at + 1] ? rows[at + 1].focus() : focusField()), Escape: focusField, Enter: () => openMenuAt(row, messageItems(id)),
-      r: () => ui.reply(m), e: () => openMenuAt(row, [{ emojis: EMOJIS, pick: (x) => react(id, x) }]), c: () => copy(m.text, "Message copié."), t: () => taskFrom(m), p: () => react(id, "📌") } as Record<string, () => void>)[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+      r: () => ui.reply(m), e: () => openMenuAt(row, [{ emojis: EMOJIS, pick: (x) => react(id, x) }]), c: () => copy(m.text, tr("Message copied.")), t: () => taskFrom(m), p: () => react(id, "📌") } as Record<string, () => void>)[e.key.length === 1 ? e.key.toLowerCase() : e.key];
     if (act) { e.preventDefault(); e.stopPropagation(); act(); }
   };
 
@@ -124,21 +125,21 @@ function ThreadOf({ project }: { project: string | null }) {
   });
   const empty = ready && !talk.list.length, nobody = !useCrew().length && empty;
   return (
-    <section aria-label="Discussion" className="relative isolate flex min-h-0 flex-1 flex-col">
+    <section aria-label={tr("Chat")} className="relative isolate flex min-h-0 flex-1 flex-col">
       <div aria-hidden="true" className="absolute inset-0 -z-10 opacity-[.055] dark:opacity-[.075]" style={{ backgroundImage: wallpaper(mood), imageRendering: "pixelated" }} />
       {searching && <SearchBar q={q} setQ={setQ} filter={filter} setFilter={setFilter} n={list.length} />}
       {empty ? <div className="flex min-h-0 flex-1 overflow-y-auto"><Welcome /></div> : (
-        <div ref={box} onScroll={onScroll} onKeyDown={onKey} className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto px-3 sm:px-6" role="log" aria-label="Messages">
+        <div ref={box} onScroll={onScroll} onKeyDown={onKey} className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto px-3 sm:px-6" role="log" aria-label={tr("Messages")}>
           <div className="mx-auto w-full max-w-[820px] shrink-0 pb-3">
             <div ref={top} className="h-px [overflow-anchor:none]" />{/* jamais une ancre : le navigateur le suivrait, et la page sauterait à chaque ajout */}
             {rows}
-            {ready && searching && !list.length && <p className="py-16 text-center text-muted-foreground">Rien ne correspond{q && ` à « ${q} »`}.</p>}
+            {ready && searching && !list.length && <p className="py-16 text-center text-muted-foreground">{q ? tr("Nothing matches “{0}”.", q) : tr("Nothing matches.")}</p>}
             {!searching && <Writing project={project} />}
           </div>
         </div>
       )}
       {!nobody && <div className="relative shrink-0 px-3 pb-3 sm:px-6 sm:pb-4">
-        {away && <Button size="sm" variant="outline" className="float absolute -top-11 left-1/2 z-10 -translate-x-1/2 rounded-full border-transparent bg-popover px-3.5" onClick={toEnd}><ArrowDown />{fresh ? plural(fresh, "nouveau message").replace("nouveau messages", "nouveaux messages") : "Derniers messages"}</Button>}
+        {away && <Button size="sm" variant="outline" className="float absolute -top-11 left-1/2 z-10 -translate-x-1/2 rounded-full border-transparent bg-popover px-3.5" onClick={toEnd}><ArrowDown />{fresh ? trn(fresh, "{0} new message", "{0} new messages") : tr("Latest messages")}</Button>}
         <div className="mx-auto max-w-[820px]"><Dock /><Composer /></div>
       </div>}
     </section>
@@ -149,9 +150,9 @@ function SearchBar({ q, setQ, filter, setFilter, n }: { q: string; setQ: (v: str
   return (
     <div className="arrive flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b bg-card px-4 py-2 sm:px-6">
       <label className="flex h-8 min-w-48 flex-1 items-center gap-2 rounded-lg bg-muted px-2.5 focus-within:ring-2 focus-within:ring-ring"><Search size={15} className="text-muted-foreground" />
-        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Escape" && ui.search(false)} placeholder="Chercher dans la discussion" aria-label="Chercher dans la discussion" className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground" /></label>
-      <div className="flex gap-1" role="group" aria-label="Filtrer">{FILTERS.map(([id, label]) => <button key={id} aria-pressed={filter === id} onClick={() => setFilter(id)} className={cn("h-7 rounded-full px-2.5 text-[13px] text-muted-foreground hover:bg-muted", filter === id && "bg-mine font-medium text-foreground hover:bg-mine")}>{label}</button>)}</div>
-      <span role="status" className="min-w-16 text-right text-[12.5px] text-muted-foreground">{n > 0 && plural(n, "message")}</span><IconAction label="Fermer" keys="Échap" onClick={() => ui.search(false)}><X /></IconAction>
+        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Escape" && ui.search(false)} placeholder={tr("Search the chat")} aria-label={tr("Search the chat")} className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground" /></label>
+      <div className="flex gap-1" role="group" aria-label={tr("Filter")}>{FILTERS.map(([id, label]) => <button key={id} aria-pressed={filter === id} onClick={() => setFilter(id)} className={cn("h-7 rounded-full px-2.5 text-[13px] text-muted-foreground hover:bg-muted", filter === id && "bg-mine font-medium text-foreground hover:bg-mine")}>{label}</button>)}</div>
+      <span role="status" className="min-w-16 text-right text-[12.5px] text-muted-foreground">{n > 0 && trn(n, "{0} message", "{0} messages")}</span><IconAction label={tr("Close")} keys={tr("Esc")} onClick={() => ui.search(false)}><X /></IconAction>
     </div>
   );
 }
@@ -162,14 +163,14 @@ function Missed({ mark }: { mark: Mark }) {
   const facts = useMemo(() => {
     if (!gone) return [];
     const after = (ts: string) => Date.parse(ts) > mark.at, out: { key: string; text: ReactNode; go: () => void }[] = [];
-    for (const t of tasks.filter((x) => x.status === "done" && after(x.updated)).slice(-4)) out.push({ key: `t${t.id}`, text: <>{displayName(t.assignee)} a terminé <b className="font-medium">{t.title}</b></>, go: () => ui.openTask(t.id) });
-    for (const n of notes.filter((x) => after(x.updated)).slice(0, 3)) out.push({ key: `n${n.key}`, text: <>L'accord <b className="font-medium">{n.key}</b> est passé en v{n.v}</>, go: () => ui.openNote(n.key, n.v > 1 ? n.v - 1 : undefined) });
-    for (const m of talk.raw.filter((x) => x.type === "verdict" && !x.advice && x.from === "bridge" && after(x.ts)).slice(-3)) { const v = talk.byId.get(m.on ?? 0); if (v) out.push({ key: `v${m.id}`, text: <>L'équipe a choisi <b className="font-medium">{v.options?.[m.choice ?? 0]?.label}</b></>, go: () => ui.jump(v.id) }); }
+    for (const t of tasks.filter((x) => x.status === "done" && after(x.updated)).slice(-4)) out.push({ key: `t${t.id}`, text: trx("{0} finished {1}", displayName(t.assignee), <b className="font-medium">{t.title}</b>), go: () => ui.openTask(t.id) });
+    for (const n of notes.filter((x) => after(x.updated)).slice(0, 3)) out.push({ key: `n${n.key}`, text: trx("The contract {0} is now v{1}", <b className="font-medium">{n.key}</b>, n.v), go: () => ui.openNote(n.key, n.v > 1 ? n.v - 1 : undefined) });
+    for (const m of talk.raw.filter((x) => x.type === "verdict" && !x.advice && x.from === "bridge" && after(x.ts)).slice(-3)) { const v = talk.byId.get(m.on ?? 0); if (v) out.push({ key: `v${m.id}`, text: trx("The team chose {0}", <b className="font-medium">{v.options?.[m.choice ?? 0]?.label}</b>), go: () => ui.jump(v.id) }); }
     return out;
   }, [gone, mark.at, talk, tasks, notes]);
   return (
     <div className="py-3">
-      <div className="flex items-center gap-3 text-[12.5px] font-medium text-primary"><span className="h-px flex-1 bg-primary/30" />{facts.length ? "Pendant ton absence" : "Nouveaux messages"}<span className="h-px flex-1 bg-primary/30" /></div>
+      <div className="flex items-center gap-3 text-[12.5px] font-medium text-primary"><span className="h-px flex-1 bg-primary/30" />{facts.length ? tr("While you were away") : tr("New messages")}<span className="h-px flex-1 bg-primary/30" /></div>
       {facts.length > 0 && <ul className="mx-auto mt-2 w-fit max-w-full rounded-2xl bg-card px-1.5 py-1.5 text-[13.5px] shadow-lift">{facts.map((f) => <li key={f.key}><button onClick={f.go} className="w-full rounded-lg px-2.5 py-1 text-left hover:bg-accent">{f.text}</button></li>)}</ul>}
     </div>
   );
@@ -182,7 +183,7 @@ function Writing({ project }: { project: string | null }) {
   return (
     <>
       {live.map((a) => <Draft key={a.name} name={a.name} text={drafts[a.name]} />)}
-      {quiet.length > 0 && <p className="arrive flex items-center gap-2 pt-3 text-[13px] text-muted-foreground" aria-live="polite">{quiet.slice(0, 3).map((a) => <Face key={a.name} name={a.name} size={22} />)}{listOf(quiet.map((a) => displayName(a.name)))} {quiet.length > 1 ? "écrivent" : "écrit"}<span className="dots"><i /><i /><i /></span></p>}
+      {quiet.length > 0 && <p className="arrive flex items-center gap-2 pt-3 text-[13px] text-muted-foreground" aria-live="polite">{quiet.slice(0, 3).map((a) => <Face key={a.name} name={a.name} size={22} />)}{trn(quiet.length, "{1} is writing", "{1} are writing", listOf(quiet.map((a) => displayName(a.name))))}<span className="dots"><i /><i /><i /></span></p>}
     </>
   );
 }

@@ -2,6 +2,7 @@
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { tr } from "./i18n.js";
 
 const NAME = process.env.DRAH_AUTOSTART_NAME || "DrahWork";
 const BEFORE = process.env.DRAH_AUTOSTART_NAME ? `${NAME}Avant` : "AgentBridge"; // nom de l'entrée avant la version 5
@@ -24,11 +25,11 @@ function read(name = NAME) {
 export const enabled = () => (cached === undefined ? (cached = read()) : cached);
 
 export function setAutostart(on) {
-  if (!supported) throw new Error("Le démarrage automatique n'est disponible que sous Windows.");
+  if (!supported) throw new Error(tr("Starting with the computer is only available on Windows."));
   reg("delete", APPROVED, "/v", NAME, "/f"); // efface une désactivation du Gestionnaire des tâches
   const r = on ? reg("add", RUN, "/v", NAME, "/t", "REG_SZ", "/d", command(), "/f") : reg("delete", RUN, "/v", NAME, "/f");
   cached = read();
-  if (cached !== !!on) throw new Error(`Windows a refusé la modification : ${(r.stderr || "").trim() || "raison inconnue"}`);
+  if (cached !== !!on) throw new Error(tr("Windows refused the change: {0}", (r.stderr || "").trim() || tr("unknown reason")));
   return cached;
 }
 

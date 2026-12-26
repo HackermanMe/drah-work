@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { cn } from "cn";
 import { Building2, CircleQuestionMark, Plus, Search, Settings2 } from "lucide-react";
 import { crewOf, getStore, useCrew, useStore, type Agent } from "@/lib/api";
-import { displayName, doing, isActive, isPaused, plural, projectHue, projectLabel, type Tone } from "@/lib/util";
+import { displayName, doing, isActive, isPaused, projectHue, projectLabel, type Tone } from "@/lib/util";
 import { ui, useUi } from "@/lib/ui";
 import { Gauge } from "./Engines";
 import { Face } from "./Face";
@@ -11,6 +11,7 @@ import { giveTo, lookAt } from "./Floor";
 import { addItems, agentItems, projectItems } from "./menus";
 import { MoreButton, openMenuAt } from "./Menu";
 import { Keys, Tip } from "./shared";
+import { tr, trn } from "@/lib/i18n";
 
 export function useNow(ms = 30_000) { const [n, setN] = useState(Date.now); useEffect(() => { const t = setInterval(() => setN(Date.now()), ms); return () => clearInterval(t); }, [ms]); return n; }
 
@@ -26,9 +27,9 @@ export function Windows({ project, crew, size = 1 }: { project: string; crew: Ag
 }
 export const mood = (crew: Agent[]) => {
   const n = crew.filter(isActive).length;
-  return n ? `${n} au travail` : !crew.length ? "personne pour l'instant" : crew.every(isPaused) ? "tout le monde dort" : "au calme";
+  return n ? tr("{0} at work", n) : !crew.length ? tr("nobody yet") : crew.every(isPaused) ? tr("everyone's asleep") : tr("all quiet");
 };
-const Pill = ({ n, label, you }: { n: number; label: string; you?: boolean }) => <span aria-label={`${n} ${label}`} className={cn("ml-auto grid h-[18px] min-w-[18px] shrink-0 place-items-center rounded-full px-1.5 text-[11px] font-semibold", you ? "bg-signal text-signal-key" : "bg-rail-foreground/18 text-rail-foreground")}>{n}</span>;
+const Pill = ({ n, label, you }: { n: number; label: string; you?: boolean }) => <span aria-label={label} className={cn("ml-auto grid h-[18px] min-w-[18px] shrink-0 place-items-center rounded-full px-1.5 text-[11px] font-semibold", you ? "bg-signal text-signal-key" : "bg-rail-foreground/18 text-rail-foreground")}>{n}</span>;
 
 function FloorRow({ p }: { p: string }) {
   const hub = useStore((s) => s.hub), here = useStore((s) => s.project === p), unseen = useStore((s) => s.unseen[p] ?? 0), view = useUi((u) => u.view), away = view === "tower" || view === "guide", on = here && !away;
@@ -39,9 +40,9 @@ function FloorRow({ p }: { p: string }) {
         className={cn("flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left transition-colors hover:bg-rail-on/70", on && "bg-rail-on hover:bg-rail-on")}>
         <Windows project={p} crew={crew} />
         <span className="min-w-0 flex-1"><span className="block truncate text-[13.5px] leading-tight font-medium">{projectLabel(p)}</span><span className={cn("block truncate text-[12px] leading-snug text-rail-muted", on && "text-rail-foreground/80")}>{mood(crew)}</span></span>
-        {asks > 0 ? <Pill n={asks} label="décisions à prendre" you /> : unseen > 0 && !on && <Pill n={unseen} label="messages non lus" />}
+        {asks > 0 ? <Pill n={asks} label={trn(asks, "{0} decision to make", "{0} decisions to make")} you /> : unseen > 0 && !on && <Pill n={unseen} label={trn(unseen, "{0} unread message", "{0} unread messages")} />}
       </button>
-      <MoreButton label={`Actions sur ${projectLabel(p)}`} items={() => projectItems(p)} className={cn("absolute top-1/2 right-1.5 -translate-y-1/2 bg-rail-on text-rail-foreground opacity-0 group-hover:opacity-100 hover:bg-rail hover:text-rail-foreground focus-visible:opacity-100", (asks > 0 || unseen > 0) && "group-hover:opacity-0 focus-visible:opacity-100")} />
+      <MoreButton label={tr("Actions for {0}", projectLabel(p))} items={() => projectItems(p)} className={cn("absolute top-1/2 right-1.5 -translate-y-1/2 bg-rail-on text-rail-foreground opacity-0 group-hover:opacity-100 hover:bg-rail hover:text-rail-foreground focus-visible:opacity-100", (asks > 0 || unseen > 0) && "group-hover:opacity-0 focus-visible:opacity-100")} />
     </li>
   );
 }
@@ -54,11 +55,11 @@ function MateRow({ a, now }: { a: Agent; now: number }) {
       <button onClick={() => (on ? ui.closeAgent() : ui.openAgent(a.name))} aria-pressed={on} className={cn("flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1 text-left transition-colors hover:bg-rail-on/70", on && "bg-rail-on hover:bg-rail-on")}>
         <Face name={a.name} size={30} className={cn(isPaused(a) && "opacity-70")} />
         <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-1.5 text-[13px] leading-tight font-medium"><span className="truncate">{displayName(a.name)}</span>{a.remote && <span className="truncate rounded border border-rail-on px-1 text-[10.5px] font-normal text-rail-muted" title={`Sur la machine ${a.remote}`}>{a.remote}</span>}</span>
+          <span className="flex items-center gap-1.5 text-[13px] leading-tight font-medium"><span className="truncate">{displayName(a.name)}</span>{a.remote && <span className="truncate rounded border border-rail-on px-1 text-[10.5px] font-normal text-rail-muted" title={tr("On the computer {0}", a.remote)}>{a.remote}</span>}</span>
           <span className={cn("flex gap-1.5 text-[12px] leading-snug text-rail-muted", tone === "you" && "font-medium text-signal", tone === "bad" && "text-[#ff9d8c]")} title={text}><span className="truncate">{text}</span>{mins > 0 && <span className="shrink-0 opacity-75 group-hover:invisible">{mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)} h`}</span>}</span>
         </span>
       </button>
-      <MoreButton label={`Actions sur ${displayName(a.name)}`} items={() => agentItems(a.name)} className="absolute top-1/2 right-1.5 -translate-y-1/2 bg-rail-on text-rail-foreground opacity-0 group-hover:opacity-100 hover:bg-rail hover:text-rail-foreground focus-visible:opacity-100" />
+      <MoreButton label={tr("Actions for {0}", displayName(a.name))} items={() => agentItems(a.name)} className="absolute top-1/2 right-1.5 -translate-y-1/2 bg-rail-on text-rail-foreground opacity-0 group-hover:opacity-100 hover:bg-rail hover:text-rail-foreground focus-visible:opacity-100" />
     </li>
   );
 }
@@ -75,23 +76,23 @@ export function Rail() {
   const foot = "grid size-8 place-items-center rounded-lg text-rail-muted hover:bg-rail-on hover:text-rail-foreground";
   return (
     <div className="on-rail flex h-full w-full flex-col bg-rail px-2.5 pt-3 pb-2 text-rail-foreground">
-      <button onClick={() => ui.palette(true)} className="flex h-9 shrink-0 items-center gap-2 rounded-[10px] bg-rail-on/60 px-2.5 text-left text-[13px] text-rail-muted hover:bg-rail-on hover:text-rail-foreground"><Search size={15} />Chercher, agir<Keys keys="Ctrl K" className="ml-auto [&_kbd]:bg-rail [&_kbd]:text-rail-muted" /></button>
+      <button onClick={() => ui.palette(true)} className="flex h-9 shrink-0 items-center gap-2 rounded-[10px] bg-rail-on/60 px-2.5 text-left text-[13px] text-rail-muted hover:bg-rail-on hover:text-rail-foreground"><Search size={15} />{tr("Search or act")}<Keys keys="Ctrl K" className="ml-auto [&_kbd]:bg-rail [&_kbd]:text-rail-muted" /></button>
       <div className="-mx-1 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-1 pb-2">
-        <Title label="Ajouter un étage" onAdd={() => ui.open("project")}>Étages</Title>
+        <Title label={tr("Add a floor")} onAdd={() => ui.open("project")}>{tr("Floors")}</Title>
         <ul className={LIST}>{hub?.projects.map((p) => <FloorRow key={p} p={p} />)}</ul>
-        {(hub?.projects.length ?? 0) > 1 && <button onClick={() => ui.go("tower")} aria-current={view === "tower" ? "page" : undefined} className={cn("mt-0.5 flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left text-[13px] text-rail-muted hover:bg-rail-on/70 hover:text-rail-foreground", view === "tower" && "bg-rail-on text-rail-foreground")}><span className="grid w-[37px] place-items-center"><Building2 size={17} /></span>Tout l'immeuble</button>}
+        {(hub?.projects.length ?? 0) > 1 && <button onClick={() => ui.go("tower")} aria-current={view === "tower" ? "page" : undefined} className={cn("mt-0.5 flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left text-[13px] text-rail-muted hover:bg-rail-on/70 hover:text-rail-foreground", view === "tower" && "bg-rail-on text-rail-foreground")}><span className="grid w-[37px] place-items-center"><Building2 size={17} /></span>{tr("The whole building")}</button>}
         {project && view !== "tower" && <>
-          <Title label="Ajouter à cet étage" onAdd={(el) => openMenuAt(el, addItems())}>À cet étage</Title>
+          <Title label={tr("Add to this floor")} onAdd={(el) => openMenuAt(el, addItems())}>{tr("On this floor")}</Title>
           <ul className={LIST}>{crew.map((a) => <MateRow key={a.name} a={a} now={now} />)}
-            {hub && !crew.length && <li><button onClick={() => ui.open("launch")} className="w-full rounded-[10px] border border-dashed border-rail-on px-3 py-2.5 text-left text-[13px] text-rail-muted hover:border-rail-muted hover:text-rail-foreground">Installe ton premier agent</button></li>}</ul>
+            {hub && !crew.length && <li><button onClick={() => ui.open("launch")} className="w-full rounded-[10px] border border-dashed border-rail-on px-3 py-2.5 text-left text-[13px] text-rail-muted hover:border-rail-muted hover:text-rail-foreground">{tr("Set up your first agent")}</button></li>}</ul>
         </>}
-        {alone.length > 0 && <details className="mt-3"><summary className="rounded-md px-2 py-1 text-[12.5px] text-rail-muted hover:text-rail-foreground">{plural(alone.length, "agent")} sans étage</summary><ul className={cn(LIST, "mt-1")}>{alone.map((a) => <MateRow key={a.name} a={a} now={now} />)}</ul></details>}
+        {alone.length > 0 && <details className="mt-3"><summary className="rounded-md px-2 py-1 text-[12.5px] text-rail-muted hover:text-rail-foreground">{trn(alone.length, "{0} agent without a floor", "{0} agents without a floor")}</summary><ul className={cn(LIST, "mt-1")}>{alone.map((a) => <MateRow key={a.name} a={a} now={now} />)}</ul></details>}
       </div>
       <div className="shrink-0 border-t border-rail-on pt-2"><Gauge /></div>
       <div className="flex shrink-0 items-center gap-1">
         <button onClick={() => ui.open("settings", "you")} data-menu="agent:user" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px] px-2 py-1 text-left text-[13px] font-medium hover:bg-rail-on/70"><Face name="user" size={28} /><span className="truncate">{displayName("user")}</span></button>
-        <Tip label="Guide" side="top"><button onClick={() => ui.go("guide")} aria-label="Guide" className={foot}><CircleQuestionMark size={17} /></button></Tip>
-        <Tip label="Réglages" side="top"><button onClick={() => ui.open("settings")} aria-label="Réglages" className={foot}><Settings2 size={17} /></button></Tip>
+        <Tip label={tr("Guide")} side="top"><button onClick={() => ui.go("guide")} aria-label={tr("Guide")} className={foot}><CircleQuestionMark size={17} /></button></Tip>
+        <Tip label={tr("Settings")} side="top"><button onClick={() => ui.open("settings")} aria-label={tr("Settings")} className={foot}><Settings2 size={17} /></button></Tip>
       </div>
     </div>
   );

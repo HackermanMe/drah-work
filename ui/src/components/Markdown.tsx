@@ -8,6 +8,7 @@ import { useStore } from "@/lib/api";
 import { ui } from "@/lib/ui";
 import { hueOf, named } from "@/lib/util";
 import { IconAction, copy } from "./shared";
+import { tr } from "@/lib/i18n";
 
 interface Node { type: string; value?: string; children?: Node[]; data?: object }
 const TEAM = new Set(["all", "tous", "user"]);
@@ -36,11 +37,11 @@ function Code({ children, className, node: _, ...p }: ComponentProps<"code"> & {
   const cwd = useContext(Base), text = typeof children === "string" ? children : "", m = !className && cwd ? PATH.exec(text) : null;
   if (!m || !/[\\/]/.test(m[1])) return <code className={className} {...p}>{children}</code>;
   const full = /^([a-z]:)?[\\/]/i.test(m[1]) ? m[1] : `${cwd}/${m[1]}`;
-  return <a href={`vscode://file/${encodeURI(full.replace(/\\/g, "/").replace(/^\//, ""))}${m[2] ? `:${m[2]}` : ""}`} title="Ouvrir dans VS Code" className="no-underline"><code className="hover:underline">{text}</code></a>;
+  return <a href={`vscode://file/${encodeURI(full.replace(/\\/g, "/").replace(/^\//, ""))}${m[2] ? `:${m[2]}` : ""}`} title={tr("Open in VS Code")} className="no-underline"><code className="hover:underline">{text}</code></a>;
 }
 function Pre({ children }: ComponentProps<"pre">) {
   const ref = useRef<HTMLPreElement>(null);
-  return <div className="group/code relative"><pre ref={ref}>{children}</pre><IconAction label="Copier le code" className="absolute top-1 right-1 size-7 bg-muted text-muted-foreground opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100" onClick={() => copy(ref.current?.textContent ?? "", "Code copié.")}><Copy /></IconAction></div>;
+  return <div className="group/code relative"><pre ref={ref}>{children}</pre><IconAction label={tr("Copy the code")} className="absolute top-1 right-1 size-7 bg-muted text-muted-foreground opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100" onClick={() => copy(ref.current?.textContent ?? "", tr("Code copied."))}><Copy /></IconAction></div>;
 }
 // « #2483889 » ne dit rien à personne : le titre de la tâche prend sa place, et s'ouvre d'un clic.
 function TaskRef({ id, children }: { id: number; children: ReactNode }) {

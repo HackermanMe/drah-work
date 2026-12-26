@@ -354,7 +354,7 @@ export class Office {
     const kept = (key: string, make: () => Sprite) => { let s = this.desk.get(key); if (!s) this.desk.set(key, (s = make())); return s; };
     items.push([BACK - 5, () => this.image(kit.chair, x - 8, 42)], [66, () => {
       this.image(kept(`${b.a.hue}${b.a.guest ? "i" : ""}`, () => kit.desk(b.a.guest ? mix(tint, MOODS[this.scene.mood].metal, 0.35) : tint)), x - 18, 55);
-      if (b.a.status !== "absent" && b.key !== "dort") this.image(kept(`${b.a.hue}${on ? "allumé" : "éteint"}`, () => kit.laptop(tint, on)), x - 8, 48);
+      if (b.a.status !== "absent" && b.key !== "dort") this.image(kept(`${b.a.hue}${on ? "on" : "off"}`, () => kit.laptop(tint, on)), x - 8, 48);
       else { this.rect(x - 8, 53, 16, 2, rgb("#2a2738")); this.rect(x - 7, 53, 14, 1, rgb("#565d78")); }
       const r = Math.floor(b.seed) % 3;
       this.image(r === 0 ? O.cactus : r === 1 ? O.tasse : O.livres, x + 9, r === 0 ? 46 : r === 1 ? 50 : 49);

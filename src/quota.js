@@ -7,6 +7,7 @@ import { spawn } from "node:child_process";
 import { checkAgy, resolveBin } from "./engines.js";
 import * as store from "./store.js";
 import * as usage from "./usage.js";
+import { tr } from "./i18n.js";
 
 const WIN = process.platform === "win32";
 const share = (n) => Math.round(Math.min(1, Math.max(0, n)) * 1e4) / 1e4;
@@ -52,7 +53,7 @@ function agyWindows(j) {
   return groups.flatMap((g) => (g.buckets || []).flatMap((b) => {
     const left = b.remaining_fraction ?? b.remainingFraction, used = share(1 - left);
     if (b.disabled || left == null || (g !== main && used < 0.01)) return []; // valeur absente : inconnue, pas zéro
-    return [{ id: AGY_SPAN[b.window] || b.window || b.id, used, until: Date.parse(b.reset_time ?? b.resetTime) || null, ...(g === main ? {} : { group: String(g.name).replace(/\s+models?$/i, "").replace(/\s+and\s+/gi, " et ") }) }];
+    return [{ id: AGY_SPAN[b.window] || b.window || b.id, used, until: Date.parse(b.reset_time ?? b.resetTime) || null, ...(g === main ? {} : { group: String(g.name).replace(/\s+models?$/i, "").replace(/\s+and\s+/gi, tr(" and ")) }) }];
   })).sort((a, b) => !!a.group - !!b.group || ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
 }
 

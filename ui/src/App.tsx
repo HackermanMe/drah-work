@@ -29,11 +29,12 @@ import { ConfirmHost, IconAction, PixelObject } from "@/components/shared";
 import { Tasks, TaskSheet } from "@/components/Tasks";
 import { Thread } from "@/components/Thread";
 import { Tray } from "@/components/Tray";
+import { tr, trx } from "@/lib/i18n";
 
 const TABS: { id: View; label: string; icon: LucideIcon; keys: string }[] = [
-  { id: "chat", label: "Discussion", icon: MessagesSquare, keys: "Alt 1" }, { id: "board", label: "Tâches", icon: SquareKanban, keys: "Alt 2" }, { id: "notes", label: "Accords", icon: FileText, keys: "Alt 3" }, { id: "journal", label: "Journal", icon: Activity, keys: "Alt 4" },
+  { id: "chat", label: tr("Chat"), icon: MessagesSquare, keys: "Alt 1" }, { id: "board", label: tr("Tasks"), icon: SquareKanban, keys: "Alt 2" }, { id: "notes", label: tr("Contracts"), icon: FileText, keys: "Alt 3" }, { id: "journal", label: tr("Activity"), icon: Activity, keys: "Alt 4" },
 ];
-const ALONE: Partial<Record<View, string>> = { tower: "Tout l'immeuble", guide: "Visite guidée" };
+const ALONE: Partial<Record<View, string>> = { tower: tr("The whole building"), guide: tr("Guided tour") };
 const current = (view: View, tab: View) => view === tab || (view === "map" && tab === "board");
 const useLeft = () => useStore((s) => s.tasks.filter((t) => t.status !== "done").length);
 
@@ -41,18 +42,18 @@ function Bar({ wide }: { wide: boolean }) {
   const project = useStore((s) => s.project), label = useStore((s) => (s.project ? projectLabel(s.project) : "Drah Work")), left = useLeft(), view = useUi((u) => u.view), floor = useUi((u) => u.floor), rail = useUi((u) => u.rail), alone = ALONE[view];
   return (
     <header className="@container z-10 flex h-[50px] shrink-0 items-center gap-1 border-b bg-card px-2 sm:px-4">
-      {(!wide || !rail) && <IconAction label="Étages et équipe" keys={wide ? "Ctrl B" : undefined} side="bottom" className="mr-1" onClick={() => (wide ? ui.rail() : ui.drawer(true))}><Menu /></IconAction>}
+      {(!wide || !rail) && <IconAction label={tr("Floors and team")} keys={wide ? "Ctrl B" : undefined} side="bottom" className="mr-1" onClick={() => (wide ? ui.rail() : ui.drawer(true))}><Menu /></IconAction>}
       <h1 className="mr-3 min-w-0 truncate @max-3xl:mr-1 text-[17px] font-[620] tracking-[-0.01em]" data-menu={project && !alone ? `project:${project}` : undefined}>{alone ?? label}</h1>
-      {wide && !alone && project && <nav aria-label="Vues" className="flex gap-0.5">
+      {wide && !alone && project && <nav aria-label={tr("Views")} className="flex gap-0.5">
         {TABS.map((t) => <button key={t.id} onClick={() => ui.go(t.id)} aria-current={current(view, t.id) ? "page" : undefined} title={t.keys} className={cn("flex h-8 items-center gap-2 rounded-lg px-3 @max-3xl:px-2 text-[14px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground", current(view, t.id) && "bg-mine font-medium text-foreground hover:bg-mine")}><t.icon size={16} className="@max-3xl:hidden" />{t.label}{t.id === "board" && left > 0 && <span className="text-[13px]">{left}</span>}</button>)}
       </nav>}
       <div className="ml-auto flex shrink-0 items-center gap-1">
         <Tray />
         {!alone && project && <>
-          {view === "chat" && <IconAction label="Chercher dans la discussion" keys="Ctrl F" side="bottom" onClick={() => ui.search(true)}><Search /></IconAction>}
-          <IconAction label={floor ? "Replier l'étage" : "Déplier l'étage"} keys="Alt 0" side="bottom" onClick={ui.fold}>{floor ? <PanelTopClose /> : <PanelTopOpen />}</IconAction>
+          {view === "chat" && <IconAction label={tr("Search the chat")} keys="Ctrl F" side="bottom" onClick={() => ui.search(true)}><Search /></IconAction>}
+          <IconAction label={floor ? tr("Fold the floor away") : tr("Show the floor")} keys="Alt 0" side="bottom" onClick={ui.fold}>{floor ? <PanelTopClose /> : <PanelTopOpen />}</IconAction>
         </>}
-        <Button variant="ink" size="sm" aria-haspopup="menu" className="ml-1 @max-2xl:px-2.5" onClick={(e) => openMenuAt(e.currentTarget, addItems(), true)}><Plus /><span className="@max-2xl:sr-only">Ajouter</span></Button>
+        <Button variant="ink" size="sm" aria-haspopup="menu" className="ml-1 @max-2xl:px-2.5" onClick={(e) => openMenuAt(e.currentTarget, addItems(), true)}><Plus /><span className="@max-2xl:sr-only">{tr("Add")}</span></Button>
       </div>
     </header>
   );
@@ -61,7 +62,7 @@ function Bar({ wide }: { wide: boolean }) {
 function BottomNav() {
   const view = useUi((u) => u.view), left = useLeft();
   return (
-    <nav aria-label="Vues" className="flex shrink-0 border-t bg-card pb-[env(safe-area-inset-bottom)]">
+    <nav aria-label={tr("Views")} className="flex shrink-0 border-t bg-card pb-[env(safe-area-inset-bottom)]">
       {TABS.map((t) => <button key={t.id} onClick={() => ui.go(t.id)} aria-current={current(view, t.id) ? "page" : undefined} className={cn("flex min-h-13 flex-1 flex-col items-center justify-center gap-0.5 text-[12px] text-muted-foreground", current(view, t.id) && "font-medium text-primary")}><t.icon size={19} />{t.label}{t.id === "board" && left > 0 && ` ${left}`}</button>)}
     </nav>
   );
@@ -75,11 +76,11 @@ function Offline({ late }: { late: boolean }) {
   const restart = () => { setStep("wait"); setTimeout(() => setStep("hand"), 20_000); actions.restart().catch(() => setStep("hand")); };
   return (
     <div className="m-auto flex max-w-sm flex-col items-center px-6 text-center" role="status">
-      <PixelObject name="chat2" scale={5} className="mb-4" /><h2 className="text-[18px] font-semibold">{stale ? `Drah Work ${VERSION} est installé` : "Drah Work ne répond pas"}</h2>
+      <PixelObject name="chat2" scale={5} className="mb-4" /><h2 className="text-[18px] font-semibold">{stale ? tr("Drah Work {0} is installed", VERSION) : tr("Drah Work isn't answering")}</h2>
       {stale && step !== "hand" ? <>
-        <p className="mt-1.5 text-pretty text-muted-foreground">La {stale} tourne encore. L'équipe s'arrête le temps du redémarrage et garde sa mémoire.</p>
-        <Button className="mt-4" disabled={step === "wait"} onClick={restart}>{step === "wait" ? "Redémarrage…" : "Redémarrer"}</Button>
-      </> : <p className="mt-1.5 text-pretty text-muted-foreground">Lance <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[13px]">drah</code> dans un terminal. Cette page {stale ? "suivra" : "se reconnecte"} toute seule.</p>}
+        <p className="mt-1.5 text-pretty text-muted-foreground">{tr("Version {0} is still running. The team stops during the restart and keeps its memory.", stale)}</p>
+        <Button className="mt-4" disabled={step === "wait"} onClick={restart}>{step === "wait" ? tr("Restarting…") : tr("Restart")}</Button>
+      </> : <p className="mt-1.5 text-pretty text-muted-foreground">{trx(stale ? "Run {0} in a terminal. This page will follow on its own." : "Run {0} in a terminal. This page reconnects on its own.", <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[13px]">drah</code>)}</p>}
     </div>
   );
 }
@@ -115,9 +116,9 @@ export default function App() {
   return (
     <TooltipProvider delayDuration={450}>
       <div className="flex h-dvh overflow-hidden" onContextMenu={(e) => contextMenu(e, itemsFor)} onDragOver={(e) => files(e) && e.preventDefault()} onDrop={drop}>
-        {wide && rail && !stale && <aside aria-label="Étages et équipe" className="w-[236px] shrink-0"><Rail /></aside>}
+        {wide && rail && !stale && <aside aria-label={tr("Floors and team")} className="w-[236px] shrink-0"><Rail /></aside>}
         <main className="flex min-w-0 flex-1 flex-col">
-          {ready && late && <p role="status" className="shrink-0 bg-signal px-4 py-1.5 text-center text-[13.5px] font-medium text-signal-key">Drah Work est arrêté. Lance <code className="font-mono">drah</code> dans un terminal : tout reprendra ici.</p>}
+          {ready && late && <p role="status" className="shrink-0 bg-signal px-4 py-1.5 text-center text-[13.5px] font-medium text-signal-key">{trx("Drah Work is stopped. Run {0} in a terminal: everything picks up again here.", <code className="font-mono">drah</code>)}</p>}
           {!ready ? <Offline late={late} /> : <>
             {!alone && project && <Guard close={() => ui.floor(0)}><Floor /></Guard>}
             <div className="flex min-h-0 flex-1">
@@ -127,14 +128,14 @@ export default function App() {
                   {view === "chat" ? <Thread /> : view === "board" || view === "map" ? <Tasks /> : view === "notes" ? <Agreements /> : view === "journal" ? <Journal /> : view === "tower" ? <Building /> : <Guide />}
                 </Guard>
               </div>
-              {roomy && agent && !alone && <aside aria-label="Fiche" className="w-[380px] shrink-0 border-l"><Guard key={agent} close={ui.closeAgent}><AgentSheet name={agent} /></Guard></aside>}
+              {roomy && agent && !alone && <aside aria-label={tr("Profile")} className="w-[380px] shrink-0 border-l"><Guard key={agent} close={ui.closeAgent}><AgentSheet name={agent} /></Guard></aside>}
             </div>
             {!wide && project && <BottomNav />}
           </>}
         </main>
       </div>
-      <Sheet open={!wide && drawer} onOpenChange={ui.drawer}><SheetContent side="left" showCloseButton={false} className="w-[272px] gap-0 border-0 p-0"><SheetTitle className="sr-only">Étages et équipe</SheetTitle><SheetDescription className="sr-only">Choisir un projet ou un collègue</SheetDescription><Rail /></SheetContent></Sheet>
-      <Sheet open={(!roomy || alone) && !!agent} onOpenChange={(v) => !v && ui.closeAgent()}><SheetContent showCloseButton={false} className="w-full gap-0 p-0 sm:max-w-[400px]"><SheetTitle className="sr-only">Fiche d'un agent</SheetTitle><SheetDescription className="sr-only">Ce qu'il fait, qui il est, comment il travaille</SheetDescription>{agent && <Guard key={agent} close={ui.closeAgent}><AgentSheet name={agent} /></Guard>}</SheetContent></Sheet>
+      <Sheet open={!wide && drawer} onOpenChange={ui.drawer}><SheetContent side="left" showCloseButton={false} className="w-[272px] gap-0 border-0 p-0"><SheetTitle className="sr-only">{tr("Floors and team")}</SheetTitle><SheetDescription className="sr-only">{tr("Pick a project or a teammate")}</SheetDescription><Rail /></SheetContent></Sheet>
+      <Sheet open={(!roomy || alone) && !!agent} onOpenChange={(v) => !v && ui.closeAgent()}><SheetContent showCloseButton={false} className="w-full gap-0 p-0 sm:max-w-[400px]"><SheetTitle className="sr-only">{tr("Agent profile")}</SheetTitle><SheetDescription className="sr-only">{tr("What it's doing, who it is, how it works")}</SheetDescription>{agent && <Guard key={agent} close={ui.closeAgent}><AgentSheet name={agent} /></Guard>}</SheetContent></Sheet>
       <Guard close={() => { ui.closeTask(); ui.close(); ui.palette(false); }}><TaskSheet /><Dialogs /><Settings /><Palette /><Shortcuts /></Guard><MenuHost /><ConfirmHost /><Badge />
       <Toaster theme={dark ? "dark" : "light"} position="top-center" duration={2600} toastOptions={{ style: { fontFamily: "inherit" } }} />
     </TooltipProvider>

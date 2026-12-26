@@ -1,0 +1,23 @@
+{
+  "id": "/",
+  "name": "Drah Work",
+  "short_name": "Drah Work",
+  "description": "Un bureau partagé pour tes agents de code.",
+  "lang": "fr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#eef2fa",
+  "theme_color": "#1b2748",
+  "categories": ["developer", "productivity"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Discussion", "url": "/#chat" },
+    { "name": "Tâches", "url": "/#board" },
+    { "name": "Tout l'immeuble", "url": "/#tower" }
+  ]
+}

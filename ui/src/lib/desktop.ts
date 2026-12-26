@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import { actions, hooks, type Approval, type HubState, type Limit, type Message } from "./api";
 import { displayName, engineName, listOf, named, when } from "./util";
 import { ui } from "./ui";
+import { LANG, tr, trn } from "@/lib/i18n";
 
 interface InstallEvent extends Event { prompt: () => Promise<{ outcome: string }> }
 const KEY = "bridge.notify";
@@ -40,9 +41,9 @@ let known: Approval[] | null = null, stops: Limit[] = [];
 const waits = (hub: HubState) => hub.usage.limits.filter((l) => !l.seen && l.waiting.length);
 function onState(hub: HubState) {
   if (known) {
-    for (const l of waits(hub)) if (!stops.some((k) => k.engine === l.engine && k.scope === l.scope)) show(`l-${l.engine}${l.scope}`, `Ton abonnement ${engineName(l.engine)} est à sa limite`, `${listOf(l.waiting.map(displayName))} ${l.waiting.length > 1 ? "reprendront" : "reprendra"} ${when(l.until)}.`, l.others.slice(0, 2).map((e) => `Passer sur ${engineName(e)}`), { kind: "limit", engine: l.engine, scope: l.scope, others: l.others });
+    for (const l of waits(hub)) if (!stops.some((k) => k.engine === l.engine && k.scope === l.scope)) show(`l-${l.engine}${l.scope}`, tr("Your {0} plan has reached its limit", engineName(l.engine)), trn(l.waiting.length, "{1} picks up again {2}.", "{1} pick up again {2}.", listOf(l.waiting.map(displayName)), when(l.until)), l.others.slice(0, 2).map((e) => tr("Switch to {0}", engineName(e))), { kind: "limit", engine: l.engine, scope: l.scope, others: l.others });
     for (const k of stops) if (!waits(hub).some((l) => l.engine === k.engine && l.scope === k.scope)) dismiss(`l-${k.engine}${k.scope}`);
-    for (const a of hub.approvals) if (!known.some((k) => k.id === a.id)) show(`a-${a.id}`, `${displayName(a.agent)} demande ton accord`, a.summary, ["Autoriser", "Refuser"], { kind: "approval", id: a.id });
+    for (const a of hub.approvals) if (!known.some((k) => k.id === a.id)) show(`a-${a.id}`, tr("{0} asks for your go-ahead", displayName(a.agent)), a.summary, [tr("Allow"), tr("Deny")], { kind: "approval", id: a.id });
     for (const k of known) if (!hub.approvals.some((a) => a.id === k.id)) dismiss(`a-${k.id}`);
   }
   known = hub.approvals;
@@ -52,7 +53,7 @@ function onMessage(m: Message) {
   if (m.from === "user" && m.reply_to) dismiss(`q-${m.reply_to}`);
   if (m.type !== "help" || !m.to.includes("user")) return;
   const replies = (m.options ?? []).map((o) => o.label);
-  show(`q-${m.id}`, `${displayName(m.from)} attend ta décision`, m.text, replies, { kind: "question", id: m.id, from: m.from, project: m.project, replies });
+  show(`q-${m.id}`, tr("{0} is waiting for your decision", displayName(m.from)), m.text, replies, { kind: "question", id: m.id, from: m.from, project: m.project, replies });
 }
 async function onClick(e: MessageEvent) {
   const d = e.data;
@@ -67,6 +68,7 @@ async function onClick(e: MessageEvent) {
 
 export function startDesktop() {
   refresh();
+  try { localStorage.setItem("bridge.lang", LANG); } catch { /* stockage indisponible */ } // pour la page d'attente, affichée quand le moteur est arrêté
   addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); offer = e as InstallEvent; refresh(); });
   addEventListener("appinstalled", () => { offer = null; refresh(); });
   hooks.state.add(onState);

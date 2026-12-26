@@ -1,6 +1,7 @@
 // Regroupe l'activité brute en tours de travail : qui l'a demandé, ce qui a été touché, comment ça s'est fini.
 import type { Activity } from "./api";
 import { fileName } from "./util";
+import { tr } from "@/lib/i18n";
 
 export interface Step { a: Activity; ok?: boolean; out?: string; n?: number }
 export interface Turn { key: string; agent: string; start: string; end?: string; from: string[]; steps: Step[]; ms?: number; cost?: number; text: string; bad?: string; live: boolean }
@@ -16,12 +17,12 @@ export function turnsOf(list: Activity[]): Turn[] {
   for (const a of list) {
     if (a.kind === "system") { // pause, reprise, interruption : une ligne à part, sauf si elle coupe un tour
       const t = open.get(a.agent);
-      if (t && /Interrompu|pause/i.test(a.text ?? "")) { t.live = false; t.end = a.ts; t.text ||= a.text ?? ""; open.delete(a.agent); } else if (!t) out.push({ key: `${a.agent}${a.ts}s`, agent: a.agent, start: a.ts, end: a.ts, from: [], steps: [], text: a.text ?? "", live: false });
+      if (t && /Interr|pause/i.test(a.text ?? "")) { t.live = false; t.end = a.ts; t.text ||= a.text ?? ""; open.delete(a.agent); } else if (!t) out.push({ key: `${a.agent}${a.ts}s`, agent: a.agent, start: a.ts, end: a.ts, from: [], steps: [], text: a.text ?? "", live: false });
       continue;
     }
     const t = open.get(a.agent) ?? begin(a);
     if (a.kind === "inbox") { t.from = [...new Set([...t.from, ...(a.from ?? [])])]; if (t.steps.length) t.steps.push({ a }); }
-    else if (a.kind === "turn") { Object.assign(t, { live: false, end: a.ts, ms: a.ms, cost: a.cost }); if (a.ok === false) t.bad = a.text || "Tour interrompu"; else if (!t.text) t.text = a.text ?? ""; open.delete(a.agent); }
+    else if (a.kind === "turn") { Object.assign(t, { live: false, end: a.ts, ms: a.ms, cost: a.cost }); if (a.ok === false) t.bad = a.text || tr("Turn interrupted"); else if (!t.text) t.text = a.text ?? ""; open.delete(a.agent); }
     else if (a.kind === "error") { t.bad = a.text; t.steps.push({ a, ok: false }); }
     else if (a.kind === "say") { if (!a.sub) t.text = a.text ?? ""; t.steps.push({ a }); }
     else if (a.kind === "tool_result") { const s = byId.get(a.id ?? ""); if (s) Object.assign(s, { ok: a.ok, out: a.text }); }

@@ -11,6 +11,7 @@ import { capture, localUrl } from "./show.js";
 import { detectStack, detectRole, projectSkills, globalSkills } from "./detect.js";
 import { ensureDaemon, call as hub, HUB_URL, VERSION } from "./client.js";
 import { watch, changes } from "./watch.js";
+import { language, tr, when } from "./i18n.js";
 
 // Le relecteur travaille dans le dossier d'un agent et peut lire sa configuration : il ne doit jamais parler à sa place.
 if (process.env.DRAH_REVIEWER === "1") process.exit(0);
@@ -57,23 +58,28 @@ const every = (ms, where, fn) => setInterval(async () => { try { await fn(); } c
 const me = () => store.agent(ME);
 const project = () => me()?.project || null;
 
-const describe = (a) => `- ${a.name} (${store.statusText(a)}) : ${[a.stack, a.role].filter(Boolean).join(" — ") || "profil inconnu"}\n  ${a.remote ? `machine : ${a.remote}` : `dossier : ${a.cwd}`}`;
+const describe = (a) => `- ${a.name} (${store.statusText(a)}): ${[a.stack, a.role].filter(Boolean).join(" — ") || "unknown profile"}\n  ${a.remote ? `machine: ${a.remote}` : `folder: ${a.cwd}`}`;
 
 function rosterText() {
   const p = project();
   if (!p) {
     const others = store.agents().filter((a) => a.name !== ME && a.status !== "offline");
-    return `Tu n'es dans aucun projet. Agents actifs sur cette machine :\n${others.map(describe).join("\n") || "(aucun)"}\n` +
-      `Si l'utilisateur te dit avec qui tu travailles, rejoins le projet avec drah_profile(project=...).`;
+    return `You are in no project. Active agents on this machine:
+${others.map(describe).join("\n") || "(none)"}
+` +
+      "If the user tells you who you work with, join the project with drah_profile(project=...).";
   }
-  return `Projet « ${p} ». Tes coéquipiers :\n${store.teammates(ME).map(describe).join("\n") || "(aucun pour l'instant)"}`;
+  return `Project “${p}”. Your teammates:
+${store.teammates(ME).map(describe).join("\n") || "(none for now)"}`;
 }
 
 function myTasksText() {
   const p = project();
   if (!p) return "";
   const open = store.tasks(p).filter((t) => t.assignee === ME && t.status !== "done");
-  return open.length ? `\nTes tâches ouvertes :\n${open.map((t) => `- #${t.id} [${t.status}] ${t.title}`).join("\n")}` : "";
+  return open.length ? `
+Your open tasks:
+${open.map((t) => `- #${t.id} [${t.status}] ${t.title}`).join("\n")}` : "";
 }
 
 const HOW = HOSTED
@@ -102,12 +108,12 @@ const HELP = `DRAH WORK — DETAILED RULES
 - Reviewing or reusing a teammate's work: drah_task action="diff" shows what a card changed, without waking them.
 - Votes: only the teammates the choice affects; your option first. The result reaches you as a message and is applied at once; the human may change it later. Past decisions: drah_note get "decisions".
 - Waiting for CI, a deploy, a long job: drah_later, then end your turn.
-- Busy and new work arrives: drah_task add (assignee you), reply "ajouté (#id)", finish current task first. Urgent blocker for a teammate: handle first.
-- Asking the human (type="help"): one decision per message; options are one-click replies, so each label must make sense alone ("Garder Apple Pay", not "Option A"; "Oui"/"Non" for a yes/no question). Mark recommended the one you would choose. options=[] only when the answer cannot be guessed (a key, a name).
+- Busy and new work arrives: drah_task add (assignee you), reply "added (#id)", finish current task first. Urgent blocker for a teammate: handle first.
+- Asking the human (type="help"): one decision per message; options are one-click replies, so each label must make sense alone ("Keep Apple Pay", not "Option A"; "Yes"/"No" for a yes/no question). Mark recommended the one you would choose. options=[] only when the answer cannot be guessed (a key, a name).
 - Contract-first: the contract note is the single source of truth between services. Changing it (drah_note set) bumps its version and automatically notifies owners of open cards that reference it: don't send a separate message.
 - Moving a card to done automatically notifies cards that depended on it: no need to relay.
 - Messages of type done/info don't wake you; they come with your next delivery.
-- Terminal: at most one short line after handling a teammate's message. Talk to the user in French.`;
+- Terminal: at most one short line after handling a teammate's message. Everything you write for people or teammates (messages, tasks, notes) is in ${language()}, unless the user writes in another language.`;
 
 const server = new McpServer(
   { name: "drah-work", version: VERSION },
@@ -139,24 +145,24 @@ server.registerTool("drah_send", {
 }, async ({ to, text: body, type, reply_to, options, skills = [], files = [], wait_seconds = 0 }) => {
   const p = project();
   if (type === "react") {
-    if (!reply_to) return fail("reply_to requis : l'id du message auquel tu réagis.");
-    try { store.react({ from: ME, on: reply_to, emoji: body.trim() }); return text("Réaction ajoutée."); } catch (e) { return fail(e.message); }
+    if (!reply_to) return fail("reply_to required: the id of the message you react to.");
+    try { store.react({ from: ME, on: reply_to, emoji: body.trim() }); return text("Reaction added."); } catch (e) { return fail(e.message); }
   }
   const all = store.agents();
   const known = all.map((a) => a.name);
   let targets = [].concat(to).flatMap((t) => (["all", "team", "tous"].includes(t) ? store.teammates(ME).map((a) => a.name) : [t]));
   targets = [...new Set(targets)].filter((t) => t !== ME);
-  if (!targets.length && !store.mentionsIn(body, p).length) return fail(p ? "Aucun destinataire (équipe vide ?)." : 'to="all" nécessite un projet : rejoins-en un avec drah_profile.');
+  if (!targets.length && !store.mentionsIn(body, p).length) return fail(p ? "No recipient (empty team?)." : "to=\"all\" needs a project: join one with drah_profile.");
   const unknown = targets.filter((t) => t !== "user" && !known.includes(t));
-  if (unknown.length) return fail(`Agent(s) inconnu(s) : ${unknown.join(", ")}. Agents connus : ${known.join(", ")}`);
+  if (unknown.length) return fail(`Unknown agent(s): ${unknown.join(", ")}. Known agents: ${known.join(", ")}`);
   if (p && type !== "help" && store.loopGuard(p))
-    return fail("Garde-fou : plus de 60 messages entre agents depuis la dernière intervention de l'utilisateur (10 min). Arrête et demande à l'utilisateur s'il faut continuer.");
+    return fail("Guard rail: more than 60 messages between agents since the user last stepped in (10 min). Stop and ask the user whether to go on.");
 
   // Une décision se prend en un clic : l'agent propose toujours des réponses, ou dit que la réponse est libre.
   const choices = targets.includes("user") ? store.cleanChoices(options) : [];
   if (choices.length) type = "help";
   if (type === "help" && targets.includes("user") && !options)
-    return fail('Ajoute options : 2 à 4 réponses courtes, prêtes à cliquer ("Oui"/"Non" si ça suffit), avec recommended=true sur celle que tu choisirais. options=[] si la réponse est forcément libre.');
+    return fail("Add options: 2 to 4 short answers, ready to click (\"Yes\"/\"No\" when that is enough), with recommended=true on the one you would pick. options=[] if the answer can only be free text.");
 
   // Vu par l'utilisateur ou par une autre machine : une copie part dans la discussion. Entre voisins, le chemin suffit.
   const shown = targets.some((t) => t === "user" || t.startsWith("user@") || all.find((a) => a.name === t)?.remote);
@@ -165,12 +171,12 @@ server.registerTool("drah_send", {
   const states = msg.to.filter((t) => t !== "user").map((t) => {
     const a = all.find((x) => x.name === t);
     if (!a || a.status === "idle") return null;
-    const hint = { busy: " — il le traitera à la fin de sa tâche en cours", offline: " — livré à sa prochaine session" }[a.status] || "";
-    return `${t} : ${store.statusText(a)}${hint}`;
+    const hint = { busy: " — they will handle it at the end of their current task", offline: " — delivered at their next session" }[a.status] || "";
+    return `${t}: ${store.statusText(a)}${hint}`;
   }).filter(Boolean);
   const note = states.length ? `\n${states.join("\n")}` : "";
   const reachable = msg.to.filter((t) => all.find((x) => x.name === t)?.online);
-  if (!wait_seconds || !reachable.length) return text(`Envoyé #${msg.id} → ${msg.to.join(", ")}.${note}`);
+  if (!wait_seconds || !reachable.length) return text(`Sent #${msg.id} → ${msg.to.join(", ")}.${note}`);
 
   waiting.add(msg.id);
   const deadline = Date.now() + wait_seconds * 1000;
@@ -180,11 +186,14 @@ server.registerTool("drah_send", {
       const replies = store.unread(ME).filter((m) => m.reply_to === msg.id);
       if (replies.length) {
         store.markRead(ME, replies.map((m) => m.id));
-        return text(`Envoyé #${msg.id}. Réponse(s) :\n\n${replies.map(store.fmt).join("\n\n")}`);
+        return text(`Sent #${msg.id}. Answer(s):
+
+${replies.map(store.fmt).join("\n\n")}`);
       }
     }
   } finally { waiting.delete(msg.id); }
-  return text(`Envoyé #${msg.id}.${note}\nPas de réponse en ${wait_seconds}s : elle t'arrivera automatiquement.`);
+  return text(`Sent #${msg.id}.${note}
+No answer within ${wait_seconds}s: it will reach you automatically.`);
 });
 
 server.registerTool("drah_ask", {
@@ -194,14 +203,15 @@ server.registerTool("drah_ask", {
     question: z.string().describe("Precise, self-contained question"),
   },
 }, async ({ to, question }) => {
-  if (!store.agent(to)) return fail(`Agent inconnu : ${to}. Agents connus : ${store.agents().map((a) => a.name).join(", ")}`);
-  if (project() && store.loopGuard(project())) return fail("Garde-fou : plus de 60 messages entre agents depuis la dernière intervention de l'utilisateur (10 min). Arrête et demande à l'utilisateur s'il faut continuer.");
+  if (!store.agent(to)) return fail(`Unknown agent: ${to}. Known agents: ${store.agents().map((a) => a.name).join(", ")}`);
+  if (project() && store.loopGuard(project())) return fail("Guard rail: more than 60 messages between agents since the user last stepped in (10 min). Stop and ask the user whether to go on.");
   asking.add(to); // sa réponse revient ici : ne pas la livrer une deuxième fois par channel
   try {
     await ensureDaemon();
     const r = await hub("/internal/ask", { from: ME, to, question, project: project() }, 200_000);
-    return text(r.answer ? `${to} répond :\n${r.answer}` : `${to} n'a pas pu répondre tout de suite. ${r.note || "La question lui a été envoyée : sa réponse t'arrivera comme un message."}`);
-  } catch (e) { return fail(`Question non transmise : ${e.message}`); } finally { asking.delete(to); }
+    return text(r.answer ? `${to} answers:
+${r.answer}` : `${to} couldn't answer right away. ${r.note || "The question was sent: the answer will reach you as a message."}`);
+  } catch (e) { return fail(`Question not delivered: ${e.message}`); } finally { asking.delete(to); }
 });
 
 server.registerTool("drah_vote", {
@@ -216,12 +226,12 @@ server.registerTool("drah_vote", {
   },
 }, async ({ question, options, voters, id, choice, why }) => {
   const p = project();
-  if (!p) return fail("Rejoins d'abord un projet (drah_profile project=...).");
+  if (!p) return fail("Join a project first (drah_profile project=...).");
   try {
-    if (id) { votes.cast({ from: ME, id, choice, why }); return text("Voix enregistrée. Reprends ton travail : le résultat t'arrivera avec ton prochain message."); }
-    if (store.loopGuard(p)) return fail("Garde-fou : trop de messages entre agents depuis la dernière intervention de l'utilisateur. Tranche toi-même ou demande-lui.");
+    if (id) { votes.cast({ from: ME, id, choice, why }); return text("Vote recorded. Resume your work: the result will come with your next message."); }
+    if (store.loopGuard(p)) return fail("Guard rail: too many messages between agents since the user last stepped in. Decide yourself or ask them.");
     const v = votes.open({ from: ME, project: p, question, options, voters });
-    return text(`Vote #${v.id} ouvert (${v.to.join(", ")}), 10 minutes au plus. Le résultat te réveillera : continue ce qui n'en dépend pas, ou termine ton tour.`);
+    return text(`Vote #${v.id} is open (${v.to.join(", ")}), 10 minutes at most. The result will wake you: go on with what doesn't depend on it, or end your turn.`);
   } catch (e) { return fail(e.message); }
 });
 
@@ -236,9 +246,9 @@ server.registerTool("drah_show", {
   },
 }, async ({ page, caption, width, height, private: mine }) => {
   try {
-    const url = localUrl(page, CWD), file = await capture(url, { width, height, name: `ecran-${ME}` });
-    if (!mine) store.send({ from: ME, to: ["user"], type: "info", text: caption || `Capture de ${page}`, files: [file], project: project() });
-    return { content: [{ type: "text", text: mine ? "Capture (non publiée) :" : "Capture publiée dans la discussion :" }, { type: "image", data: fs.readFileSync(file).toString("base64"), mimeType: "image/png" }] };
+    const url = localUrl(page, CWD), file = await capture(url, { width, height, name: `screen-${ME}` });
+    if (!mine) store.send({ from: ME, to: ["user"], type: "info", text: caption || tr("Screenshot of {0}", page), files: [file], project: project() });
+    return { content: [{ type: "text", text: mine ? "Screenshot (not published):" : "Screenshot published in the chat:" }, { type: "image", data: fs.readFileSync(file).toString("base64"), mimeType: "image/png" }] };
   } catch (e) { return fail(e.message); }
 });
 
@@ -248,7 +258,7 @@ server.registerTool("drah_later", {
 }, async ({ minutes, text: body }) => {
   try {
     const r = later.add({ to: ME, by: ME, text: body, at: Date.now() + minutes * 60_000, project: project() });
-    return text(`Rappel programmé à ${new Date(r.at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}. Termine ton tour : il te réveillera.`);
+    return text(`Reminder set ${when(r.at)}. End your turn: it will wake you.`);
   } catch (e) { return fail(e.message); }
 });
 
@@ -258,10 +268,10 @@ if (HOSTED && !FORK) {
     description: "Internal: permission prompt handled by Drah Work. Do not call it yourself.",
     inputSchema: { tool_name: z.string(), input: z.any(), tool_use_id: z.string().optional() },
   }, async ({ tool_name, input }) => {
-    let decision = { behavior: "deny", message: "Drah Work injoignable : action refusée par sécurité." };
+    let decision = { behavior: "deny", message: "Drah Work can't be reached: action denied to be safe." };
     try {
       const r = await hub("/internal/approval", { agent: ME, tool_name, input }, 31 * 60_000);
-      decision = r.allow ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: r.message || "Refusé par l'utilisateur." };
+      decision = r.allow ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: r.message || "Denied by the user." };
     } catch { /* refus par défaut */ }
     return text(JSON.stringify(decision));
   });
@@ -277,7 +287,7 @@ server.registerTool("drah_inbox", {
   inputSchema: {},
 }, async () => {
   const msgs = store.unread(ME);
-  if (!msgs.length) return text("Aucun nouveau message.");
+  if (!msgs.length) return text("No new messages.");
   store.markRead(ME, msgs.map((m) => m.id));
   return text(store.formatDelivery(ME, msgs));
 });
@@ -287,7 +297,8 @@ server.registerTool("drah_team", {
   inputSchema: {},
 }, async () => {
   const m = me();
-  return text(`Toi : ${m.name} — ${[m.stack, m.role].filter(Boolean).join(" — ") || "profil vide (définis-le avec drah_profile)"}\n${rosterText()}${myTasksText()}`);
+  return text(`You: ${m.name} — ${[m.stack, m.role].filter(Boolean).join(" — ") || "empty profile (set it with drah_profile)"}
+${rosterText()}${myTasksText()}`);
 });
 
 server.registerTool("drah_agent", {
@@ -295,10 +306,18 @@ server.registerTool("drah_agent", {
   inputSchema: { name: z.string() },
 }, async ({ name }) => {
   const a = store.agent(name);
-  if (!a) return fail(`Agent inconnu : ${name}`);
-  const own = (a.skills || []).map((s) => `- ${s.name} : ${s.description}`).join("\n") || "(aucun)";
-  return text(`${a.name} — ${store.statusText(a)} · projet : ${a.project || "aucun"}\n${a.remote ? `machine : ${a.remote}` : `dossier : ${a.cwd}`}\nstack : ${a.stack || "?"}\nrôle : ${a.role || "?"}\n\n` +
-    `Skills propres à son projet :\n${own}\n\nSkills communs à tous les agents : ${globalSkills().map((s) => s.name).join(", ")}`);
+  if (!a) return fail(`Unknown agent: ${name}`);
+  const own = (a.skills || []).map((s) => `- ${s.name} : ${s.description}`).join("\n") || "(none)";
+  return text(`${a.name} — ${store.statusText(a)} · project: ${a.project || "none"}
+${a.remote ? `machine: ${a.remote}` : `folder: ${a.cwd}`}
+stack: ${a.stack || "?"}
+role: ${a.role || "?"}
+
+` +
+    `Skills specific to its project:
+${own}
+
+Skills shared by every agent: ${globalSkills().map((s) => s.name).join(", ")}`);
 });
 
 server.registerTool("drah_profile", {
@@ -314,7 +333,8 @@ server.registerTool("drah_profile", {
     else store.joinProject(p, CWD);
     teamSig = teamSignature();
   }
-  return text(`Profil mis à jour.\n${rosterText()}`);
+  return text(`Profile updated.
+${rosterText()}`);
 });
 
 server.registerTool("drah_history", {
@@ -329,7 +349,7 @@ server.registerTool("drah_history", {
   let msgs = store.allMessages().filter((m) => store.isTalk(m) && (p ? m.project === p : m.from === ME || m.to.includes(ME)));
   if (w) msgs = msgs.filter((m) => m.from === w || m.to.includes(w));
   if (search) msgs = msgs.filter((m) => m.text.toLowerCase().includes(search.toLowerCase()));
-  return text(msgs.slice(-limit).map(store.fmt).join("\n\n") || "Aucun message.");
+  return text(msgs.slice(-limit).map(store.fmt).join("\n\n") || "No messages.");
 });
 
 server.registerTool("drah_task", {
@@ -349,42 +369,43 @@ server.registerTool("drah_task", {
   },
 }, async ({ action, id, path: only, title, details, assignee, status, depends_on, contract, comment, all }) => {
   const p = project();
-  if (!p) return fail("Rejoins d'abord un projet (drah_profile project=...).");
+  if (!p) return fail("Join a project first (drah_profile project=...).");
   if (action === "list") {
     const list = store.tasks(p).filter((t) => all || t.status !== "done");
-    return text(list.length ? list.map((t) => `#${t.id} [${t.status}] ${t.title} — ${t.assignee} (par ${t.created_by})${t.depends_on?.length ? ` · attend ${t.depends_on.map((d) => `#${d}`).join(", ")}` : ""}${t.contract ? ` · contrat ${t.contract}` : ""}${t.details ? `\n  ${t.details}` : ""}`).join("\n") : "Aucune tâche ouverte.");
+    return text(list.length ? list.map((t) => `#${t.id} [${t.status}] ${t.title} — ${t.assignee} (by ${t.created_by})${t.depends_on?.length ? ` · waits for ${t.depends_on.map((d) => `#${d}`).join(", ")}` : ""}${t.contract ? ` · contract ${t.contract}` : ""}${t.details ? `\n  ${t.details}` : ""}`).join("\n") : "No open tasks.");
   }
   if (action === "add") {
-    if (!title) return fail("title requis.");
+    if (!title) return fail("title required.");
     const who = assignee || ME;
-    if (who !== ME && !store.agent(who)) return fail(`Agent inconnu : ${who}`);
+    if (who !== ME && !store.agent(who)) return fail(`Unknown agent: ${who}`);
     const t = store.addTask(p, { title, details, assignee: who, created_by: ME, depends_on: depends_on || [], contract });
     const waitingOn = store.announceTask(p, t, ME);
-    return text(`Tâche #${t.id} créée pour ${who}.${waitingOn.length ? ` Elle lui sera livrée quand ${waitingOn.map((d) => `#${d.id}`).join(", ")} sera terminée.` : ""}`);
+    return text(`Task #${t.id} created for ${who}.${waitingOn.length ? ` It will be delivered to them once ${waitingOn.map((d) => `#${d.id}`).join(", ")} is done.` : ""}`);
   }
-  if (!id) return fail("id requis.");
+  if (!id) return fail("id required.");
   if (action === "diff") {
     try { await ensureDaemon(); return text(diffText(await hub(`/api/diff?project=${encodeURIComponent(p)}&id=${id}`, undefined, 30_000), only)); } catch (e) { return fail(e.message); }
   }
   const patch = Object.fromEntries(Object.entries({ title, details, assignee, status, depends_on, contract, comment }).filter(([, v]) => v !== undefined));
-  if (assignee && assignee !== ME && !store.agent(assignee)) return fail(`Agent inconnu : ${assignee}`);
+  if (assignee && assignee !== ME && !store.agent(assignee)) return fail(`Unknown agent: ${assignee}`);
   const r = store.changeTask(p, id, patch, ME);
-  if (!r) return fail(`Tâche #${id} introuvable.`);
+  if (!r) return fail(`Task #${id} not found.`);
   const { task: t, unblocked } = r;
-  if (r.reviewing) return text(`Tâche #${id} en relecture automatique. N'attends pas : les corrections éventuelles t'arriveront comme un message, et elle passera seule en « done » si tout va bien.`);
-  const extra = unblocked.length ? ` Débloquées et annoncées : ${unblocked.map((u) => `#${u.id} (${u.assignee})`).join(", ")}.` : "";
+  if (r.reviewing) return text(`Task #${id} is under automatic review. Don't wait: any fixes will reach you as a message, and it moves to “done” on its own if everything is fine.`);
+  const extra = unblocked.length ? ` Unblocked and announced: ${unblocked.map((u) => `#${u.id} (${u.assignee})`).join(", ")}.` : "";
   if (t.status === "done" && status === "done" && t.created_by && t.created_by !== ME && t.created_by !== "user" && !store.agent(t.created_by)?.lead)
-    return text(`Tâche #${id} terminée.${extra} Préviens ${t.created_by} (drah_send type done) avec ce qui a été fait et comment le vérifier.`);
-  return text(`Tâche #${id} mise à jour.${extra}`);
+    return text(`Task #${id} done.${extra} Tell ${t.created_by} (drah_send type done) what was done and how to check it.`);
+  return text(`Task #${id} updated.${extra}`);
 });
 
 // Modifications d'une tâche, coupées : la liste des fichiers d'abord, puis le code dans la limite de ce qui se lit bien.
 function diffText(d, only) {
   if (d.error) return d.error;
   const files = (d.files || []).filter((f) => !only || f.path === only || f.path.endsWith(`/${only}`));
-  if (!files.length) return only ? `Aucune modification dans « ${only} ». Fichiers modifiés : ${(d.files || []).map((f) => f.path).join(", ") || "aucun"}` : "Aucune modification.";
+  if (!files.length) return only ? `No change in “${only}”. Changed files: ${(d.files || []).map((f) => f.path).join(", ") || "none"}` : "No change.";
   let left = 14_000;
-  const body = files.filter((f) => f.patch && !f.generated).map((f) => { if (left <= 0) return null; const t = f.patch.slice(0, left); left -= t.length; return `--- ${f.path}\n${t}${t.length < f.patch.length ? "\n… (coupé : demande ce fichier seul avec path)" : ""}`; }).filter(Boolean);
+  const body = files.filter((f) => f.patch && !f.generated).map((f) => { if (left <= 0) return null; const t = f.patch.slice(0, left); left -= t.length; return `--- ${f.path}\n${t}${t.length < f.patch.length ? `
+… (cut: ask for this file alone with path)` : ""}`; }).filter(Boolean);
   return `${files.map((f) => `${f.path} (+${f.add} -${f.del})`).join("\n")}\n\n${body.join("\n\n")}`;
 }
 
@@ -399,18 +420,18 @@ server.registerTool("drah_note", {
   const p = project();
   if (action === "list") {
     const l = store.noteList(p);
-    return text(l.length ? l.map((n) => `- ${n.key}${n.by ? ` (par ${n.by})` : ""}, ${n.updated}`).join("\n") : "Aucune note.");
+    return text(l.length ? l.map((n) => `- ${n.key}${n.by ? ` (by ${n.by})` : ""}, ${n.updated}`).join("\n") : "No notes.");
   }
-  if (!key) return fail("key requis.");
+  if (!key) return fail("key required.");
   if (store.slug(key) === "decisions" && store.noteGet(p, key) === null) {
-    if (action === "set") return fail("Cette note est tenue automatiquement (votes et réponses de l'utilisateur).");
-    return text(votes.decisions(p).slice(0, 40).map((d) => `- ${d.ts.slice(0, 10)} · ${d.question.split("\n")[0].slice(0, 200)} → ${d.answer} (${d.by === "user" ? "l'utilisateur" : d.by})`).join("\n") || "Aucune décision pour l'instant.");
+    if (action === "set") return fail("This note is kept automatically (votes and the user's answers).");
+    return text(votes.decisions(p).slice(0, 40).map((d) => `- ${d.ts.slice(0, 10)} · ${d.question.split("\n")[0].slice(0, 200)} → ${d.answer} (${d.by === "user" ? "the user" : d.by})`).join("\n") || "No decisions yet.");
   }
-  if (action === "get") return text(store.noteGet(p, key) ?? `Note « ${key} » introuvable.`);
-  if (content === undefined) return fail("content requis pour set.");
+  if (action === "get") return text(store.noteGet(p, key) ?? `Note “${key}” not found.`);
+  if (content === undefined) return fail("content required for set.");
   const k = store.noteSet(p, key, content, ME);
   const told = store.notifyContractChange(p, k, ME);
-  return text(`Note « ${k} » v${store.noteVersion(p, k)} enregistrée.${told.length ? ` Prévenus automatiquement : ${told.join(", ")}.` : ""}`);
+  return text(`Note “${k}” v${store.noteVersion(p, k)} saved.${told.length ? ` Notified automatically: ${told.join(", ")}.` : ""}`);
 });
 
 // ---------- Push par channel (sessions lancées avec `drah`) ----------
@@ -446,7 +467,8 @@ async function watchTeam() {
   if (!isOwner()) return; // une session passive garde la mise à jour pour quand elle reprendra la main
   const sig = teamSignature();
   if (teamSig !== null && sig !== teamSig && CHANNELS) {
-    try { await push(`Mise à jour de l'équipe.\n${rosterText()}`, { from: store.SYSTEM, type: "team" }); } catch { return; }
+    try { await push(`Team update.
+${rosterText()}`, { from: store.SYSTEM, type: "team" }); } catch { return; }
   }
   teamSig = sig;
 }

@@ -12,15 +12,16 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { HubState, Option } from "@/lib/api";
 import { objects } from "@/office/rooms";
+import { LOCALE, tr } from "@/lib/i18n";
 
 export const toast = (text: string, tone: "info" | "error" = "info", undo?: () => void) =>
-  (tone === "error" ? sonner.error(text) : sonner.success(text, undo && { action: { label: "Annuler", onClick: undo }, duration: 5000 }));
+  (tone === "error" ? sonner.error(text) : sonner.success(text, undo && { action: { label: tr("Undo"), onClick: undo }, duration: 5000 }));
 export async function run<T>(p: Promise<T>, ok?: string): Promise<T | undefined> {
   try { const r = await p; if (ok) toast(ok); return r; } catch (e) { toast((e as Error).message, "error"); return undefined; }
 }
-export const copy = (text: string, ok = "Copié.") => navigator.clipboard.writeText(text).then(() => toast(ok), () => toast("Copie refusée par le navigateur.", "error"));
+export const copy = (text: string, ok = tr("Copied.")) => navigator.clipboard.writeText(text).then(() => toast(ok), () => toast(tr("The browser refused to copy."), "error"));
 
-export const Code = ({ text, className }: { text: string; className?: string }) => <div className={cn("flex items-center gap-2 rounded-lg bg-muted py-1 pr-1 pl-3", className)}><code className="w-0 flex-1 truncate font-mono text-[12.5px]" title={text}>{text}</code><Button type="button" size="icon-sm" variant="ghost" aria-label="Copier" onClick={() => copy(text, "Commande copiée.")}><Copy /></Button></div>;
+export const Code = ({ text, className }: { text: string; className?: string }) => <div className={cn("flex items-center gap-2 rounded-lg bg-muted py-1 pr-1 pl-3", className)}><code className="w-0 flex-1 truncate font-mono text-[12.5px]" title={text}>{text}</code><Button type="button" size="icon-sm" variant="ghost" aria-label={tr("Copy")} onClick={() => copy(text, tr("Command copied."))}><Copy /></Button></div>;
 
 export const Key = ({ children, className }: { children: ReactNode; className?: string }) => <kbd className={cn("key", className)}>{children}</kbd>;
 export const Keys = ({ keys, className }: { keys: string; className?: string }) => <span className={cn("inline-flex gap-1", className)}>{keys.split(" ").map((k) => <Key key={k}>{k}</Key>)}</span>;
@@ -49,7 +50,7 @@ export function ConfirmHost() {
           <AlertDialogDescription>{cur?.a.description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Annuler</AlertDialogCancel>
+          <AlertDialogCancel>{tr("Cancel")}</AlertDialogCancel>
           <AlertDialogAction variant={cur?.a.destructive ? "destructive" : "default"} onClick={() => close(true)}>{cur?.a.action}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -74,7 +75,7 @@ export function Pick({ id, value, onChange, options, placeholder, disabled, labe
     <Select value={value || (empty ? NONE : "")} onValueChange={(v) => onChange(v === NONE ? "" : v)} disabled={disabled}>
       <SelectTrigger id={id} className="w-full" aria-label={label}><SelectValue placeholder={placeholder} /></SelectTrigger>
       <SelectContent position="popper">
-        {all.map((o) => <SelectItem key={o.id} value={o.id || NONE} disabled={o.installed === false}>{o.label}{o.installed === false && " (non installé)"}</SelectItem>)}
+        {all.map((o) => <SelectItem key={o.id} value={o.id || NONE} disabled={o.installed === false}>{o.label}{o.installed === false && tr(" (not installed)")}</SelectItem>)}
       </SelectContent>
     </Select>
   );
@@ -96,10 +97,10 @@ export function Choose<T extends string>({ label, value, onChange, options, size
     </ToggleGroup>
   );
 }
-export const contextOptions = (limits: number[] = [0]): Option[] => limits.map((n) => ({ id: n ? String(n) : "", label: n ? `${n.toLocaleString("fr-FR")} tokens` : "Automatique" }));
+export const contextOptions = (limits: number[] = [0]): Option[] => limits.map((n) => ({ id: n ? String(n) : "", label: n ? `${n.toLocaleString(LOCALE)} tokens` : tr("Automatic") }));
 
 // Seul Claude peut demander un accord en route : pour les autres, ce choix fixe d'avance ce qu'ils peuvent faire.
-const ALONE: Record<string, string> = { plan: "Il lit et propose, il ne modifie rien.", default: "Il ne modifie rien : cet abonnement ne lui permet pas de te demander un accord en route.", acceptEdits: "Il modifie les fichiers. Ce qui demanderait un accord lui est refusé.", auto: "Il modifie les fichiers et lance des commandes sans te demander.", bypassPermissions: "Aucune limite : il peut tout faire sur cet ordinateur." };
+const ALONE: Record<string, string> = { plan: tr("It reads and suggests, it changes nothing."), default: tr("It changes nothing: with this plan it can't ask for your go-ahead along the way."), acceptEdits: tr("It edits files. Anything that would need your go-ahead is denied."), auto: tr("It edits files and runs commands without asking you."), bypassPermissions: tr("No limits: it can do anything on this computer.") };
 export const modeHint = (hub: HubState | null, mode = "", claude = true) => (claude ? hub?.permissionModes.find((m) => m.id === mode)?.hint : ALONE[mode]);
 
 // ---------- Objets du décor, réutilisés dans l'interface ----------

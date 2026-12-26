@@ -83,7 +83,7 @@ await assert.rejects(call("/api/tasks/back", { project: P, id: t1.id }), /Choisi
 store.markRead(api, store.unread(api).map((m) => m.id));
 await call("/api/tasks/back", { project: P, id: t1.id, findings: [1], remarks: [{ file: "été neuf.js", line: 1, text: "Renomme ce fichier" }], comment: "Reste simple." });
 [msg] = inbox(api);
-for (const s of ["`a.js:2` : Total faux", "Deux articles à 10", "`été neuf.js:1` : Renomme ce fichier", "Reste simple.", `id=${t1.id}, status="review"`]) assert.ok(msg.text.includes(s), `absent du renvoi : ${s}`);
+for (const s of ["`a.js:2` — Total faux", "Deux articles à 10", "`été neuf.js:1` — Renomme ce fichier", "Reste simple.", `id=${t1.id}, status="review"`]) assert.ok(msg.text.includes(s), `absent du renvoi : ${s}`);
 assert.equal(get(t1).status, "doing");
 write(API, "a.js", "un\nDEUX\ntrois\nquatre\n");
 r = store.changeTask(P, t1.id, { status: "done", comment: "Somme corrigée." }, api);

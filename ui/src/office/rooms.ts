@@ -1,5 +1,6 @@
 // Les ambiances : un étage en coupe, son décor et la vue par la fenêtre.
 import { bake, css, dark, mix, rgb, seeded, sheet, type Palette, type RGB, type Sprite } from "./pixels";
+import { tr } from "@/lib/i18n";
 
 export type MoodId = "atelier" | "serre" | "nuit" | "littoral" | "chalet" | "station";
 type View = "ville" | "foret" | "pluie" | "mer" | "neige" | "espace";
@@ -12,12 +13,12 @@ const m = (id: MoodId, label: string, hue: number, view: View, night: number, c:
   return { id, label, hue, view, night, wall, wall2, low, trim, floor, floor2, slab, wood, metal, lamp, sofa, frame };
 };
 export const MOODS: Record<MoodId, Mood> = {
-  atelier: m("atelier", "Atelier", 262, "ville", 0, "#c98672 #bd7764 #b56f5d #7c4a48 #d9a86f #c79358 #3c3550 #e3b67c #4d5575 #ffd98a #3f6bb0 #343a58"),
-  serre: m("serre", "Serre", 155, "foret", 0, "#a9cdb8 #9ac2ab #6f9a80 #3f6b55 #cf9468 #be8156 #2f4a40 #dcb581 #3f6b5b #fff0b0 #d98a5c #2f5a4a"),
-  nuit: m("nuit", "Nuit", 300, "pluie", 1, "#3f3766 #393160 #332b58 #251f44 #54477c #4a3e70 #1a1633 #7d6a9e #5b5686 #ff9ad5 #7a4fb0 #241d44"),
-  littoral: m("littoral", "Littoral", 215, "mer", 0, "#e6eff0 #d9e6e8 #8fc0cb #4f8da0 #e2c79d #d5b688 #34566a #ecd2a4 #5c8ea0 #fff1c4 #e07f6a #ffffff"),
-  chalet: m("chalet", "Chalet", 45, "neige", 0.45, "#a06a45 #94603d #80502f #5c3822 #8a5a3a #7c4f31 #38241c #c08a56 #6a5a55 #ffc46b #b8403c #5c3822"),
-  station: m("station", "Station", 235, "espace", 0.35, "#b9c2d0 #aeb8c8 #8d99ae #5e6a82 #7f8aa0 #747f96 #2b3247 #cfd6e2 #5e6a82 #a8f0ff #ef8a4b #4a556e"),
+  atelier: m("atelier", tr("Workshop"), 262, "ville", 0, "#c98672 #bd7764 #b56f5d #7c4a48 #d9a86f #c79358 #3c3550 #e3b67c #4d5575 #ffd98a #3f6bb0 #343a58"),
+  serre: m("serre", tr("Greenhouse"), 155, "foret", 0, "#a9cdb8 #9ac2ab #6f9a80 #3f6b55 #cf9468 #be8156 #2f4a40 #dcb581 #3f6b5b #fff0b0 #d98a5c #2f5a4a"),
+  nuit: m("nuit", tr("Night"), 300, "pluie", 1, "#3f3766 #393160 #332b58 #251f44 #54477c #4a3e70 #1a1633 #7d6a9e #5b5686 #ff9ad5 #7a4fb0 #241d44"),
+  littoral: m("littoral", tr("Seaside"), 215, "mer", 0, "#e6eff0 #d9e6e8 #8fc0cb #4f8da0 #e2c79d #d5b688 #34566a #ecd2a4 #5c8ea0 #fff1c4 #e07f6a #ffffff"),
+  chalet: m("chalet", tr("Chalet"), 45, "neige", 0.45, "#a06a45 #94603d #80502f #5c3822 #8a5a3a #7c4f31 #38241c #c08a56 #6a5a55 #ffc46b #b8403c #5c3822"),
+  station: m("station", tr("Station"), 235, "espace", 0.35, "#b9c2d0 #aeb8c8 #8d99ae #5e6a82 #7f8aa0 #747f96 #2b3247 #cfd6e2 #5e6a82 #a8f0ff #ef8a4b #4a556e"),
 };
 
 export const H = 80, WALL = 56, BACK = 62, FRONT = 73;
@@ -71,7 +72,7 @@ export function paintView(c: Ctx, mood: Mood, w: number, top: number, h: number,
   sky.forEach((k, i) => box(c, 0, top + (h * i) / 3, w, h / 3 + 1, k));
   for (let i = 1; i < 3; i++) for (let x = (i % 2) * 2; x < w; x += 4) box(c, x, top + (h * i) / 3 - 1, 2, 1, sky[i]);
   if (night > 0.6) {
-    const r = seeded("étoiles");
+    const r = seeded("stars");
     for (let i = 0; i < w / 9; i++) { const x = r() * w, y = top + r() * h * 0.7, on = Math.sin(t / 700 + i * 1.7) > -0.6; box(c, x, y, 1, 1, WHITE, on ? 0.9 : 0.35); }
   }
   const base = top + h;

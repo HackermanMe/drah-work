@@ -4,8 +4,9 @@ import { crewOf, getStore } from "./api";
 import { getUi, hasModal, ui } from "./ui";
 import { acts } from "@/components/acts";
 import { answerLive } from "@/components/Cards";
+import { tr } from "@/lib/i18n";
 
-export type Group = "Agir" | "Aller à" | "Affichage";
+export type Group = "Do" | "Go to" | "Display";
 export interface Command { id: string; label: string; icon: LucideIcon; group: Group; keys?: string; slash?: string; hint?: string; words?: string; off?: boolean; hidden?: boolean; run: (rest: string) => void }
 
 const isDark = () => document.documentElement.classList.contains("dark");
@@ -15,35 +16,35 @@ const sheet = () => { const { hub, project } = getStore(), u = getUi(), crew = c
 export const commands = (): Command[] => {
   const { project, hub } = getStore(), crew = crewOf(hub, project), none = !project, alone = !crew.length;
   return [
-    { id: "write", group: "Agir", label: "Écrire un message", icon: MessageCircle, keys: "C", off: alone, run: () => ui.write({}) },
-    { id: "voice", group: "Agir", label: "Message vocal", icon: Mic, keys: "V", slash: "vocal", hint: "parler au lieu d'écrire", off: alone, run: () => ui.write({ voice: true }) },
-    { id: "task", group: "Agir", label: "Nouvelle tâche", icon: ListPlus, keys: "T", slash: "tâche", hint: "confier un travail précis", words: "confier donner travail", off: none, run: (rest) => ui.openTask(null, { title: rest }) },
-    { id: "problem", group: "Agir", label: "Sujet pour le chef", icon: Sparkles, keys: "S", slash: "sujet", hint: "il découpe et répartit", words: "confier problème demande chef d'équipe", off: none, run: () => ui.open("problem") },
-    { id: "agent", group: "Agir", label: "Installer un agent", icon: UserPlus, keys: "L", slash: "agent", hint: "un dossier, un agent", words: "lancer ajouter", run: () => ui.open("launch") },
-    { id: "note", group: "Agir", label: "Écrire un accord", icon: PenLine, slash: "accord", hint: "contrat ou note partagée", words: "contrat note", off: none, run: () => ui.openNote("") },
-    { id: "project", group: "Agir", label: "Ajouter un étage", icon: Building2, slash: "étage", hint: "nouveau projet", words: "projet créer", run: () => ui.open("project") },
-    { id: "waiting", group: "Agir", label: "Voir ce qui m'attend", icon: BellRing, keys: "A", words: "décisions questions autorisations", run: () => ui.tray(true) },
-    { id: "wake", group: "Agir", label: "Réveiller l'équipe", icon: Play, slash: "réveiller", off: alone, run: () => acts.team("start") },
-    { id: "sleep", group: "Agir", label: "Endormir l'équipe", icon: Moon, slash: "endormir", hint: "plus rien n'est dépensé", off: alone, run: () => acts.team("stop") },
-    { id: "stop", group: "Agir", label: "Interrompre les travaux", icon: Hand, slash: "stop", off: alone, run: () => acts.team("interrupt") },
-    { id: "chat", group: "Aller à", label: "Discussion", icon: MessagesSquare, keys: "Alt 1", run: () => ui.go("chat") },
-    { id: "board", group: "Aller à", label: "Tâches", icon: SquareKanban, keys: "Alt 2", words: "tableau kanban", run: () => ui.go("board") },
-    { id: "notes", group: "Aller à", label: "Accords", icon: FileText, keys: "Alt 3", words: "contrats décisions notes", run: () => ui.go("notes") },
-    { id: "journal", group: "Aller à", label: "Journal", icon: Activity, keys: "Alt 4", words: "activité", run: () => ui.go("journal") },
-    { id: "map", group: "Aller à", label: "Carte du projet", icon: Network, words: "mind map dépendances", off: none, run: () => ui.go("map") },
-    { id: "tower", group: "Aller à", label: "Tout l'immeuble", icon: Building2, keys: "I", words: "projets étages", run: () => ui.go("tower") },
-    { id: "guide", group: "Aller à", label: "Guide", icon: CircleQuestionMark, words: "aide comment", run: () => ui.go("guide") },
-    { id: "prev", group: "Aller à", label: "Étage précédent", icon: Building2, keys: "Alt ↑", hidden: true, run: () => step(-1) },
-    { id: "next", group: "Aller à", label: "Étage suivant", icon: Building2, keys: "Alt ↓", hidden: true, run: () => step(1) },
-    { id: "search", group: "Aller à", label: "Chercher dans la discussion", icon: Search, keys: "Ctrl F", words: "épinglés fichiers filtrer", off: none, run: () => { ui.go("chat"); ui.search(true); } },
-    { id: "sheet", group: "Affichage", label: "Fiche d'un agent", icon: UserRound, keys: "F", run: sheet },
-    { id: "floor", group: "Affichage", label: getUi().floor ? "Replier l'étage" : "Déplier l'étage", icon: PanelTop, keys: "Alt 0", run: ui.fold },
-    { id: "rail", group: "Affichage", label: "Colonne de gauche", icon: PanelLeft, keys: "Ctrl B", run: ui.rail },
-    { id: "mood", group: "Affichage", label: "Ambiance de l'étage", icon: Palette, words: "décor couleur nom consignes votes projet", off: none, run: () => ui.open("project-edit") },
-    { id: "theme", group: "Affichage", label: isDark() ? "Passer en clair" : "Passer en sombre", icon: isDark() ? Sun : MoonStar, words: "thème mode nuit jour", run: () => ui.theme(isDark() ? "light" : "dark") },
-    { id: "plans", group: "Affichage", label: "Mes abonnements", icon: Gauge, words: "claude chatgpt codex gemini antigravity outil quota limite pourcentage", run: () => ui.open("settings", "plans") },
-    { id: "settings", group: "Affichage", label: "Réglages", icon: Settings2, keys: "Ctrl ,", words: "téléphone telegram couleurs machines", run: () => ui.open("settings") },
-    { id: "keys", group: "Affichage", label: "Raccourcis clavier", icon: Keyboard, keys: "?", run: () => ui.open("keys") },
+    { id: "write", group: "Do", label: tr("Write a message"), icon: MessageCircle, keys: "C", off: alone, run: () => ui.write({}) },
+    { id: "voice", group: "Do", label: tr("Voice note"), icon: Mic, keys: "V", slash: tr("voice"), hint: tr("talk instead of typing"), off: alone, run: () => ui.write({ voice: true }) },
+    { id: "task", group: "Do", label: tr("New task"), icon: ListPlus, keys: "T", slash: tr("task"), hint: tr("hand over a precise job"), words: tr("assign give work"), off: none, run: (rest) => ui.openTask(null, { title: rest }) },
+    { id: "problem", group: "Do", label: tr("Topic for the team lead"), icon: Sparkles, keys: "S", slash: tr("topic"), hint: tr("it splits the work and hands it out"), words: tr("assign problem request team lead"), off: none, run: () => ui.open("problem") },
+    { id: "agent", group: "Do", label: tr("Set up an agent"), icon: UserPlus, keys: "L", slash: tr("agent"), hint: tr("one folder, one agent"), words: tr("launch add install"), run: () => ui.open("launch") },
+    { id: "note", group: "Do", label: tr("Write a contract"), icon: PenLine, slash: tr("contract"), hint: tr("contract or shared note"), words: tr("contract note agreement"), off: none, run: () => ui.openNote("") },
+    { id: "project", group: "Do", label: tr("Add a floor"), icon: Building2, slash: tr("floor"), hint: tr("new project"), words: tr("project create"), run: () => ui.open("project") },
+    { id: "waiting", group: "Do", label: tr("See what's waiting for me"), icon: BellRing, keys: "A", words: tr("decisions questions permissions"), run: () => ui.tray(true) },
+    { id: "wake", group: "Do", label: tr("Wake the team"), icon: Play, slash: tr("wake"), off: alone, run: () => acts.team("start") },
+    { id: "sleep", group: "Do", label: tr("Put the team to sleep"), icon: Moon, slash: tr("sleep"), hint: tr("nothing more is spent"), off: alone, run: () => acts.team("stop") },
+    { id: "stop", group: "Do", label: tr("Interrupt the work"), icon: Hand, slash: tr("stop"), off: alone, run: () => acts.team("interrupt") },
+    { id: "chat", group: "Go to", label: tr("Chat"), icon: MessagesSquare, keys: "Alt 1", run: () => ui.go("chat") },
+    { id: "board", group: "Go to", label: tr("Tasks"), icon: SquareKanban, keys: "Alt 2", words: tr("board kanban"), run: () => ui.go("board") },
+    { id: "notes", group: "Go to", label: tr("Contracts"), icon: FileText, keys: "Alt 3", words: tr("agreements decisions notes"), run: () => ui.go("notes") },
+    { id: "journal", group: "Go to", label: tr("Activity"), icon: Activity, keys: "Alt 4", words: tr("log journal"), run: () => ui.go("journal") },
+    { id: "map", group: "Go to", label: tr("Project map"), icon: Network, words: tr("mind map dependencies"), off: none, run: () => ui.go("map") },
+    { id: "tower", group: "Go to", label: tr("The whole building"), icon: Building2, keys: "I", words: tr("projects floors"), run: () => ui.go("tower") },
+    { id: "guide", group: "Go to", label: tr("Guide"), icon: CircleQuestionMark, words: tr("help how"), run: () => ui.go("guide") },
+    { id: "prev", group: "Go to", label: tr("Previous floor"), icon: Building2, keys: "Alt ↑", hidden: true, run: () => step(-1) },
+    { id: "next", group: "Go to", label: tr("Next floor"), icon: Building2, keys: "Alt ↓", hidden: true, run: () => step(1) },
+    { id: "search", group: "Go to", label: tr("Search the chat"), icon: Search, keys: "Ctrl F", words: tr("pinned files filter"), off: none, run: () => { ui.go("chat"); ui.search(true); } },
+    { id: "sheet", group: "Display", label: tr("Agent profile"), icon: UserRound, keys: "F", run: sheet },
+    { id: "floor", group: "Display", label: getUi().floor ? tr("Fold the floor away") : tr("Show the floor"), icon: PanelTop, keys: "Alt 0", run: ui.fold },
+    { id: "rail", group: "Display", label: tr("Left column"), icon: PanelLeft, keys: "Ctrl B", run: ui.rail },
+    { id: "mood", group: "Display", label: tr("Floor style"), icon: Palette, words: tr("decor color name instructions votes project"), off: none, run: () => ui.open("project-edit") },
+    { id: "theme", group: "Display", label: isDark() ? tr("Switch to light") : tr("Switch to dark"), icon: isDark() ? Sun : MoonStar, words: tr("theme mode night day"), run: () => ui.theme(isDark() ? "light" : "dark") },
+    { id: "plans", group: "Display", label: tr("My plans"), icon: Gauge, words: tr("claude chatgpt codex gemini antigravity tool quota limit percentage"), run: () => ui.open("settings", "plans") },
+    { id: "settings", group: "Display", label: tr("Settings"), icon: Settings2, keys: "Ctrl ,", words: tr("phone telegram colors computers language"), run: () => ui.open("settings") },
+    { id: "keys", group: "Display", label: tr("Keyboard shortcuts"), icon: Keyboard, keys: "?", run: () => ui.open("keys") },
   ];
 };
 

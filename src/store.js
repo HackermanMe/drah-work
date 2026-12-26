@@ -4,6 +4,7 @@ import path from "node:path";
 import * as scope from "./scope.js";
 import { DIR } from "./home.js";
 import { diff, snapshot, tally } from "./git.js";
+import { quoted, tr } from "./i18n.js";
 
 export { ATTACHMENTS, MAX_ATTACHMENT, saveAttachment, isAttachment, shareFile, shownName } from "./files.js";
 
@@ -34,11 +35,11 @@ export const readJson = (f, fallback) => {
     try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) {
       if (e.code === "ENOENT") return fallback;
       // Écriture atomique (rename) : un contenu invalide est définitif (coupure de courant…), réessayer bloquerait pour rien.
-      if (e instanceof SyntaxError) throw new Error(`Fichier corrompu : ${f}`);
+      if (e instanceof SyntaxError) throw new Error(tr("Corrupted file: {0}", f));
       sleep(5 + i * 5);
     }
   }
-  throw new Error(`Fichier illisible : ${f}`);
+  throw new Error(tr("Unreadable file: {0}", f));
 };
 // Lecture seule, relue uniquement si le fichier a changé : l'état de l'équipe est recalculé souvent, ses fichiers bougent peu.
 const seen = new Map();
@@ -60,7 +61,7 @@ const writeJson = (f, v) => {
     }
   }
   fs.rmSync(tmp, { force: true });
-  throw new Error(`Fichier verrouillé : ${f}`);
+  throw new Error(tr("Locked file: {0}", f));
 };
 
 // Lecture-modification-écriture sous verrou : deux processus ne s'écrasent pas leurs changements.
@@ -72,7 +73,7 @@ function withLock(file, fn) {
       if (e.code !== "EEXIST" && !BUSY.has(e.code)) throw e;
       // Verrou orphelin (processus tué) : récupéré après 5 s.
       try { if (Date.now() - fs.statSync(lock).mtimeMs > 5000) fs.rmSync(lock, { force: true }); } catch { /* déjà libéré */ }
-      if (Date.now() > deadline) throw new Error(`${path.basename(file)} verrouillé`);
+      if (Date.now() > deadline) throw new Error(tr("{0} is locked", path.basename(file)));
       sleep(5);
     }
   }
@@ -171,7 +172,7 @@ export function setState(name, state) {
 // Dossier ajouté depuis l'interface avant d'avoir été lancé : l'agent existe, hors ligne.
 export function registerFolder(cwd, preferredName = null) {
   const dir = path.resolve(cwd);
-  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`Dossier introuvable : ${dir}`);
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(tr("Folder not found: {0}", dir));
   const existing = agentByCwd(dir);
   if (existing) return existing.name;
   const name = preferredName && !agent(slug(preferredName)) ? slug(preferredName) : resolveName(dir);
@@ -341,8 +342,8 @@ export const isEmoji = (s) => EMOJI.test(s || "");
 // toggle : un deuxième clic retire la réaction (interface) ; sans lui, réagir deux fois ne fait rien (agents). off : la retire si elle y est (Telegram).
 export function react({ from, on, emoji, toggle = false, off = false, by = null }) {
   const all = allMessages(), m = all.find((x) => x.id === Number(on));
-  if (!m || !isTalk(m)) throw new Error("Message introuvable.");
-  if (!isEmoji(emoji)) throw new Error("Une réaction est un seul émoji.");
+  if (!m || !isTalk(m)) throw new Error(tr("Message not found."));
+  if (!isEmoji(emoji)) throw new Error(tr("A reaction is a single emoji."));
   const last = all.findLast((x) => x.type === "react" && x.on === m.id && x.from === from && x.text === emoji);
   const active = !!last && !last.off;
   if (active ? !toggle && !off : off) return last;
@@ -464,22 +465,29 @@ export function formatDelivery(name, msgs) {
   const body = msgs.filter((m) => m.type !== "react").map((m) => {
     // Réponse à une décision : la question est rappelée, un simple « Oui » se comprend même après un changement de session.
     const asked = m.from === "user" && m.reply_to ? allMessages().find((x) => x.id === m.reply_to && x.type === "help") : null;
-    const from = m.from === "user" ? (m.by ? `l'humain ${m.by}` : "l'utilisateur (humain)") : m.from;
-    const extra = [m.reply_to && `réponse à ton message #${m.reply_to}${asked ? ` « ${clip(asked.text.replace(/\s+/g, " "), 160)} »` : ""}`, m.skills?.length && `skills à utiliser : ${m.skills.join(", ")}`,
-      m.voice && "note vocale transcrite automatiquement : un mot peut être mal reconnu", m.via === "telegram" && "écrit depuis son téléphone : réponds court", m.files?.length && `fichiers joints (ouvre-les avec l'outil Read, les images s'affichent) : ${m.files.join(", ")}`,
-      m.to.length > 1 && `aussi envoyé à : ${m.to.filter((t) => t !== name).join(", ")}`]
-      .filter(Boolean).join(" ; ");
+    const from = m.from === "user" ? (m.by ? `the human ${m.by}` : "the user (human)") : m.from;
+    const extra = [m.reply_to && `in reply to your message #${m.reply_to}${asked ? ` “${clip(asked.text.replace(/\s+/g, " "), 160)}”` : ""}`, m.skills?.length && `skills to use: ${m.skills.join(", ")}`,
+      m.voice && "voice note transcribed automatically: a word may be wrong", m.via === "telegram" && "written from their phone: answer briefly", m.files?.length && `attached files (open them with the Read tool, images are displayed): ${m.files.join(", ")}`,
+      m.to.length > 1 && `also sent to: ${m.to.filter((t) => t !== name).join(", ")}`]
+      .filter(Boolean).join("; ");
     const urgent = m.btw && m.type === "question"
-      ? `\n→ Question rapide (/btw) qui bloque ${m.from} : réponds-lui TOUT DE SUITE avec drah_send(to="${m.from}", type="answer", reply_to=${m.id}), même si tu es en plein travail, puis reprends ta tâche. Si tu ne sais pas, dis-le.`
+      ? `
+→ Quick question (/btw) blocking ${m.from}: answer RIGHT NOW with drah_send(to="${m.from}", type="answer", reply_to=${m.id}), even in the middle of your work, then resume your task. If you don't know, say so.`
       : "";
-    if (m.type === "vote") return `Vote #${m.id} demandé par ${m.from} : ${m.text}\n${m.options.map((o, i) => `${i + 1}. ${o.label}${o.detail ? ` — ${o.detail}` : ""}${i ? "" : ` (choix de ${m.from})`}`).join("\n")}\n→ Vote maintenant avec drah_vote(id=${m.id}, choice=<numéro>, why="une phrase"), puis reprends ton travail.`;
-    return `Message #${m.id} de ${from} (${m.type}${extra ? ` ; ${extra}` : ""}) :\n${m.text}${urgent}`;
+    if (m.type === "vote") return `Vote #${m.id} asked by ${m.from}: ${m.text}
+${m.options.map((o, i) => `${i + 1}. ${o.label}${o.detail ? ` — ${o.detail}` : ""}${i ? "" : ` (${m.from}'s choice)`}`).join("\n")}
+→ Vote now with drah_vote(id=${m.id}, choice=<number>, why="one sentence"), then resume your work.`;
+    return `Message #${m.id} from ${from} (${m.type}${extra ? `; ${extra}` : ""}):
+${m.text}${urgent}`;
   }).join("\n\n");
   const reacts = reactionsText(msgs.filter((m) => m.type === "react"));
   // Contexte du groupe : désactivé par défaut (coûteux en tokens), DRAH_GROUP_CONTEXT=1 pour le réactiver.
   const ctx = process.env.DRAH_GROUP_CONTEXT === "1" ? groupContext(name, Math.max(...msgs.map((m) => m.id)), allMessages()) : [];
   const context = ctx.length
-    ? `\n\nEntre-temps dans le groupe (pour info, ne réponds pas sauf si ça te concerne) :\n${ctx.map((m) => `- ${m.from} → ${m.to.join(", ") || "?"} : ${clip(m.text.replace(/\s+/g, " "), 220)}`).join("\n")}`
+    ? `
+
+Meanwhile in the group (for information, don't answer unless it concerns you):
+${ctx.map((m) => `- ${m.from} → ${m.to.join(", ") || "?"}: ${clip(m.text.replace(/\s+/g, " "), 220)}`).join("\n")}`
     : "";
   return [body, reacts].filter(Boolean).join("\n\n") + context;
 }
@@ -489,7 +497,7 @@ function reactionsText(list) {
   const kept = list.filter((m, i) => !m.off && !list.slice(i + 1).some((x) => x.off && x.on === m.on && x.from === m.from && x.text === m.text));
   if (!kept.length) return "";
   const about = (id) => clip((allMessages().find((x) => x.id === id)?.text || "").replace(/\s+/g, " "), 60);
-  return `Réactions à tes messages (rien à répondre) : ${kept.map((m) => `${m.text} de ${m.from === "user" ? "l'utilisateur" : m.from} sur « ${about(m.on)} »`).join(" ; ")}`;
+  return `Reactions to your messages (nothing to answer): ${kept.map((m) => `${m.text} from ${m.from === "user" ? "the user" : m.from} on “${about(m.on)}”`).join("; ")}`;
 }
 
 // ---------- Tâches partagées par projet ----------
@@ -500,7 +508,7 @@ export const TASK_STATUSES = ["todo", "doing", "review", "blocked", "done"];
 export const tasks = (project) => readJson(tasksFile(project), []);
 // Pour quelqu'un qui lit, « #2483889 » devient le titre de la tâche ; s'il est déjà écrit derrière, il n'est pas répété.
 export const named = (text, project) => (!/#\d{5}/.test(text) ? text : tasks(project).filter((t) => text.includes(`#${t.id}`)).reduce((s, t) =>
-  s.replace(new RegExp(`#${t.id}\\b(?:(?: ?[:–—-] ?| « ?| \\(| )${t.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?: ?»|\\))?| « [^»]+ »)?`, "gi"), () => `« ${t.title} »`), text));
+  s.replace(new RegExp(`#${t.id}\\b(?:(?: ?[:–—-] ?| « ?| “| \\(| )${t.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?: ?»|”|\\))?| « [^»]+ »| “[^”]+”)?`, "gi"), () => quoted(t.title)), text));
 
 export function addTask(project, { title, details = "", assignee, created_by, depends_on = [], status = "todo", contract = null }) {
   const t = { id: Math.floor(nextId() / 1000) % 1e7, title, details, assignee, created_by, status, depends_on, contract: contract && slug(contract),
@@ -535,7 +543,7 @@ export function openDeps(project, t, all = tasks(project)) {
   return (t.depends_on || []).map((d) => all.find((x) => x.id === Number(d))).filter((d) => d && d.status !== "done");
 }
 
-const cardText = (project, t) => `tâche #${t.id} : ${t.title}${t.details ? `\n${t.details}` : ""}${t.contract ? `\n\n${contractText(project, t.contract)}` : ""}`;
+const cardText = (project, t) => tr("task #{0}: {1}{2}{3}", t.id, t.title, t.details ? `\n${t.details}` : "", t.contract ? `\n\n${contractText(project, t.contract)}` : "");
 
 // Dossier dans lequel la tâche est faite, s'il est sur cette machine.
 const workFolder = (t) => { const a = t.assignee && agent(t.assignee); return a && !a.remote && !a.lead ? a.cwd : null; };
@@ -550,19 +558,19 @@ export function announceTask(project, t, by) {
   if (waiting.length || !t.assignee || t.status === "done") return waiting;
   markStart(project, t);
   if (t.assignee !== by)
-    send({ from: by, to: [t.assignee], type: "request", auto: true, project, about: { task: t.id }, text: `Nouvelle ${cardText(project, t)}` });
+    send({ from: by, to: [t.assignee], type: "request", auto: true, project, about: { task: t.id }, text: tr("New {0}", cardText(project, t)) });
   return waiting;
 }
 
 // Une tâche vient d'être terminée (ou supprimée) : livre chaque tâche qui n'attendait plus qu'elle.
-export function notifyUnblocked(project, done, by, how = "terminée") {
+export function notifyUnblocked(project, done, by, how = tr("done")) {
   const all = tasks(project);
   const ready = all.filter((x) => ["todo", "blocked"].includes(x.status) && (x.depends_on || []).map(Number).includes(done.id) && !openDeps(project, x, all).length);
   for (const x of ready) {
     if (x.status === "blocked") updateTask(project, x.id, { status: "todo" });
     markStart(project, x);
     if (x.assignee && x.assignee !== by) send({ from: by, to: [x.assignee], type: "request", auto: true, project, about: { task: x.id, after: done.id },
-      text: `La tâche #${done.id} « ${done.title} » est ${how} : tu peux commencer ta ${cardText(project, x)}` });
+      text: tr("Task #{0} “{1}” is {2}: you can start your {3}", done.id, done.title, how, cardText(project, x)) });
   }
   return ready;
 }
@@ -683,9 +691,9 @@ export const noteVersion = (project, key) => readJson(path.join(notesDir(project
 // Contract-first : le contrat est joint tel quel (un appel d'outil de moins), coupé s'il est très long.
 export function contractText(project, key) {
   const c = noteGet(project, key);
-  if (c === null) return `Contrat « ${key} » : pas encore écrit.`;
+  if (c === null) return tr("Contract “{0}”: not written yet.", key);
   const v = noteVersion(project, key);
-  return `Contrat « ${slug(key)} » v${v} (fait foi ; s'il ne répond pas à ta question, demande puis fais compléter le contrat) :\n${c.length > 4000 ? `${c.slice(0, 4000)}…\n(suite : drah_note get ${slug(key)})` : c}`;
+  return tr("Contract “{0}” v{1} (this is the reference; if it doesn't answer your question, ask, then have it added to the contract):\n{2}", slug(key), v, c.length > 4000 ? `${c.slice(0, 4000)}…\n${tr("(more: drah_note get {0})", slug(key))}` : c);
 }
 
 // Un contrat a changé : prévient, sans LLM, l'agent de chaque tâche ouverte qui en dépend.
@@ -698,7 +706,7 @@ export function notifyContractChange(project, key, by) {
   // Seules les lignes modifiées sont envoyées quand c'est nettement plus court que le contrat entier.
   const full = contractText(project, k), d = noteDiff(project, k), patch = d?.from ? patchText(d.lines) : "";
   const short = patch && patch.length < full.length * 0.6;
-  send({ from: by || SYSTEM, to: who, type: "request", auto: true, project, about: { note: k, v: noteVersion(project, k) }, text: `Le contrat a changé. Adapte ton travail.\n\n${short ? `Contrat « ${k} » v${d.v}, lignes modifiées depuis la v${d.from} (en entier : drah_note get ${k}) :\n\`\`\`diff\n${patch}\n\`\`\`` : full}` });
+  send({ from: by || SYSTEM, to: who, type: "request", auto: true, project, about: { note: k, v: noteVersion(project, k) }, text: tr("The contract has changed. Adapt your work.\n\n{0}", short ? tr("Contract “{0}” v{1}, lines changed since v{2} (full text: drah_note get {3}):\n```diff\n{4}\n```", k, d.v, d.from, k, patch) : full) });
   return who;
 }
 
@@ -749,7 +757,7 @@ export function activity(name, limit = 200) {
 // ---------- Réglages de l'interface : valeurs par défaut des nouveaux agents, chef d'équipe, pause automatique ----------
 
 const SETTINGS = path.join(DIR, "settings.json");
-const DEFAULTS = { defaults: { model: "claude-sonnet-5-6", permissionMode: "auto", effort: "", autocompact: 0, light: false }, leadModel: "claude-opus-5-6", reviewModel: "claude-sonnet-5-6", idleMinutes: 0, awayOnly: false, me: { label: "", look: "", color: "" } };
+const DEFAULTS = { defaults: { model: "claude-sonnet-5-6", permissionMode: "auto", effort: "", autocompact: 0, light: false }, leadModel: "claude-opus-5-6", reviewModel: "claude-sonnet-5-6", language: "", idleMinutes: 0, awayOnly: false, me: { label: "", look: "", color: "" } };
 export function settings() {
   let s = {};
   try { s = readJson(SETTINGS, {}); } catch { /* fichier corrompu : valeurs par défaut */ }
@@ -764,16 +772,16 @@ export function saveSettings(patch) {
 // ---------- Affichage ----------
 
 export const fmt = (m) => {
-  const extra = [m.reply_to && `réponse à #${m.reply_to}`, m.skills?.length && `skills: ${m.skills.join(", ")}`,
-    m.files?.length && `fichiers: ${m.files.join(", ")}`].filter(Boolean).join(", ");
+  const extra = [m.reply_to && tr("reply to #{0}", m.reply_to), m.skills?.length && `skills: ${m.skills.join(", ")}`,
+    m.files?.length && tr("files: {0}", m.files.join(", "))].filter(Boolean).join(", ");
   return `[#${m.id}] ${m.from}${m.by ? ` (${m.by})` : ""} → ${(m.to || []).join(", ")} (${m.type}${extra ? `, ${extra}` : ""})\n${m.text}`;
 };
 
 export const statusText = (a) => ({
-  idle: "disponible",
-  starting: "démarre",
-  paused: "en pause (redémarre tout seul au prochain message)",
-  busy: `occupé${a.now ? ` : ${a.now}` : a.stateSince ? ` depuis ${Math.max(1, Math.round((Date.now() - a.stateSince) / 60000))} min` : ""}`,
-  disconnected: "session ouverte mais déconnectée de l'équipe (dans sa session : /mcp → drah → Reconnect)",
-  offline: "session fermée",
+  idle: tr("available"),
+  starting: tr("starting"),
+  paused: tr("paused (restarts on its own with the next message)"),
+  busy: a.now ? tr("busy: {0}", a.now) : a.stateSince ? tr("busy for {0} min", Math.max(1, Math.round((Date.now() - a.stateSince) / 60000))) : tr("busy"),
+  disconnected: tr("session open but disconnected from the team (in that session: /mcp → drah → Reconnect)"),
+  offline: tr("session closed"),
 }[a.status] || a.status);

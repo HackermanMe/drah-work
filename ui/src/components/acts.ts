@@ -1,8 +1,9 @@
 // Ce qu'on peut faire à un agent, une tâche, un accord ou un projet. Une seule définition, appelée par les menus, les fiches et le clavier.
 import { actions, getStore, selectProject, type Agent, type Task } from "@/lib/api";
-import { displayName, engineName, isActive, isPaused, plural, projectLabel } from "@/lib/util";
+import { displayName, engineName, isActive, isPaused, projectLabel } from "@/lib/util";
 import { ui } from "@/lib/ui";
 import { confirmAction, run, toast } from "./shared";
+import { tr, trn } from "@/lib/i18n";
 
 const control = (a: Agent, action: string, ok?: string, extra = {}) => run(actions.control(a.name, action, extra), ok);
 export const isLocal = (a: Agent) => !a.remote;
@@ -11,47 +12,47 @@ export const inTerminal = (a: Agent) => isLocal(a) && !a.hosted && a.status !== 
 
 export const acts = {
   wake: async (a: Agent) => {
-    if (!a.hosted && !(await confirmAction({ title: `Faire venir ${displayName(a.name)} ici ?`, description: "Il repart d'une session neuve dans son dossier, avec ses messages, ses tâches et les accords, mais sans l'historique de son terminal.", action: "Le faire venir" }))) return;
+    if (!a.hosted && !(await confirmAction({ title: tr("Bring {0} in here?", displayName(a.name)), description: tr("It starts a fresh session in its folder, with its messages, its tasks and the contracts, but without the history of its terminal."), action: tr("Bring it in") }))) return;
     control(a, "start");
   },
   sleep: (a: Agent) => control(a, "stop"),
-  interrupt: (a: Agent) => control(a, "interrupt", `${displayName(a.name)} s'arrête.`),
-  restart: (a: Agent) => control(a, "restart", `${displayName(a.name)} redémarre.`),
+  interrupt: (a: Agent) => control(a, "interrupt", tr("{0} is stopping.", displayName(a.name))),
+  restart: (a: Agent) => control(a, "restart", tr("{0} is restarting.", displayName(a.name))),
   fresh: async (a: Agent) => {
-    if (await confirmAction({ title: `Vider la mémoire de ${displayName(a.name)} ?`, description: "Il oublie sa conversation et repart léger. Son dossier, ses tâches, les accords et la discussion ne changent pas.", action: "Vider sa mémoire" })) control(a, "new-session", "Mémoire vidée.");
+    if (await confirmAction({ title: tr("Clear {0}'s memory?", displayName(a.name)), description: tr("It forgets its conversation and starts light. Its folder, its tasks, the contracts and the chat don't change."), action: tr("Clear its memory") })) control(a, "new-session", tr("Memory cleared."));
   },
   // Chaque abonnement garde sa conversation avec lui : on peut revenir en arrière sans rien perdre.
   engine: async (a: Agent, id: string) => {
     const from = a.engine || "claude";
     if (id === from || !(await run(actions.setEngine(a.name, id).then(() => true)))) return;
-    toast(`${displayName(a.name)} continue sur ${engineName(id)}, avec ses tâches et ses derniers messages.`, "info", () => run(actions.setEngine(a.name, from), `${displayName(a.name)} revient sur ${engineName(from)}.`));
+    toast(tr("{0} goes on with {1}, with its tasks and its latest messages.", displayName(a.name), engineName(id)), "info", () => run(actions.setEngine(a.name, from), tr("{0} is back on {1}.", displayName(a.name), engineName(from))));
   },
-  open: (a: Agent, how: "vscode" | "explorer" | "terminal") => run(actions.control(a.name, "open", { how }), how === "vscode" ? "VS Code s'ouvre." : how === "explorer" ? "Dossier ouvert." : "Le terminal prend la main."),
-  move: (a: Agent, project: string | null) => run(actions.member(a.name, project), project ? `${displayName(a.name)} rejoint ${projectLabel(project)}.` : `${displayName(a.name)} quitte l'étage.`),
+  open: (a: Agent, how: "vscode" | "explorer" | "terminal") => run(actions.control(a.name, "open", { how }), how === "vscode" ? tr("VS Code is opening.") : how === "explorer" ? tr("Folder opened.") : tr("The terminal takes over.")),
+  move: (a: Agent, project: string | null) => run(actions.member(a.name, project), project ? tr("{0} joins {1}.", displayName(a.name), projectLabel(project)) : tr("{0} leaves the floor.", displayName(a.name))),
   forget: async (a: Agent) => {
-    if (!(await confirmAction({ title: `Retirer ${displayName(a.name)} ?`, description: "Il s'arrête et disparaît de Drah Work avec ses réglages. Son dossier et son code ne sont pas touchés.", action: "Retirer", destructive: true }))) return;
-    if (await control(a, "forget", `${displayName(a.name)} est retiré.`)) ui.closeAgent();
+    if (!(await confirmAction({ title: tr("Remove {0}?", displayName(a.name)), description: tr("It stops and disappears from Drah Work with its settings. Its folder and its code are left alone."), action: tr("Remove"), destructive: true }))) return;
+    if (await control(a, "forget", tr("{0} is removed.", displayName(a.name)))) ui.closeAgent();
   },
   // La bonne action du moment : arrêter celui qui travaille, réveiller celui qui dort, endormir celui qui attend.
   main: (a: Agent) => (isActive(a) ? acts.interrupt(a) : isPaused(a) ? acts.wake(a) : acts.sleep(a)),
-  team: (action: "start" | "stop" | "interrupt", project = getStore().project) => run(actions.team(action, project), { start: "L'équipe se réveille.", stop: "L'équipe s'endort.", interrupt: "Travaux en cours interrompus." }[action]),
+  team: (action: "start" | "stop" | "interrupt", project = getStore().project) => run(actions.team(action, project), { start: tr("The team is waking up."), stop: tr("The team is going to sleep."), interrupt: tr("Current work interrupted.") }[action]),
 
-  nudge: (t: Task) => run(actions.send({ to: [t.assignee], text: `Reprends la tâche #${t.id} « ${t.title} » là où tu en étais, puis mets-la à jour.` }), `${displayName(t.assignee)} est relancé.`),
-  give: (t: Task, to: string) => (to === t.assignee ? undefined : run(actions.updateTask(t.id, { assignee: to }), `« ${t.title} » passe à ${displayName(to)}.`)),
+  nudge: (t: Task) => run(actions.send({ to: [t.assignee], text: tr("Resume the task #{0} “{1}” where you left off, then update it.", t.id, t.title) }), tr("{0} gets a reminder.", displayName(t.assignee))),
+  give: (t: Task, to: string) => (to === t.assignee ? undefined : run(actions.updateTask(t.id, { assignee: to }), tr("“{0}” goes to {1}.", t.title, displayName(to)))),
   // Un statut se change d'un geste, il doit aussi s'annuler d'un geste.
-  status: async (t: Task, status: Task["status"], label: string) => { const before = t.status; if (status !== before && (await run(actions.updateTask(t.id, { status }).then(() => true)))) toast(`« ${t.title} » : ${label.toLowerCase()}.`, "info", () => run(actions.updateTask(t.id, { status: before }))); },
+  status: async (t: Task, status: Task["status"], label: string) => { const before = t.status; if (status !== before && (await run(actions.updateTask(t.id, { status }).then(() => true)))) toast(tr("“{0}”: {1}.", t.title, label.toLowerCase()), "info", () => run(actions.updateTask(t.id, { status: before }))); },
   removeTask: async (t: Task) => {
-    if (!(await confirmAction({ title: `Supprimer « ${t.title} » ?`, description: "Les tâches qui l'attendaient sont débloquées. C'est définitif.", action: "Supprimer", destructive: true }))) return false;
-    return !!(await run(actions.deleteTask(t.id).then(() => true), "Tâche supprimée."));
+    if (!(await confirmAction({ title: tr("Delete “{0}”?", t.title), description: tr("The tasks waiting for it are unblocked. This can't be undone."), action: tr("Delete"), destructive: true }))) return false;
+    return !!(await run(actions.deleteTask(t.id).then(() => true), tr("Task deleted.")));
   },
   removeNote: async (key: string) => {
     const n = getStore().tasks.filter((t) => t.contract === key && t.status !== "done").length;
-    if (!(await confirmAction({ title: `Supprimer « ${key} » ?`, description: `${n ? `${plural(n, "tâche")} en cours s'y ${n > 1 ? "réfèrent" : "réfère"}. ` : ""}C'est définitif, pour toute l'équipe.`, action: "Supprimer", destructive: true }))) return false;
-    return !!(await run(actions.deleteNote(key).then(() => true), "Accord supprimé."));
+    if (!(await confirmAction({ title: tr("Delete “{0}”?", key), description: `${n ? `${trn(n, "{0} task in progress refers to it.", "{0} tasks in progress refer to it.")} ` : ""}${tr("This can't be undone, for the whole team.")}`, action: tr("Delete"), destructive: true }))) return false;
+    return !!(await run(actions.deleteNote(key).then(() => true), tr("Contract deleted.")));
   },
   removeProject: async (p: string) => {
-    if (!(await confirmAction({ title: `Supprimer l'étage « ${projectLabel(p)} » ?`, description: "Ses tâches, ses accords et son chef d'équipe sont supprimés définitivement. Ses agents et leurs dossiers sont conservés.", action: "Supprimer l'étage", destructive: true }))) return;
+    if (!(await confirmAction({ title: tr("Delete the floor “{0}”?", projectLabel(p)), description: tr("Its tasks, its contracts and its team lead are deleted for good. Its agents and their folders are kept."), action: tr("Delete the floor"), destructive: true }))) return;
     if (p === getStore().project) { const next = getStore().hub?.projects.find((x) => x !== p); if (next) selectProject(next); }
-    await run(actions.deleteProject(p), "Étage supprimé.");
+    await run(actions.deleteProject(p), tr("Floor deleted."));
   },
 };

@@ -13,6 +13,7 @@ import * as usage from "./usage.js";
 import { transcribe } from "./transcribe.js";
 import { changes, watch } from "./watch.js";
 import { clip, esc, fromEntities, fromRich, fromRichText, mdEsc, needsRich, split, toHtml, toRich } from "./telegram-text.js";
+import { inFrench, tr, trn, when } from "./i18n.js";
 
 const CFG = path.join(store.DIR, "telegram.json");
 const LINKS = path.join(store.DIR, "telegram-links.json");
@@ -28,11 +29,11 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 async function call(token, method, body = {}, { timeout = 35_000, patient = true } = {}) {
   const form = body instanceof FormData;
   const r = await fetch(`${BASE}/bot${token}/${method}`, { method: "POST", headers: form ? {} : { "content-type": "application/json" }, body: form ? body : JSON.stringify(body), signal: AbortSignal.timeout(timeout) });
-  if (r.status >= 500) throw new Error(`Telegram ne répond pas (${r.status})`);
+  if (r.status >= 500) throw new Error(tr("Telegram isn't answering ({0})", r.status));
   const j = await r.json(), wait = j.parameters?.retry_after;
   if (j.ok) return j.result;
   if (patient && wait <= 60) { await pause(wait * 1000); return call(token, method, body, { timeout, patient: false }); }
-  throw Object.assign(new Error(j.description || `Telegram ${method} a échoué`), { refused: true });
+  throw Object.assign(new Error(j.description || tr("Telegram {0} failed", method)), { refused: true });
 }
 
 // ---------- Réglage et personnes ----------
@@ -49,7 +50,7 @@ export async function configure(token) {
 export function invite() {
   const c = config();
   if (!c.chatId) throw new Error("Relie d'abord Telegram (drah telegram <jeton>).");
-  if (c.chatId > 0) throw new Error("Telegram est relié à ta conversation privée : relie plutôt un groupe pour inviter quelqu'un.");
+  if (c.chatId > 0) throw new Error(tr("Telegram is linked to your private chat: link a group instead to invite someone."));
   const code = crypto.randomBytes(3).toString("hex");
   save({ invites: [...(c.invites || []), code].slice(-10) });
   return { bot: c.bot, code };
@@ -60,8 +61,8 @@ export function invite() {
 export function removeHuman(id) {
   const c = config(), humans = c.humans || [];
   const h = humans.find((x) => x.id === Number(id));
-  if (!h) throw new Error("Cette personne n'est pas dans la liste.");
-  if (humans.length < 2) throw new Error("C'est la dernière personne reliée : déconnecte plutôt Telegram.");
+  if (!h) throw new Error(tr("This person isn't on the list."));
+  if (humans.length < 2) throw new Error(tr("This is the last linked person: disconnect Telegram instead."));
   save({ humans: humans.filter((x) => x !== h), invites: [] });
   return h;
 }
@@ -87,15 +88,15 @@ const toTg = (id) => (id ? [...links].find(([, x]) => x === id)?.[0] : null) || 
 
 // ---------- Ce qu'on envoie ----------
 
-const nameOf = (n) => (n === "user" ? "toi" : n === store.REVIEWER ? "Relecteur" : n === store.SYSTEM ? "Drah Work" : n.startsWith("user@") ? n.slice(5) : store.card(n)?.label || n);
+const nameOf = (n) => (n === "user" ? tr("you") : n === store.REVIEWER ? tr("Reviewer") : n === store.SYSTEM ? "Drah Work" : n.startsWith("user@") ? n.slice(5) : store.card(n)?.label || n);
 const projectName = (p) => store.projectInfo(p).label || p;
-const VERB = { help: ["🙋", "te demande"], question: ["❓", "te demande"], done: ["✅", "a terminé"], bug: ["🐞", "signale un problème"] };
+const VERB = { help: ["🙋", "asks you"], question: ["❓", "asks you"], done: ["✅", "is done"], bug: ["🐞", "reports a problem"] };
 
 // Première ligne d'un message : qui parle, et pourquoi si ce n'est pas une simple réponse.
 const headline = (icon, name, tail = "") => ({ html: `${icon ? `${icon} ` : ""}<b>${esc(name)}</b>${esc(tail)}`, md: `${icon ? `${icon} ` : ""}**${mdEsc(name)}**${mdEsc(tail)}`, plain: `${icon ? `${icon} ` : ""}${name}${tail}` });
 function headOf(m, ping = []) {
   const mine = m.to.includes("user"), [icon, verb] = (mine && VERB[m.type]) || ["", ""];
-  return headline(icon, nameOf(m.from), `${verb && ` ${verb}`}${mine ? "" : ` → ${m.to.map(nameOf).join(", ") || "l'équipe"}`}${m.project && Object.keys(store.projects()).length > 1 ? ` · ${projectName(m.project)}` : ""}${ping.length ? ` · ${ping.join(" ")}` : ""}`);
+  return headline(icon, nameOf(m.from), `${verb && ` ${tr(verb)}`}${mine ? "" : ` → ${m.to.map(nameOf).join(", ") || tr("the team")}`}${m.project && Object.keys(store.projects()).length > 1 ? ` · ${projectName(m.project)}` : ""}${ping.length ? ` · ${ping.join(" ")}` : ""}`);
 }
 
 const rowsOf = (buttons, n) => buttons.reduce((rows, b, i) => { if (i % n) rows.at(-1).push(b); else rows.push([b]); return rows; }, []);
@@ -105,8 +106,8 @@ const button = (text, data, style) => ({ text, callback_data: data, ...(style ? 
 function choicesOf(m) {
   const long = m.options.some((o) => o.detail || o.label.length > 30), short = m.options.every((o) => o.label.length <= 12);
   return {
-    text: long ? `\n\n${m.options.map((o, i) => `${i + 1}. **${mdEsc(o.label)}**${o.recommended ? " (conseillé)" : ""}${o.detail ? `\n${o.detail}` : ""}`).join("\n")}` : "",
-    keyboard: rowsOf(m.options.map((o, i) => button(long ? `${i + 1}. ${clip(o.label, 38)}` : `${o.label}${o.recommended && !short ? " (conseillé)" : ""}`, `re:${m.id}:${i}`, o.recommended && "primary")), short && m.options.length === 2 ? 2 : 1),
+    text: long ? `\n\n${m.options.map((o, i) => `${i + 1}. **${mdEsc(o.label)}**${o.recommended ? tr(" (recommended)") : ""}${o.detail ? `\n${o.detail}` : ""}`).join("\n")}` : "",
+    keyboard: rowsOf(m.options.map((o, i) => button(long ? `${i + 1}. ${clip(o.label, 38)}` : `${o.label}${o.recommended && !short ? tr(" (recommended)") : ""}`, `re:${m.id}:${i}`, o.recommended && "primary")), short && m.options.length === 2 ? 2 : 1),
   };
 }
 
@@ -133,7 +134,7 @@ async function sendText(token, fields, head, text, markup) {
   const parts = split(text), shown = parts.length ? parts.slice(0, 4) : [""], out = [];
   for (const [i, part] of shown.entries()) {
     const last = i === shown.length - 1, base = { ...fields, ...(last ? markup : {}), link_preview_options: { is_disabled: true } };
-    const lines = (head, body) => [i ? "" : head, body, last && parts.length > shown.length ? "… La suite est dans Drah Work." : ""].filter(Boolean).join("\n");
+    const lines = (head, body) => [i ? "" : head, body, last && parts.length > shown.length ? tr("… The rest is in Drah Work.") : ""].filter(Boolean).join("\n");
     out.push(await call(token, "sendMessage", { ...base, parse_mode: "HTML", text: lines(head?.html, toHtml(part)) })
       .catch((e) => { if (!e.refused) throw e; return call(token, "sendMessage", { ...base, text: lines(head?.plain, part) }); })); // mise en forme refusée : le texte tel quel
   }
@@ -174,10 +175,10 @@ function mediaOf(x) {
   return f ? [{ id: f.file_id, size: f.file_size || 0, name: !f.file_name ? name : path.extname(f.file_name) ? f.file_name : `${f.file_name}.txt` }, ...inside] : inside;
 }
 async function download(c, f) {
-  if (f.size > MAX_IN) throw new Error("Telegram limite à 20 Mo ce qu'un bot reçoit. Dépose-le dans Drah Work.");
+  if (f.size > MAX_IN) throw new Error(tr("Telegram limits what a bot receives to 20 MB. Drop it in Drah Work."));
   const { file_path } = await call(c.token, "getFile", { file_id: f.id }, { timeout: 15_000 });
   const r = await fetch(`${BASE}/file/bot${c.token}/${file_path}`, { signal: AbortSignal.timeout(90_000) });
-  if (!r.ok) throw new Error(`téléchargement impossible (${r.status})`);
+  if (!r.ok) throw new Error(tr("download failed ({0})", r.status));
   return store.saveAttachment(f.name, Buffer.from(await r.arrayBuffer()), MAX_IN);
 }
 
@@ -188,42 +189,35 @@ function lastContacts() {
   return { sure: a.length && (!b.length || (b.length === a.length && a.every((n) => b.includes(n)))) ? a : [], maybe: [...new Set([...a, ...b])] };
 }
 
-const STATE = { idle: ["🟢", "disponible"], paused: ["🟢", "disponible"], starting: ["🟡", "démarre"], busy: ["🟠", "travaille"], disconnected: ["⚪️", "déconnecté"], offline: ["⚪️", "hors ligne"] };
+const STATE = { idle: ["🟢", "available"], paused: ["🟢", "available"], starting: ["🟡", "starting"], busy: ["🟠", "working"], disconnected: ["⚪️", "disconnected"], offline: ["⚪️", "offline"] };
 const canStart = (a) => !a.remote && a.status === "offline";
-// « à 15:45 », « lundi à 00:00 »
-const when = (t) => { const d = new Date(t), today = d.toDateString() === new Date().toDateString(); return `${today ? "" : `${d.toLocaleDateString("fr-FR", { weekday: "long" })} `}à ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`; };
 const handle40 = (a) => a.name.length <= 40; // un bouton porte 64 octets au plus
 
-const limitText = (a) => { const l = a.hosted && !a.remote && a.status !== "busy" && usage.limitOf(a); return l ? `limite de l'abonnement, reprend ${when(l.until)}` : ""; };
+const limitText = (a) => { const l = a.hosted && !a.remote && a.status !== "busy" && usage.limitOf(a); return l ? tr("plan limit, back {0}", when(l.until)) : ""; };
 // Part utilisée, par abonnement : ce qu'il reste ne se devine pas du téléphone.
-const shares = (engines) => { const plans = usage.state().plans; return [...new Set(engines)].flatMap((id) => { const l = (plans[id] || []).filter((q) => !q.group); return l.length ? [`${runtime.engineOf(id).name} à ${Math.round(Math.max(...l.map((q) => q.used)) * 100)} %`] : []; }); };
-const named = (names) => names.map((n) => `**${mdEsc(nameOf(n))}**`).join(names.length === 2 ? " et " : ", ");
+const shares = (engines) => { const plans = usage.state().plans; return [...new Set(engines)].flatMap((id) => { const l = (plans[id] || []).filter((q) => !q.group); return l.length ? [tr("{0} at {1}%", runtime.engineOf(id).name, Math.round(Math.max(...l.map((q) => q.used)) * 100))] : []; }); };
+const named = (names) => names.map((n) => `**${mdEsc(nameOf(n))}**`).join(names.length === 2 ? tr(" and ") : ", ");
 function teamView() {
   const by = new Map(), used = shares(store.agents().filter((a) => a.hosted && !a.remote).map((a) => a.engine || "claude"));
   for (const a of store.agents()) if (a.project || a.status !== "offline") by.set(a.project, [...(by.get(a.project) || []), a]);
   const list = [...by.values()].flat().filter(handle40);
   return {
-    text: ([...by].map(([p, l]) => `**${p ? mdEsc(projectName(p)) : "Sans projet"}**\n${l.map((a) => `${STATE[a.status][0]} ${mdEsc(nameOf(a.name))}${nameOf(a.name) === a.name ? "" : ` (\`@${a.name}\`)`} : ${limitText(a) || mdEsc(a.status === "busy" && a.now ? a.now : STATE[a.status][1])}`).join("\n")}`).join("\n\n") || "Personne pour l'instant : installe un premier agent dans Drah Work.") + (used.length ? `\n\n_${used.length > 1 ? "Abonnements utilisés" : "Abonnement utilisé"} : ${used.join(", ")}_` : ""),
-    keyboard: rowsOf([...list.filter((a) => a.hosted && a.status === "busy").map((a) => button(`⏹ Arrêter ${nameOf(a.name)}`, `stop:${a.name}`)), ...list.filter(canStart).map((a) => button(`▶ Lancer ${nameOf(a.name)}`, `go:${a.name}`))].slice(0, 8), 2),
+    text: ([...by].map(([p, l]) => `**${p ? mdEsc(projectName(p)) : tr("No project")}**\n${l.map((a) => `${STATE[a.status][0]} ${mdEsc(nameOf(a.name))}${nameOf(a.name) === a.name ? "" : ` (\`@${a.name}\`)`} : ${limitText(a) || mdEsc(a.status === "busy" && a.now ? a.now : tr(STATE[a.status][1]))}`).join("\n")}`).join("\n\n") || tr("Nobody yet: install a first agent in Drah Work.")) + (used.length ? `\n\n_${used.length > 1 ? tr("Plans used") : tr("Plan used")} : ${used.join(", ")}_` : ""),
+    keyboard: rowsOf([...list.filter((a) => a.hosted && a.status === "busy").map((a) => button(tr("⏹ Stop {0}", nameOf(a.name)), `stop:${a.name}`)), ...list.filter(canStart).map((a) => button(tr("▶ Start {0}", nameOf(a.name)), `go:${a.name}`))].slice(0, 8), 2),
   };
 }
 
-const STEPS = [["review", "À valider"], ["doing", "En cours"], ["blocked", "Bloqué"], ["todo", "À faire"]];
+const STEPS = [["review", "To approve"], ["doing", "In progress"], ["blocked", "Blocked"], ["todo", "To do"]];
 const boardView = () => Object.keys(store.projects()).map((p) => {
-  const all = store.tasks(p), parts = STEPS.map(([s, title]) => { const l = all.filter((t) => t.status === s); return l.length ? `_${title}_\n${l.slice(0, 8).map((t) => `- ${mdEsc(t.title)}${t.assignee ? ` · ${mdEsc(nameOf(t.assignee))}` : ""}`).join("\n")}${l.length > 8 ? `\n- et ${l.length - 8} de plus` : ""}` : ""; }).filter(Boolean);
+  const all = store.tasks(p), parts = STEPS.map(([s, title]) => { const l = all.filter((t) => t.status === s); return l.length ? `_${tr(title)}_\n${l.slice(0, 8).map((t) => `- ${mdEsc(t.title)}${t.assignee ? ` · ${mdEsc(nameOf(t.assignee))}` : ""}`).join("\n")}${l.length > 8 ? tr("\n- and {0} more", l.length - 8) : ""}` : ""; }).filter(Boolean);
   return parts.length ? `**${mdEsc(projectName(p))}**\n${parts.join("\n")}` : "";
-}).filter(Boolean).join("\n\n") || "Aucune tâche en attente.";
+}).filter(Boolean).join("\n\n") || tr("No tasks waiting.");
 
-const MENU = 1; // à augmenter quand la liste change
-const COMMANDS = [["agents", "Qui fait quoi"], ["taches", "Où en est le travail"], ["stop", "Arrêter quelqu'un"], ["suivre", "Être mentionné quand un agent a besoin d'aide"], ["humains", "Qui peut parler aux agents"], ["aide", "Comment ça marche"]];
-const helpText = (group) => `**Écris comme dans n'importe quelle discussion.**
-${group ? "Commence par `@nom`, ou réponds au message d'un agent : le reste, je ne le lis pas." : "Ton message part à la dernière personne avec qui tu parlais. `@nom` pour choisir quelqu'un, `@all` pour toute l'équipe."}
-
-- **Réponds** à un message pour répondre à son auteur
-- **Réagis** pour dire que c'est vu, sans réveiller personne${group ? " (nomme-moi administrateur pour que je voie les réactions)" : ""}
-- Photos, fichiers et **vocaux** passent dans les deux sens
-
-/agents · /taches · /stop`;
+const MENU = () => `2${inFrench() ? "fr" : "en"}`; // à augmenter quand la liste change
+// Chaque commande marche sous ses deux noms ; le menu montre celui de la langue du moment.
+const COMMANDS = [["agents", "agents", "Who is doing what"], ["tasks", "taches", "Where the work stands"], ["stop", "stop", "Stop someone"], ["follow", "suivre", "Be mentioned when an agent needs help"], ["people", "humains", "Who can talk to the agents"], ["help", "aide", "How it works"]];
+const commandMenu = () => COMMANDS.map(([en, fr, description]) => ({ command: inFrench() ? fr : en, description: tr(description) }));
+const helpText = (group) => tr("**Write as you would in any chat.**\n{0}\n\n- **Reply** to a message to answer whoever wrote it\n- **React** to say you've seen it, without waking anyone{1}\n- Photos, files and **voice notes** go both ways\n\n/agents · /tasks · /stop", group ? tr("Start with `@name`, or reply to an agent's message: I don't read the rest.") : tr("Your message goes to the last person you were talking to. `@name` picks someone, `@all` the whole team."), group ? tr(" (make me an administrator so I can see reactions)") : "");
 
 let running = false;
 export function startTelegram() {
@@ -255,7 +249,7 @@ export function startTelegram() {
   // Question réglée ou décision changée, ici ou dans l'interface : les boutons laissent place au choix retenu.
   async function settle(c, m) {
     for (const [id, tg] of [...cards]) {
-      const q = byId(id), label = m.type === "verdict" ? m.on === id && q?.options[m.choice]?.label : q?.type === "help" && !store.isOpenQuestion(q) && (store.allMessages().find((x) => x.from === "user" && x.reply_to === id && store.isTalk(x))?.text || "Répondu");
+      const q = byId(id), label = m.type === "verdict" ? m.on === id && q?.options[m.choice]?.label : q?.type === "help" && !store.isOpenQuestion(q) && (store.allMessages().find((x) => x.from === "user" && x.reply_to === id && store.isTalk(x))?.text || tr("Answered"));
       if (!label) continue;
       cards.delete(id);
       saveLinks();
@@ -272,8 +266,8 @@ export function startTelegram() {
       const v = !m.advice && byId(m.on);
       if (!v?.options?.[m.choice]) return;
       const lines = [...votes.ballotsOf(v)].map(([n, b]) => `- ${mdEsc(nameOf(n))} : ${mdEsc(v.options[b.choice].label)}${b.why ? ` (${b.why})` : ""}`);
-      const [sent] = await post(c, { head: headline("🗳️", "Vote terminé", m.project && Object.keys(store.projects()).length > 1 ? ` · ${projectName(m.project)}` : ""), text: `${v.text}\n**${mdEsc(v.options[m.choice].label)}**\n\n${lines.join("\n")}`, silent: true,
-        keyboard: v.options.flatMap((o, i) => (i === m.choice ? [] : [[button(clip(`Plutôt ${o.label}`, 44), `vote:${v.id}:${i}`)]])) });
+      const [sent] = await post(c, { head: headline("🗳️", tr("Vote closed"), m.project && Object.keys(store.projects()).length > 1 ? ` · ${projectName(m.project)}` : ""), text: `${v.text}\n**${mdEsc(v.options[m.choice].label)}**\n\n${lines.join("\n")}`, silent: true,
+        keyboard: v.options.flatMap((o, i) => (i === m.choice ? [] : [[button(clip(tr("{0} instead", o.label), 44), `vote:${v.id}:${i}`)]])) });
       cards.set(v.id, sent.message_id);
       return link(sent.message_id, v.id);
     }
@@ -320,17 +314,17 @@ export function startTelegram() {
   // Limite d'abonnement : qui attend, jusqu'à quand, et un bouton pour passer sur un autre outil. Les agents bloqués ensemble sont annoncés ensemble.
   const told = () => { const c = config(); return c.token && c.chatId && !(store.settings().awayOnly && !presence.away()) ? c : null; };
   usage.events.on("hit", (l) => setTimeout(() => {
-    const c = told(), now = runtime.subscriptions().limits.find((x) => x.engine === l.engine && x.scope === l.scope), names = now?.waiting || [], many = names.length > 1, used = shares(now?.others || []);
+    const c = told(), now = runtime.subscriptions().limits.find((x) => x.engine === l.engine && x.scope === l.scope), names = now?.waiting || [], used = shares(now?.others || []);
     if (!c || !now) return;
-    void note(c, `⏳ **La limite de ton abonnement ${runtime.engineOf(l.engine).name} est atteinte.**\n${names.length ? `${named(names)} ${many ? "reprendront tout seuls" : "reprendra tout seul"}` : "Le travail reprendra tout seul"} ${when(l.until)}. Rien n'est perdu.${used.length ? `\nDéjà utilisé${used.length > 1 ? "s" : ""} : ${used.join(", ")}.` : ""}`,
-      { keyboard: now.others.map((id) => [button(`Passer sur ${runtime.engineOf(id).name}`, `lim:${l.engine}:${l.scope}:${id}`)]) });
+    void note(c, tr("⏳ **Your {0} plan has reached its limit.**\n{1} {2}. Nothing is lost.{3}", runtime.engineOf(l.engine).name, names.length ? trn(names.length, "{1} will pick up again on its own", "{1} will pick up again on their own", named(names)) : tr("Work will pick up again on its own"), when(l.until), used.length ? tr("\nAlready used: {0}.", used.join(", ")) : ""),
+      { keyboard: now.others.map((id) => [button(tr("Switch to {0}", runtime.engineOf(id).name), `lim:${l.engine}:${l.scope}:${id}`)]) });
   }, 1500).unref());
   usage.events.on("lifted", (l) => {
     const c = told(), label = runtime.engineOf(l.engine).name, names = store.agents().filter((a) => a.hosted && !a.remote && (a.engine || "claude") === l.engine && store.shouldWake(store.unread(a.name), a.name)).map((a) => a.name);
     const back = runtime.subscriptions().back.find((x) => x.engine === l.engine)?.agents || [];
     if (!c || !(names.length || back.length)) return;
-    void note(c, `✅ **Ton abonnement ${label} est de nouveau disponible.**${names.length ? `\n${named(names)} ${names.length > 1 ? "reprennent" : "reprend"}.` : ""}${back.length ? `\nJe remets ${named(back)} dessus ?` : ""}`,
-      { silent: !back.length, keyboard: back.length ? [[button(`Remettre sur ${label}`, `back:${l.engine}`, "primary")], [button("Laisser comme ça", `stay:${l.engine}`)]] : null });
+    void note(c, tr("✅ **Your {0} plan is available again.**{1}{2}", label, names.length ? `\n${trn(names.length, "{1} picks up again.", "{1} pick up again.", named(names))}` : "", back.length ? `\n${tr("Put {0} back on it?", named(back))}` : ""),
+      { silent: !back.length, keyboard: back.length ? [[button(tr("Put back on {0}", label), `back:${l.engine}`, "primary")], [button(tr("Leave it as it is"), `stay:${l.engine}`)]] : null });
   });
 
   // Réponse en train de s'écrire à un message envoyé du téléphone : elle apparaît au fil des mots, avec un bouton pour l'arrêter.
@@ -365,8 +359,8 @@ export function startTelegram() {
     link(tg, m.id);
     await mark(c, tg, "👀");
     const late = m.to.map((n) => store.agent(n)).filter((a) => a && (["offline", "disconnected"].includes(a.status) || runtime.overBudget(a)));
-    if (late.length) await note(c, late.map((a) => `**${mdEsc(nameOf(a.name))}** ${runtime.overBudget(a) ? "a atteint son budget" : a.remote ? "est sur une machine éteinte" : a.status === "offline" ? "n'est pas lancé" : "est déconnecté (`/mcp` dans sa session)"} : ton message l'attend.`).join("\n"),
-      { reply: tg, keyboard: rowsOf(late.filter((a) => canStart(a) && handle40(a)).map((a) => button(`▶ Lancer ${nameOf(a.name)}`, `go:${a.name}`)), 2) });
+    if (late.length) await note(c, late.map((a) => tr("**{0}** {1}: your message is waiting.", mdEsc(nameOf(a.name)), runtime.overBudget(a) ? tr("has reached its budget") : a.remote ? tr("is on a machine that is off") : a.status === "offline" ? tr("isn't running") : tr("is disconnected (`/mcp` in its session)"))).join("\n"),
+      { reply: tg, keyboard: rowsOf(late.filter((a) => canStart(a) && handle40(a)).map((a) => button(tr("▶ Start {0}", nameOf(a.name)), `go:${a.name}`)), 2) });
     return m;
   }
 
@@ -374,9 +368,9 @@ export function startTelegram() {
   async function hand(c, p) {
     if (p.to.length) return deliver(c, p);
     const list = [...new Set([...lastContacts().maybe, ...store.agents().filter((a) => a.project || a.status !== "offline").map((a) => a.name)])].slice(0, 8);
-    if (!list.length) return note(c, "Personne pour l'instant : installe un premier agent dans Drah Work.", { reply: p.tg });
+    if (!list.length) return note(c, tr("Nobody yet: install a first agent in Drah Work."), { reply: p.tg });
     if (list.length === 1) return deliver(c, { ...p, to: list, project: p.project || store.agent(list[0])?.project || null });
-    const sent = await note(c, "À qui ?", { reply: p.tg, silent: true, keyboard: rowsOf(list.map((n, i) => button(nameOf(n), `to:${i}`)), 2) });
+    const sent = await note(c, tr("Who is it for?"), { reply: p.tg, silent: true, keyboard: rowsOf(list.map((n, i) => button(nameOf(n), `to:${i}`)), 2) });
     if (sent) asks.set(sent[0].message_id, { ...p, list });
     return null;
   }
@@ -393,14 +387,14 @@ export function startTelegram() {
 
   // Vocal : écrit par une fenêtre ouverte de l'interface, sinon on demande le texte. L'enregistrement reste à écouter dans la discussion.
   async function hear(c, msg, p) {
-    const voice = { file: await download(c, { id: msg.voice.file_id, size: msg.voice.file_size || 0, name: "vocal.ogg" }), seconds: Math.round(msg.voice.duration || 0), peaks: [] };
+    const voice = { file: await download(c, { id: msg.voice.file_id, size: msg.voice.file_size || 0, name: "voice.ogg" }), seconds: Math.round(msg.voice.duration || 0), peaks: [] };
     if (p.text) return hand(c, { ...p, voice });
     await mark(c, p.tg, "✍");
     const heard = await transcribe(voice);
     if (!heard) {
       await mark(c, p.tg, null);
-      const [sent] = await call(c.token, "sendMessage", { chat_id: c.chatId, reply_parameters: { message_id: p.tg, allow_sending_without_reply: true }, reply_markup: { force_reply: true, input_field_placeholder: "Ce que tu dis" },
-        text: "Vocal reçu, mais aucune fenêtre de Drah Work n'est ouverte pour l'écrire. Réponds ici avec ce que tu dis : le micro de ton clavier l'écrit tout seul." }).then((m) => [m], () => []);
+      const [sent] = await call(c.token, "sendMessage", { chat_id: c.chatId, reply_parameters: { message_id: p.tg, allow_sending_without_reply: true }, reply_markup: { force_reply: true, input_field_placeholder: tr("What you say") },
+        text: tr("Voice note received, but no Drah Work window is open to write it out. Reply here with what you said: your keyboard's microphone writes it for you.") }).then((m) => [m], () => []);
       for (const id of [sent?.message_id, p.tg]) if (id) dictations.set(id, { ...p, voice });
       return;
     }
@@ -420,30 +414,30 @@ export function startTelegram() {
     if (first.sticker) { if (replied && first.sticker.emoji) try { store.react({ from: "user", on: replied.id, emoji: fromTelegram(first.sticker.emoji), by: by(c, human) }); } catch { /* émoji inconnu */ } return; }
     const quote = first.quote && (first.quote.text || fromRichText(first.quote.rich_texts)), p = { ...r, replied, human, tg };
     const words = quote && text ? `${quote.trim().replace(/^/gm, "> ")}\n\n${text}` : text;
-    if (first.voice) return void hear(c, first, { ...p, text: words }).catch((e) => note(c, `Je n'ai pas pu prendre ton vocal : ${e.message}`, { reply: tg })); // sans bloquer les messages suivants
+    if (first.voice) return void hear(c, first, { ...p, text: words }).catch((e) => note(c, tr("I couldn't take your voice note: {0}", e.message), { reply: tg })); // sans bloquer les messages suivants
     const files = [], lost = [];
     for (const f of msgs.flatMap(mediaOf)) try { files.push(await download(c, f)); } catch (e) { lost.push(`\`${f.name}\` : ${e.message}`); }
-    if (lost.length) await note(c, `Pas transmis :\n${lost.map((l) => `- ${l}`).join("\n")}`, { reply: tg });
-    if (!words && !files.length) return ["location", "contact", "poll", "venue", "story", "checklist"].some((k) => first[k]) ? note(c, "Je transmets du texte, des photos, des fichiers et des vocaux.", { reply: tg }) : null;
-    await hand(c, { ...p, text: words || (files.length > 1 ? "Fichiers joints." : "Fichier joint."), files });
+    if (lost.length) await note(c, tr("Not passed on:\n{0}", lost.map((l) => `- ${l}`).join("\n")), { reply: tg });
+    if (!words && !files.length) return ["location", "contact", "poll", "venue", "story", "checklist"].some((k) => first[k]) ? note(c, tr("I pass on text, photos, files and voice notes."), { reply: tg }) : null;
+    await hand(c, { ...p, text: words || (files.length > 1 ? tr("Attached files.") : tr("Attached file.")), files });
   }
 
-  const stopped = (names) => `⏹ ${names.map((n) => `**${mdEsc(nameOf(n))}**`).join(", ")} s'arrête${names.length > 1 ? "nt" : ""}.`;
+  const stopped = (names) => trn(names.length, "⏹ {1} is stopping.", "⏹ {1} are stopping.", names.map((n) => `**${mdEsc(nameOf(n))}**`).join(", "));
   async function command(c, text, human) {
     const [cmd] = text.split(/\s/), group = c.chatId < 0;
     if (["/start", "/aide", "/help"].includes(cmd)) await note(c, helpText(group));
     else if (cmd === "/agents") await note(c, teamView().text, { keyboard: teamView().keyboard });
-    else if (cmd === "/taches") await note(c, boardView());
-    else if (cmd === "/humains") await note(c, (c.humans || []).map((h) => `- ${mdEsc(h.name)}${h.follows?.length ? ` suit ${h.follows.map(nameOf).join(", ")}` : ""}`).join("\n") || "Personne.");
-    else if (cmd === "/suivre") {
+    else if (["/tasks", "/taches"].includes(cmd)) await note(c, boardView());
+    else if (["/people", "/humains"].includes(cmd)) await note(c, (c.humans || []).map((h) => `- ${mdEsc(h.name)}${h.follows?.length ? tr(" follows {0}", h.follows.map(nameOf).join(", ")) : ""}`).join("\n") || tr("Nobody."));
+    else if (["/follow", "/suivre"].includes(cmd)) {
       const names = store.mentionsIn(text, null).filter((t) => t !== "user");
       save({ humans: (c.humans?.length ? c.humans : [{ ...human, follows: [] }]).map((h) => (h.id === human.id ? { ...h, follows: names } : h)) });
-      await note(c, names.length ? `Tu seras mentionné quand ${names.map((n) => `**${mdEsc(nameOf(n))}**`).join(", ")} a besoin d'un humain.` : "Tu ne suis plus personne. Pour suivre quelqu'un : `/suivre @nom`");
+      await note(c, names.length ? tr("You will be mentioned when {0} needs a human.", names.map((n) => `**${mdEsc(nameOf(n))}**`).join(", ")) : tr("You no longer follow anyone. To follow someone: `/follow @name`"));
     } else if (cmd === "/stop") {
       const busy = store.agents().filter((a) => a.hosted && !a.remote && a.status === "busy"), named = store.mentionsIn(text, null), who = named.length ? busy.filter((a) => named.includes(a.name)) : busy.length === 1 ? busy : [];
       for (const a of who) runtime.get(a.name).interrupt();
       if (who.length) await note(c, stopped(who.map((a) => a.name)));
-      else await note(c, busy.length ? "Arrêter qui ?" : "Personne ne travaille en ce moment.", { keyboard: rowsOf(busy.filter(handle40).slice(0, 8).map((a) => button(nameOf(a.name), `stop:${a.name}`)), 2) });
+      else await note(c, busy.length ? tr("Who should stop?") : tr("Nobody is working right now."), { keyboard: rowsOf(busy.filter(handle40).slice(0, 8).map((a) => button(nameOf(a.name), `stop:${a.name}`)), 2) });
     } else return false;
     return true;
   }
@@ -456,7 +450,7 @@ export function startTelegram() {
       links.clear();
       cards.clear();
       const paired = save({ chatId: msg.chat.id, pairCode: null, humans: [who(msg.from)], invites: [] });
-      return note(paired, `✓ Relié à Drah Work.\n\n${helpText(group)}`);
+      return note(paired, tr("✓ Linked to Drah Work.\n\n{0}", helpText(group)));
     }
     if (msg.chat.id !== c.chatId) return;
     if (msg.migrate_to_chat_id) { links.clear(); cards.clear(); save({ chatId: msg.migrate_to_chat_id }); return; } // le groupe est devenu un « supergroupe »
@@ -465,7 +459,7 @@ export function startTelegram() {
     if (invited && (c.invites || []).includes(invited)) {
       const h = who(msg.from);
       save({ humans: [...(c.humans || []).filter((x) => x.id !== h.id), { ...h, follows: [] }], invites: c.invites.filter((x) => x !== invited) });
-      return note(c, `✓ **${mdEsc(h.name)}** peut parler aux agents.\n\n${helpText(group)}`);
+      return note(c, tr("✓ **{0}** can talk to the agents.\n\n{1}", mdEsc(h.name), helpText(group)));
     }
     const human = humanOf(c, msg.from);
     if (!human) return; // membre du groupe non invité : ignoré
@@ -495,13 +489,13 @@ export function startTelegram() {
     try {
       if (added) {
         const ping = followers(c, added.agent).map(tag), detail = added.detail === added.summary ? "" : `\n<pre>${esc(clip(added.detail, 900))}</pre>`;
-        const sent = await call(c.token, "sendMessage", { chat_id: c.chatId, parse_mode: "HTML", text: `🔐 <b>${esc(nameOf(added.agent))}</b> demande ton accord${ping.length ? ` · ${esc(ping.join(" "))}` : ""}\n${esc(added.summary)}${detail}`,
-          reply_markup: { inline_keyboard: [[button("Autoriser", `ok:${added.id}`, "success"), button("Refuser", `no:${added.id}`, "danger")]] } });
+        const sent = await call(c.token, "sendMessage", { chat_id: c.chatId, parse_mode: "HTML", text: tr("🔐 <b>{0}</b> asks for your approval{1}\n{2}{3}", esc(nameOf(added.agent)), ping.length ? ` · ${esc(ping.join(" "))}` : "", esc(added.summary), detail),
+          reply_markup: { inline_keyboard: [[button(tr("Allow"), `ok:${added.id}`, "success"), button(tr("Deny"), `no:${added.id}`, "danger")]] } });
         approvalMsgs.set(added.id, sent.message_id);
       }
       if (decided && approvalMsgs.has(decided.id)) {
         const person = decidedBy.get(decided.id);
-        await call(c.token, "editMessageText", { chat_id: c.chatId, message_id: approvalMsgs.get(decided.id), text: `${decided.allow ? "✅ Autorisé" : "⛔ Refusé"}${person ? ` par ${person}` : ""} : ${nameOf(decided.agent)}, ${decided.summary}` });
+        await call(c.token, "editMessageText", { chat_id: c.chatId, message_id: approvalMsgs.get(decided.id), text: `${decided.allow ? tr("✅ Allowed") : tr("⛔ Denied")}${person ? tr(" by {0}", person) : ""} : ${nameOf(decided.agent)}, ${decided.summary}` });
         decidedBy.delete(decided.id);
         approvalMsgs.delete(decided.id);
       }
@@ -512,15 +506,15 @@ export function startTelegram() {
     if (cb.message?.chat?.id !== c.chatId) return;
     const human = humanOf(c, cb.from), tg = cb.message.message_id, [verb, id, n, x] = String(cb.data || "").split(":");
     const toast = (text) => quietly(call(c.token, "answerCallbackQuery", { callback_query_id: cb.id, text }));
-    if (!human) return toast("Seules les personnes invitées peuvent décider.");
+    if (!human) return toast(tr("Only invited people can decide."));
     if (verb === "re") {
       const q = byId(id), choice = q?.options?.[Number(n)], open = choice && store.isOpenQuestion(q);
       if (open) store.send({ from: "user", to: [q.from], text: choice.label, type: "answer", project: q.project, reply_to: q.id, via: "telegram", by: by(c, human) });
-      return toast(open ? `Envoyé à ${nameOf(q.from)}.` : "Déjà répondu.");
+      return toast(open ? tr("Sent to {0}.", nameOf(q.from)) : tr("Already answered."));
     }
-    if (verb === "vote") try { return toast(`C'est noté : ${byId(votes.decide({ id, choice: n, by: by(c, human) }).on).options[n].label}`); } catch { return toast("Ce vote n'est plus là."); }
+    if (verb === "vote") try { return toast(tr("Noted: {0}", byId(votes.decide({ id, choice: n, by: by(c, human) }).on).options[n].label)); } catch { return toast(tr("This vote is no longer there.")); }
     if (["lim", "back", "stay"].includes(verb)) {
-      const done = verb === "lim" ? `Passé sur ${runtime.engineOf(x).name}` : verb === "back" ? `Remis sur ${runtime.engineOf(id).name}` : "Laissé comme ça";
+      const done = verb === "lim" ? tr("Switched to {0}", runtime.engineOf(x).name) : verb === "back" ? tr("Back on {0}", runtime.engineOf(id).name) : tr("Left as it is");
       try { runtime.limitAction({ engine: id, scope: n, action: verb === "lim" ? "switch" : verb, to: x }); } catch (e) { return toast(e.message); }
       const edit = (keyboard) => call(c.token, "editMessageReplyMarkup", { chat_id: c.chatId, message_id: tg, reply_markup: { inline_keyboard: keyboard } });
       await quietly(edit([[{ text: `✓ ${done}`, disabled: {} }]]).catch(() => edit([])));
@@ -528,23 +522,23 @@ export function startTelegram() {
     }
     if (verb === "to") {
       const p = asks.get(tg), name = p?.list[Number(id)];
-      if (!name) return toast("Trop ancien : renvoie ton message.");
+      if (!name) return toast(tr("Too old: send your message again."));
       asks.delete(tg);
-      await Promise.all([toast(`Envoyé à ${nameOf(name)}.`), quietly(call(c.token, "deleteMessage", { chat_id: c.chatId, message_id: tg }))]);
+      await Promise.all([toast(tr("Sent to {0}.", nameOf(name))), quietly(call(c.token, "deleteMessage", { chat_id: c.chatId, message_id: tg }))]);
       return void await deliver(c, { ...p, to: [name], project: store.agent(name)?.project || null });
     }
     if (verb === "stop" || verb === "go") {
       const a = store.agent(id);
-      if (!a || a.remote) return toast("Je ne peux pas le faire d'ici.");
-      if (verb === "stop") { runtime.get(id).interrupt(); return toast(`${nameOf(id)} s'arrête.`); }
+      if (!a || a.remote) return toast(tr("I can't do that from here."));
+      if (verb === "stop") { runtime.get(id).interrupt(); return toast(tr("{0} is stopping.", nameOf(id))); }
       store.upsertAgent(id, { hosted: true });
       runtime.get(id).start();
-      return toast(`${nameOf(id)} démarre.`);
+      return toast(tr("{0} is starting.", nameOf(id)));
     }
     decidedBy.set(id, human.name);
-    const ok = approvals.decide(id, verb === "ok", verb === "ok" ? undefined : "Refusé depuis Telegram.");
+    const ok = approvals.decide(id, verb === "ok", verb === "ok" ? undefined : tr("Denied from Telegram."));
     if (!ok) decidedBy.delete(id);
-    return toast(ok ? "C'est noté." : "Déjà traitée.");
+    return toast(ok ? tr("Noted.") : tr("Already handled."));
   }
 
   // Entrant : long polling.
@@ -554,7 +548,7 @@ export function startTelegram() {
       const c = config();
       if (!c.token) { await pause(5000); continue; }
       if (c.token !== token) { token = c.token; updateId = 0; }
-      if (c.chatId && c.menu !== MENU && await quietly(call(token, "setMyCommands", { commands: COMMANDS.map(([command, description]) => ({ command, description })) }))) save({ menu: MENU });
+      if (c.chatId && c.menu !== MENU() && await quietly(call(token, "setMyCommands", { commands: commandMenu() }))) save({ menu: MENU() });
       let updates;
       try { updates = await call(token, "getUpdates", { offset: updateId, timeout: 25, allowed_updates: MIND }); } catch { await pause(5000); continue; }
       for (const u of updates) {

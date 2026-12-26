@@ -10,6 +10,7 @@ import { MoreButton } from "./Menu";
 import { projectItems } from "./menus";
 import { mood } from "./Rail";
 import { LiveStage } from "./Stage";
+import { tr, trn } from "@/lib/i18n";
 
 const NONE: Note[] = [], NO_TASKS: Task[] = [];
 const HUES = { K: rgb("#2b2540"), k: rgb("#4a4268"), M: rgb("#8b93ad"), m: rgb("#646c88"), W: rgb("#e9edf5"), R: rgb("#ff6b5e"), B: rgb("#5d84c9"), N: rgb("#8a5c40"), n: rgb("#6b4632"), G: rgb("#4f9d5d"), g: rgb("#357a48"), l: rgb("#86c67c"), Y: rgb("#ffd98a"), y: rgb("#e8b85c") };
@@ -40,8 +41,8 @@ function Floor({ p, tasks }: { p: string; tasks: Task[] }) {
       <LiveStage project={p} tasks={live} notes={notes} height={160} onEmpty={enter} onZone={enter} onActor={(id) => { enter(); if (crew.some((a) => a.name === id)) ui.openAgent(id); }} className="cursor-pointer" />
       <div className="absolute bottom-2.5 left-3 flex items-center gap-1">
         <button onClick={enter} aria-current={here ? "page" : undefined} className="flex h-8 items-center gap-2 rounded-lg bg-[#17121f]/92 px-3 text-[13.5px] text-white transition-colors hover:bg-[#17121f]"><span className="font-semibold">{projectLabel(p)}</span><span className="text-white/75">{mood(crew)}</span>
-          {asks > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-signal px-1.5 text-[11.5px] font-semibold text-signal-key" aria-label={`${asks} décisions à prendre`}>{asks}</span>}<ArrowRight size={15} className="opacity-60 transition-transform group-hover:translate-x-0.5" /></button>
-        <MoreButton label={`Actions sur ${projectLabel(p)}`} items={() => projectItems(p)} className="size-8 bg-[#17121f]/92 text-white opacity-0 group-hover:opacity-100 hover:bg-[#17121f] hover:text-white focus-visible:opacity-100" />
+          {asks > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-signal px-1.5 text-[11.5px] font-semibold text-signal-key" aria-label={trn(asks, "{0} decision to make", "{0} decisions to make")}>{asks}</span>}<ArrowRight size={15} className="opacity-60 transition-transform group-hover:translate-x-0.5" /></button>
+        <MoreButton label={tr("Actions for {0}", projectLabel(p))} items={() => projectItems(p)} className="size-8 bg-[#17121f]/92 text-white opacity-0 group-hover:opacity-100 hover:bg-[#17121f] hover:text-white focus-visible:opacity-100" />
       </div>
     </li>
   );
@@ -63,7 +64,7 @@ export function Building() {
         <Prop name={hour.dark > 0.55 ? "lune" : "soleil"} right="22%" top={26} scale={4} />
         {[[8, 30, 0], [44, 62, 40], [71, 18, 75]].map(([x, y, d]) => <span key={x} className="drift absolute" style={{ left: `${x}%`, top: y, animationDelay: `-${d}s`, opacity: 0.85 - hour.dark * 0.6 }}><Prop name="nuage" scale={4} /></span>)}
         <Prop name="citerne" left="9%" scale={4} /><Prop name="antenne" left="26%" scale={4} /><Prop name="parabole" right="12%" scale={4} />
-        <button onClick={() => ui.open("project")} className="flex h-11 items-center gap-2 rounded-xl border-2 border-dashed border-white/80 bg-[#17121f]/55 px-5 text-[15px] font-medium text-white transition-colors hover:bg-[#17121f]/85"><Plus size={18} />Ajouter un étage</button>
+        <button onClick={() => ui.open("project")} className="flex h-11 items-center gap-2 rounded-xl border-2 border-dashed border-white/80 bg-[#17121f]/55 px-5 text-[15px] font-medium text-white transition-colors hover:bg-[#17121f]/85"><Plus size={18} />{tr("Add a floor")}</button>
       </div>
       <ul className="shrink-0">{list?.map((p) => <Floor key={p} p={p} tasks={tasks[p] ?? NO_TASKS} />)}</ul>
       <div className="relative h-24 shrink-0 border-t-8 border-[#8b93ad] bg-[#5b6484]">

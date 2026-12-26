@@ -87,7 +87,7 @@ await waitFor(() => front.inbox.find((e) => e.meta.type === "team" && e.content.
 await front.call("drah_send", { to: "all", text: "Expose POST /videos", skills: ["superpowers:test-driven-development"] });
 const req = await waitFor(() => back.inbox.find((e) => e.content.includes("Expose POST /videos")));
 assert.equal(req.meta.skills, "superpowers:test-driven-development");
-assert.match(req.content, /de shop-front/);
+assert.match(req.content, /from shop-front/);
 
 // Question synchrone : la réponse revient dans le résultat de l'outil, pas en double par channel.
 const ask = front.call("drah_send", { to: "shop-api", type: "question", text: "Port ?", wait_seconds: 10 });
@@ -110,7 +110,7 @@ await front.call("drah_send", { to: "shop-api", text: "Merci, @shop-worker peux-
 const woke = await waiting;
 assert.equal(woke.code, 2, "le hook doit réveiller Claude (exit 2)");
 assert.match(woke.stderr, /traiter la file des uploads/);
-assert.doesNotMatch(woke.stderr, /Entre-temps dans le groupe/, "contexte de groupe désactivé par défaut (tokens)");
+assert.doesNotMatch(woke.stderr, /Meanwhile in the group/, "contexte de groupe désactivé par défaut (tokens)");
 
 // Hook prompt : messages arrivés entre deux prompts joints au prompt suivant.
 await front.call("drah_send", { to: "shop-worker", text: "Pense au retry" });
@@ -119,7 +119,7 @@ assert.match(JSON.parse(prompt.stdout).hookSpecificOutput.additionalContext, /Pe
 assert.match(await worker.call("drah_team"), /shop-front \(/);
 
 // Tâches : assigner un coéquipier le prévient, et il est relancé au Stop suivant.
-assert.match(await back.call("drah_task", { action: "add", title: "Brancher le CDN", assignee: "shop-worker" }), /créée pour shop-worker/);
+assert.match(await back.call("drah_task", { action: "add", title: "Brancher le CDN", assignee: "shop-worker" }), /created for shop-worker/);
 await worker.call("drah_inbox");
 const nudge = await hook("wait", vsDir, "Stop");
 assert.equal(nudge.code, 2);
@@ -139,10 +139,10 @@ assert.match(await worker.call("drah_task", { action: "list" }), /\[todo\] Branc
 }
 
 // Erreurs utiles, notes.
-assert.match((await front.client.callTool({ name: "drah_send", arguments: { to: "nobody", text: "x" } })).content[0].text, /inconnu/);
+assert.match((await front.client.callTool({ name: "drah_send", arguments: { to: "nobody", text: "x" } })).content[0].text, /Unknown agent/);
 await back.call("drah_note", { action: "set", key: "API contract", content: "# Contrat\nPOST /videos" });
 assert.match(await front.call("drah_note", { action: "get", key: "api-contract" }), /POST \/videos/);
-assert.match(await front.call("drah_note", { action: "list" }), /par shop-api/);
+assert.match(await front.call("drah_note", { action: "list" }), /by shop-api/);
 
 // Contract-first : le contrat part avec la tâche, et sa modification prévient l'implémenteur sans LLM.
 // Livré aussitôt par channel, sauf si drah_inbox l'a lu avant.
@@ -151,9 +151,9 @@ await front.call("drah_inbox");
 await back.call("drah_task", { action: "add", title: "Formulaire d'upload", assignee: "shop-front", contract: "API contract" });
 await gets(front, /Contrat « api-contract » v1[\s\S]*POST \/videos/);
 assert.match(await back.call("drah_note", { action: "set", key: "API contract", content: "# Contrat\nPOST /videos (201, 413 si > 2 Go)" }),
-  /v2 enregistrée\. Prévenus automatiquement : shop-front/);
+  /v2 saved\. Notified automatically: shop-front/);
 await gets(front, /Le contrat a changé[\s\S]*v2[\s\S]*413/);
-assert.match(await front.call("drah_task", { action: "list" }), /contrat api-contract/);
+assert.match(await front.call("drah_task", { action: "list" }), /contract api-contract/);
 
 // Livraison différée : message envoyé pendant que le destinataire est hors ligne.
 await back.client.close();

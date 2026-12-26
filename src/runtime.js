@@ -12,6 +12,7 @@ import { watch, changes } from "./watch.js";
 import { detectStack, detectRole, projectSkills } from "./detect.js";
 import { ENGINES, ENGINE_MODELS, engineOf, installed, turnCommand, createParser } from "./engines.js";
 import * as usage from "./usage.js";
+import { language, tr, when } from "./i18n.js";
 
 export { ENGINES, ENGINE_MODELS, engineOf };
 
@@ -19,22 +20,22 @@ export const events = new EventEmitter();
 events.setMaxListeners(100);
 
 export const MODELS = [
-  { id: "", label: "Modèle par défaut" },
+  { id: "", label: "Default model" },
   { id: "claude-opus-5-6", label: "Opus 5.6" },
   { id: "claude-sonnet-5-6", label: "Sonnet 5.6" },
   { id: "claude-haiku-5-5", label: "Haiku 5.5" },
   { id: "claude-fable-5-2", label: "Fable 5.2" },
 ];
 export const PERMISSION_MODES = [
-  { id: "auto", label: "Auto", hint: "Claude Code laisse passer ce qui est sûr et bloque ce qui est dangereux." },
-  { id: "acceptEdits", label: "Modifs auto", hint: "Les modifications de fichiers passent, le reste te demande." },
-  { id: "default", label: "Me demander", hint: "Chaque action sensible attend ton accord, dans l'interface ou sur Telegram." },
-  { id: "plan", label: "Lecture seule", hint: "Lit et planifie, ne modifie rien." },
-  { id: "bypassPermissions", label: "Tout autoriser", hint: "Aucune question. À réserver aux dossiers jetables." },
+  { id: "auto", label: "Auto", hint: "Claude Code lets safe actions through and blocks dangerous ones." },
+  { id: "acceptEdits", label: "Auto-edit", hint: "File changes go through, everything else asks you." },
+  { id: "default", label: "Ask me", hint: "Every sensitive action waits for your approval, here or on Telegram." },
+  { id: "plan", label: "Read only", hint: "Reads and plans, changes nothing." },
+  { id: "bypassPermissions", label: "Allow everything", hint: "No questions. Only for throwaway folders." },
 ];
 export const EFFORTS = [
-  { id: "", label: "Par défaut" }, { id: "low", label: "Faible", hint: "Rapide et économe." }, { id: "medium", label: "Moyen" },
-  { id: "high", label: "Élevé" }, { id: "xhigh", label: "Très élevé" }, { id: "max", label: "Maximal", hint: "Le plus lent et le plus cher." },
+  { id: "", label: "Default" }, { id: "low", label: "Low", hint: "Fast and cheap." }, { id: "medium", label: "Medium" },
+  { id: "high", label: "High" }, { id: "xhigh", label: "Very high" }, { id: "max", label: "Max", hint: "The slowest and the most expensive." },
 ];
 // Taille à partir de laquelle Claude Code résume la conversation. 100 000 est son minimum.
 export const CONTEXT_LIMITS = [0, 100_000, 150_000, 200_000, 400_000];
@@ -74,75 +75,83 @@ const SERVER = path.join(path.dirname(fileURLToPath(import.meta.url)), "server.j
 // alwaysLoad : outils disponibles d'emblée, sans l'appel ToolSearch que chaque agent faisait en début de session.
 const MCP_CONFIG = JSON.stringify({ mcpServers: { drah: { command: process.execPath, args: [SERVER], alwaysLoad: true } } });
 
-const HOSTED_PROMPT = `Tu es un agent hébergé par Drah Work : tu tournes en arrière-plan, sans terminal. Personne ne lit ton texte de sortie directement.
-- Quand tu réponds à un message de l'utilisateur, ta réponse finale lui est transmise automatiquement : reste bref et concret.
-- Tes messages sont affichés en markdown : une première ligne courte, puis une liste ou un tableau, une idée par ligne.
-- Pour parler à un coéquipier, utilise drah_send. Pour une question dont tu as besoin de la réponse tout de suite, drah_ask : il répond même s'il est occupé.
-- S'il te faut une décision de l'utilisateur, ne la pose pas dans ta réponse finale : drah_send(to="user", type="help", options=[…]) avec 2 à 4 réponses courtes dont une recommandée, puis arrête-toi ou avance sur ce qui n'en dépend pas.
-- Rien à ajouter (merci, bien reçu) ? Réponds par un seul émoji : il devient une réaction sous le message.
-- Montre au lieu de décrire : une page locale avec drah_show, un fichier avec drah_send(to="user", files=[chemin]).
-- Ne devine jamais le comportement d'un autre service : demande à son agent avec drah_ask.
-- Choix technique réversible qui touche d'autres agents : drah_vote. Produit, argent, sécurité, suppression de données : toujours l'utilisateur.
-- Une CI, un déploiement, un long traitement : drah_later puis termine ton tour, n'attends jamais avec sleep.
-- Tiens tes tâches du tableau à jour (drah_task) : l'utilisateur te regarde travailler.`;
+const hostedPrompt = () => `You are an agent hosted by Drah Work: you run in the background, without a terminal. Nobody reads your output text directly.
+- When you answer a message from the user, your final answer is passed on to them automatically: keep it short and concrete.
+- Everything you write for people or teammates (answers, messages, tasks, notes, vote options) is in ${language()}, unless the user writes to you in another language.
+- Your messages are displayed as markdown: a short first line, then a list or a table, one idea per line.
+- To talk to a teammate, use drah_send. For a question whose answer you need right now, drah_ask: they answer even when busy.
+- If you need a decision from the user, don't ask it in your final answer: drah_send(to="user", type="help", options=[…]) with 2 to 4 short answers, one of them recommended, then stop or move on with what doesn't depend on it.
+- Nothing to add (thanks, got it)? Answer with a single emoji: it becomes a reaction under the message.
+- Show instead of describing: a local page with drah_show, a file with drah_send(to="user", files=[path]).
+- Never guess how another service behaves: ask its agent with drah_ask.
+- A reversible technical choice that affects other agents: drah_vote. Product, money, security, deleting data: always the user.
+- CI, a deployment, a long job: drah_later, then end your turn; never wait with sleep.
+- Keep your tasks on the board up to date (drah_task): the user is watching you work.`;
 
 // Consignes de l'utilisateur : celles du projet, communes à l'équipe, puis celles de l'agent.
 function custom(r) {
   const p = r.project ? store.projectInfo(r.project).instructions : "";
-  return [p && `Consignes de l'utilisateur pour tout le projet :\n${p}`, r.instructions && `Consignes de l'utilisateur pour toi :\n${r.instructions}`].filter(Boolean).map((t) => `\n\n${t}`).join("");
+  return [p && `The user's instructions for the whole project:
+${p}`, r.instructions && `The user's instructions for you:
+${r.instructions}`].filter(Boolean).map((t) => `\n\n${t}`).join("");
 }
 
 // Agent teams natifs : l'agent peut se faire aider par des coéquipiers Claude dans son propre dossier.
-const TEAMS_PROMPT = `Tu peux lancer une équipe Claude Code native (agent teams) pour une tâche large qui se découpe en parties indépendantes dans ton dossier (ex. : tests, UI, migration).
-- N'en lance pas pour une petite tâche : chaque coéquipier coûte une session complète.
-- Tes coéquipiers restent dans ton dossier et ne parlent pas au groupe Drah Work : c'est toi qui écris aux autres agents et qui tiens les tâches à jour.
-- Ferme l'équipe quand la tâche est terminée.`;
+const TEAMS_PROMPT = `You can start a native Claude Code team (agent teams) for a broad task that splits into independent parts inside your folder (e.g. tests, UI, migration).
+- Don't start one for a small task: each teammate costs a full session.
+- Its members stay in your folder and don't talk to the Drah Work group: you are the one who writes to the other agents and keeps the tasks up to date.
+- Close the team when the task is done.`;
 
 // Consignes du dépôt : chaque outil a son fichier. On indique à l'agent celui des autres quand le sien manque.
 const READS = { claude: ["CLAUDE.md"], codex: ["AGENTS.md", "CLAUDE.md"], antigravity: ["AGENTS.md", "GEMINI.md"], gemini: ["GEMINI.md", "AGENTS.md", "CLAUDE.md"] };
 function repoRules(r) {
   const has = (f) => fs.existsSync(path.join(r.cwd, f)), mine = READS[r.engine || "claude"];
   const other = !mine.some(has) && ["CLAUDE.md", "AGENTS.md", "GEMINI.md"].find(has);
-  return other ? `\n\nLes consignes de ce dépôt sont dans ${other} : lis-le avant de modifier quoi que ce soit.` : "";
+  return other ? `
+
+This repository's instructions are in ${other}: read it before changing anything.` : "";
 }
 
-// Changement de outil : ce que le nouveau doit savoir pour reprendre le poste. Le code en cours est déjà dans le dossier.
+// Changement d'outil : ce que le nouveau doit savoir pour reprendre le poste. Le code en cours est déjà dans le dossier.
 function handover(r) {
-  const { from, since } = r.handover, line = (m) => `- ${m.from === "user" ? "l'utilisateur" : m.from} → ${m.to.map((t) => (t === "user" ? "l'utilisateur" : t)).join(", ")} : ${short(m.text, 280)}`;
+  const { from, since } = r.handover, line = (m) => `- ${m.from === "user" ? "the user" : m.from} → ${m.to.map((t) => (t === "user" ? "the user" : t)).join(", ")}: ${short(m.text, 280)}`;
   const talk = store.allMessages().filter((m) => store.isTalk(m) && (m.from === r.name || m.to.includes(r.name)) && (!since || Date.parse(m.ts) > since)).slice(-10);
   const tasks = r.project ? store.tasks(r.project).filter((t) => t.assignee === r.name && t.status !== "done").slice(0, 8) : [];
   const notes = r.project ? store.noteList(r.project).slice(0, 12).map((n) => n.key) : [];
-  return [since ? `Tu reprends ton poste : pendant ton absence, ${engineOf(from).label} a travaillé à ta place dans ce dossier.` : `Tu reprends le poste de ${r.name}, tenu jusqu'ici par ${engineOf(from).label}. Continue son travail, ne le recommence pas.`,
-    "Regarde d'abord « git status » et « git diff » : les modifications en cours sont dans le dossier.",
-    tasks.length && `Tes tâches ouvertes :\n${tasks.map((t) => `- #${t.id} [${t.status}] ${t.title}`).join("\n")}`,
-    notes.length && `Notes et contrats du projet, à lire avec drah_note au besoin : ${notes.join(", ")}.`,
-    talk.length && `Derniers messages, déjà traités :\n${talk.map(line).join("\n")}`].filter(Boolean).join("\n\n") + "\n\n---\n\n";
+  return [since ? `You are back at your desk: while you were away, ${engineOf(from).label} worked in this folder in your place.` : `You are taking over from ${engineOf(from).label} as ${r.name}. Continue the work, don't start it over.`,
+    "First look at “git status” and “git diff”: the work in progress is in the folder.",
+    tasks.length && `Your open tasks:
+${tasks.map((t) => `- #${t.id} [${t.status}] ${t.title}`).join("\n")}`,
+    notes.length && `Project notes and contracts, to read with drah_note when needed: ${notes.join(", ")}.`,
+    talk.length && `Latest messages, already handled:
+${talk.map(line).join("\n")}`].filter(Boolean).join("\n\n") + "\n\n---\n\n";
 }
 
-// Pannes courantes d'un outil : la cause en français, et ce que l'utilisateur peut faire.
+// Pannes courantes d'un outil : la cause, ce que l'utilisateur peut faire, et si c'est son compte ou l'outil lui-même qui bloque.
 function explain(engine, text) {
   const e = engineOf(engine);
-  if (engine === "gemini" && /no longer supported|IneligibleTier/i.test(text)) return "Google n'accepte plus Gemini CLI avec un compte personnel. Passe-moi sur **Gemini**, avec Antigravity, dans mes réglages : c'est le même compte.";
-  if (/trop ancien|est illisible/.test(text)) return text;
-  if (/ENOENT|not recognized|introuvable/i.test(text)) return `${e.label} n'est pas installé sur cet ordinateur. Dans un terminal : \`${e.install}\``;
-  if (/\b(authenticat\w*|login|log in|logged (in|out)|sign in|signed (in|out)|credentials?|unauthori[sz]ed|401)\b/i.test(text)) return `${e.label} n'est pas connecté à ton compte. Dans un terminal, lance \`${e.login}\`, connecte-toi, puis réécris-moi.`;
-  if (/(model|selection)[^.\n]{0,80}(not (recognized|found|available|supported)|invalid|unknown)|invalid model|unknown model/i.test(text)) return "Ce modèle n'est pas disponible avec ton abonnement. Choisis-en un autre dans mes réglages.";
-  return null;
+  if (engine === "gemini" && /no longer supported|IneligibleTier/i.test(text)) return { account: true, why: tr("Google no longer accepts Gemini CLI with a personal account. Switch me to **Gemini**, through Antigravity, in my settings: it's the same account.") };
+  if (/is too old|trop ancien/.test(text)) return { account: true, why: text };
+  if (/can't be read|est illisible/.test(text)) return { why: text };
+  if (/ENOENT|not recognized|introuvable/i.test(text)) return { why: tr("{0} isn't installed on this computer. In a terminal: `{1}`", e.label, e.install) };
+  if (/\b(authenticat\w*|login|log in|logged (in|out)|sign in|signed (in|out)|credentials?|unauthori[sz]ed|401)\b/i.test(text)) return { account: true, why: tr("{0} isn't connected to your account. In a terminal, run `{1}`, sign in, then write to me again.", e.label, e.login) };
+  if (/(model|selection)[^.\n]{0,80}(not (recognized|found|available|supported)|invalid|unknown)|invalid model|unknown model/i.test(text)) return { why: tr("This model isn't available with your plan. Choose another one in my settings.") };
+  return {};
 }
 
-const LEAD_PROMPT = (project) => `Tu es le chef d'équipe du projet « ${project} » dans Drah Work. Tu ne codes pas : tu découpes, une fois.
-Quand l'utilisateur te soumet une feature :
-1. S'il manque une info sur un service, drah_ask à son agent. Ne devine jamais.
-2. Écris le contrat commun (endpoints, payloads, erreurs) avec drah_note.
-3. Crée les tâches avec drah_task add : une tâche = un agent = un résultat testable, contract=<clé de la note>, et depends_on quand une tâche en attend une autre. Le contrat part avec chaque tâche : inutile de le répéter.
-4. N'écris pas aux agents : chaque tâche leur est livrée toute seule dès qu'elle est prête. Termine par un court résumé (qui fait quoi), transmis à l'utilisateur. Puis arrête-toi.
-Le déblocage des tâches est automatique : ne suis pas l'avancement, ne relaie pas les « done ». Tu n'interviens de nouveau que si on te sollicite.
-Décision humaine nécessaire : drah_send(to="user", type="help", options=[…]) en une ou deux phrases, avec 2 à 4 réponses courtes dont une recommandée.`;
+const LEAD_PROMPT = (project) => `You are the team lead of the project “${project}” in Drah Work. You don't code: you split the work up, once.
+When the user brings you a feature:
+1. If you are missing something about a service, drah_ask its agent. Never guess.
+2. Write the shared contract (endpoints, payloads, errors) with drah_note.
+3. Create the tasks with drah_task add: one task = one agent = one testable result, contract=<key of the note>, and depends_on when a task waits for another. The contract travels with each task: no need to repeat it.
+4. Don't write to the agents: each task is delivered to them on its own as soon as it is ready. End with a short summary (who does what), passed on to the user. Then stop.
+Tasks unblock automatically: don't follow the progress, don't relay the “done” messages. You only step in again when someone asks you.
+A human decision is needed: drah_send(to="user", type="help", options=[…]) in one or two sentences, with 2 to 4 short answers, one of them recommended.`;
 
 const TOOL_VERBS = {
-  Read: "Lit", Write: "Écrit", Edit: "Modifie", MultiEdit: "Modifie", NotebookEdit: "Modifie", Bash: "Exécute", PowerShell: "Exécute",
-  Grep: "Cherche", Glob: "Cherche", WebFetch: "Lit le web", WebSearch: "Cherche sur le web", Task: "Délègue", Agent: "Délègue",
-  TodoWrite: "Planifie", Skill: "Utilise le skill",
+  Read: "Reads", Write: "Writes", Edit: "Edits", MultiEdit: "Edits", NotebookEdit: "Edits", Bash: "Runs", PowerShell: "Runs",
+  Grep: "Searches", Glob: "Searches", WebFetch: "Reads the web", WebSearch: "Searches the web", Task: "Delegates", Agent: "Delegates",
+  TodoWrite: "Plans", Skill: "Uses the skill",
 };
 const short = (s, n = 90) => { s = String(s ?? "").replace(/\s+/g, " ").trim(); return s.length > n ? `${s.slice(0, n)}…` : s; };
 const base = (p) => (p ? String(p).split(/[\\/]/).slice(-2).join("/") : "");
@@ -151,17 +160,17 @@ const base = (p) => (p ? String(p).split(/[\\/]/).slice(-2).join("/") : "");
 export function describeTool(name, input = {}) {
   if (name.startsWith("mcp__drah__")) {
     const t = name.slice("mcp__drah__".length);
-    if (t === "drah_send") return input.type === "react" ? `Réagit ${short(input.text, 8)}` : String(input.to) === "user" ? "T'écrit" : `Écrit à ${[].concat(input.to || []).map((n) => (n === "user" ? "toi" : n)).join(", ")}`;
-    if (t === "drah_vote") return input.id ? "Vote" : `Demande un vote : ${short(input.question, 60)}`;
-    if (t === "drah_show") return `Montre ${short(input.page, 60)}`;
-    if (t === "drah_later") return `Se programme un rappel dans ${input.minutes} min`;
-    if (t === "drah_ask") return `Demande à ${input.to}`;
-    if (t === "drah_task") return input.action === "add" ? `Crée la tâche « ${short(input.title, 50)} »` : input.action === "update" ? `Met à jour la tâche #${input.id}` : "Consulte le tableau";
-    if (t === "drah_note") return input.action === "set" ? `Écrit la note ${input.key}` : "Lit les notes";
-    if (t === "drah_history") return "Relit la conversation";
+    if (t === "drah_send") return input.type === "react" ? tr("Reacts {0}", short(input.text, 8)) : String(input.to) === "user" ? tr("Writes to you") : tr("Writes to {0}", [].concat(input.to || []).map((n) => (n === "user" ? tr("you") : n)).join(", "));
+    if (t === "drah_vote") return input.id ? tr("Votes") : tr("Asks for a vote: {0}", short(input.question, 60));
+    if (t === "drah_show") return tr("Shows {0}", short(input.page, 60));
+    if (t === "drah_later") return tr("Sets a reminder in {0} min", input.minutes);
+    if (t === "drah_ask") return tr("Asks {0}", input.to);
+    if (t === "drah_task") return input.action === "add" ? tr("Creates the task “{0}”", short(input.title, 50)) : input.action === "update" ? tr("Updates task #{0}", input.id) : tr("Looks at the board");
+    if (t === "drah_note") return input.action === "set" ? tr("Writes the note {0}", input.key) : tr("Reads the notes");
+    if (t === "drah_history") return tr("Rereads the conversation");
     return t.replace("drah_", "");
   }
-  const verb = TOOL_VERBS[name] || name.replace(/^mcp__[^_]+__/, "");
+  const verb = (TOOL_VERBS[name] && tr(TOOL_VERBS[name])) || name.replace(/^mcp__[^_]+__/, "");
   const target = input.file_path || input.notebook_path || input.path || input.command || input.pattern || input.url || input.query || input.skill || input.description || "";
   return `${verb} ${name === "Bash" || name === "PowerShell" ? short(target, 70) : base(target) || short(target, 60)}`.trim();
 }
@@ -210,12 +219,12 @@ class Hosted {
     if (this.turnMode) { if (this.state !== "busy") this.setState("idle"); setImmediate(() => flushQueue(this.name)); return; }
     this.applyFresh();
     const r = this.record;
-    if (!r?.cwd || !fs.existsSync(r.cwd)) { this.log({ kind: "error", text: `Dossier introuvable : ${r?.cwd}` }); return; }
+    if (!r?.cwd || !fs.existsSync(r.cwd)) { this.log({ kind: "error", text: tr("Folder not found: {0}", r?.cwd) }); return; }
     const sessionId = r.sessionId || crypto.randomUUID();
     const promptFile = path.join(store.DIR, "runtime", `${this.name}.prompt.md`);
     fs.mkdirSync(path.dirname(promptFile), { recursive: true });
     const teams = !!r.teams && !r.lead;
-    fs.writeFileSync(promptFile, `${HOSTED_PROMPT}${r.lead ? `\n\n${LEAD_PROMPT(r.project)}` : teams ? `\n\n${TEAMS_PROMPT}` : ""}${repoRules(r)}${custom(r)}`);
+    fs.writeFileSync(promptFile, `${hostedPrompt()}${r.lead ? `\n\n${LEAD_PROMPT(r.project)}` : teams ? `\n\n${TEAMS_PROMPT}` : ""}${repoRules(r)}${custom(r)}`);
     this.refresh = false;
     const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
       "--permission-mode", r.permissionMode || "auto", "--permission-prompt-tool", "mcp__drah__drah_permission",
@@ -230,8 +239,8 @@ class Hosted {
       ...(r.lead ? ["--tools", "Read,Grep,Glob,ToolSearch"] : [])]; // le chef découpe : ni commandes ni modifications
     fs.mkdirSync(store.ATTACHMENTS, { recursive: true });
     store.upsertAgent(this.name, { sessionId, hosted: true, ...(r.sessionId ? {} : { sessionCost: 0 }) });
-    this.setState("starting", "Démarre…");
-    this.log({ kind: "system", text: r.sessionId ? "Reprend sa session" : "Démarre une nouvelle session" });
+    this.setState("starting", tr("Starting…"));
+    this.log({ kind: "system", text: r.sessionId ? tr("Resuming its session") : tr("Starting a new session") });
     const env = { ...process.env, DRAH_HOSTED: "1", DRAH_AGENT: this.name, ...(teams ? { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: "1" } : {}) };
     delete env.DRAH_CHANNELS;
     if (!teams) delete env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS;
@@ -253,18 +262,18 @@ class Hosted {
       // Arrêt non demandé (ou redémarrage) en plein travail : les messages en cours ne sont pas perdus.
       if (pending.length && (!stopping || again || this.swap)) {
         store.markUnread(this.name, pending.map((m) => m.id));
-        if (!again && !this.swap) this.log({ kind: "error", text: `Arrêt inattendu (code ${code}) : le message en cours sera relivré au prochain démarrage.` });
+        if (!again && !this.swap) this.log({ kind: "error", text: tr("Stopped unexpectedly (code {0}): the current message will be delivered again at the next start.", code) });
       }
       // Une session reprise qui n'existe plus : on repart sur une session neuve.
       const lost = /No conversation found|session.*not found/i.test(err) && store.exists(this.name);
       if (lost) store.upsertAgent(this.name, { sessionId: null });
       this.setState("stopped");
       if (this.applySwap()) return this.start();
-      this.log({ kind: "system", text: "En pause" });
+      this.log({ kind: "system", text: tr("Paused") });
       if (again || lost) this.start();
       else if (stopping) flushQueue(this.name); // message arrivé pendant l'arrêt
     };
-    proc.on("error", (e) => { this.log({ kind: "error", text: `Impossible de lancer claude : ${e.message}` }); if (!proc.pid) gone(null); });
+    proc.on("error", (e) => { this.log({ kind: "error", text: tr("Could not launch claude: {0}", e.message) }); if (!proc.pid) gone(null); });
     proc.on("exit", gone);
     // Le processus attend ses messages sur stdin : il est prêt dès son lancement.
     setTimeout(() => { if (this.proc !== proc) return; if (this.state === "starting") this.setState("idle"); flushQueue(this.name); }, 300);
@@ -280,7 +289,7 @@ class Hosted {
       if (line.startsWith('{"type":"stream_event"')) { try { this.onPartial(line); } catch { /* morceau illisible : la réponse entière suit */ } continue; }
       let e;
       try { e = JSON.parse(line); } catch { continue; }
-      try { for (const ev of this.parse ? this.parse(e) : [e]) this.onEvent(ev); } catch (err) { this.log({ kind: "error", text: `Événement illisible : ${err.message}` }); }
+      try { for (const ev of this.parse ? this.parse(e) : [e]) this.onEvent(ev); } catch (err) { this.log({ kind: "error", text: tr("Unreadable event: {0}", err.message) }); }
     }
   }
 
@@ -335,7 +344,7 @@ class Hosted {
       // Un sous-agent travaille dans la même session : ses actions portent son nom, pas celui de l'agent.
       const sub = e.parent_tool_use_id && (this.subs.get(e.parent_tool_use_id) || "sous-agent");
       for (const c of e.message?.content || []) {
-        if (c.type === "thinking") { if (this.state === "busy") { this.now = "Réfléchit…"; this.emit("state"); } }
+        if (c.type === "thinking") { if (this.state === "busy") { this.now = tr("Thinking…"); this.emit("state"); } }
         else if (c.type === "text" && c.text.trim()) this.log({ kind: "say", text: c.text, ...(sub ? { sub } : {}) });
         else if (c.type === "tool_use") {
           if (this.turnMode) this.quiet(); // ce n'était pas la réponse finale
@@ -385,29 +394,29 @@ class Hosted {
       this.setState("idle");
       const now = this.record;
       if (overBudget(now) && !overBudget(rec)) store.send({ from: this.name, to: ["user"], type: "help", project: now.project || null,
-        text: `Budget atteint : ${now.cost.toFixed(2)} $ sur ${now.budget} $. Je ne traite plus de message tant que tu ne l'augmentes pas dans mes réglages.` });
+        text: tr("Budget reached: ${0} of ${1}. I won't handle any more messages until you raise it in my settings.", now.cost.toFixed(2), now.budget) });
     }
   }
 
   // Abonnement épuisé : les messages de ce tour attendent la reprise. Rien n'est perdu ni publié.
   limited(text) {
-    const l = usage.hit(this.record, text), at = new Date(l.until), today = at.toDateString() === new Date().toDateString();
+    const l = usage.hit(this.record, text);
     store.markUnread(this.name, this.pending.map((m) => m.id));
     this.pending = [];
     this.sentToUser = false;
     this.quiet();
-    this.log({ kind: "system", text: `Limite de l'abonnement ${engineOf(l.engine).name} atteinte, reprise ${today ? "" : `${at.toLocaleDateString("fr-FR", { weekday: "long" })} `}à ${at.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}` });
+    this.log({ kind: "system", text: tr("{0} plan limit reached, back {1}", engineOf(l.engine).name, when(l.until)) });
     this.setState("idle");
   }
 
   // Un tour raté se voit dans la discussion : l'utilisateur ne doit pas attendre une réponse qui ne viendra pas.
   failed(text) {
     if (this.killed || !this.pending.length) return; // interrompu par l'utilisateur
-    const ask = this.pending.find((p) => p.fromUser), r = this.record, engine = r?.engine || "claude", why = explain(engine, String(text || "")), detail = short(text, 240);
-    if (why && /connecté|n'accepte plus|trop ancien/.test(why)) usage.answered(engine, why);
+    const ask = this.pending.find((p) => p.fromUser), r = this.record, engine = r?.engine || "claude", { why, account } = explain(engine, String(text || "")), detail = short(text, 240);
+    if (account) usage.answered(engine, why);
     if (ask && this.sentToUser) return;
     store.send({ from: this.name, to: ["user"], type: "bug", down: engine, project: r?.project || null, reply_to: ask?.id ?? null,
-      text: why || `${ask ? "Je n'ai pas pu répondre." : "Je me suis arrêté sans finir mon travail en cours."}${detail ? `\n\n\`${detail.replace(/`/g, "'")}\`` : ""}` });
+      text: why || `${ask ? tr("I couldn't answer.") : tr("I stopped without finishing the work I had in progress.")}${detail ? `\n\n\`${detail.replace(/`/g, "'")}\`` : ""}` });
   }
 
   // Applique le changement de outil demandé. Rend vrai s'il y en avait un.
@@ -431,10 +440,12 @@ class Hosted {
     const files = [...new Set(msgs.flatMap((m) => m.files || []))];
     this.pending.push(...msgs.map((m) => ({ id: m.id, fromUser: m.from === "user" && store.isTalk(m) })));
     if (this.turnMode) return this.runTurn(msgs, text, files);
-    this.write({ type: "user", message: { role: "user", content: [{ type: "text", text: `[Drah Work] ${text}${files.length ? `\n\nFichiers joints à ouvrir avec Read : ${files.join(", ")}` : ""}` }] } });
+    this.write({ type: "user", message: { role: "user", content: [{ type: "text", text: `[Drah Work] ${text}${files.length ? `
+
+Attached files to open with Read: ${files.join(", ")}` : ""}` }] } });
     store.markRead(this.name, msgs.map((m) => m.id));
     this.log({ kind: "inbox", from: [...new Set(msgs.map((m) => m.from))], text: short(msgs.map((m) => m.text).join(" · "), 300) });
-    this.setState("busy", "Lit ses messages…");
+    this.setState("busy", tr("Reading its messages…"));
   }
 
   // Un tour Gemini/Codex : le prompt système n'existe pas côté CLI, il est donc joint au premier message de la session.
@@ -443,10 +454,12 @@ class Hosted {
     const r = this.record;
     store.markRead(this.name, msgs.map((m) => m.id));
     this.log({ kind: "inbox", from: [...new Set(msgs.map((m) => m.from))], text: short(msgs.map((m) => m.text).join(" · "), 300) });
-    if (!r?.cwd || !fs.existsSync(r.cwd)) { this.log({ kind: "error", text: `Dossier introuvable : ${r?.cwd}` }); this.pending = []; return; }
-    const intro = r.sessionId && !this.refresh ? "" : `${r.lead ? `${HOSTED_PROMPT}\n\n${LEAD_PROMPT(r.project)}` : HOSTED_PROMPT}${repoRules(r)}${custom(r)}\n\n`;
+    if (!r?.cwd || !fs.existsSync(r.cwd)) { this.log({ kind: "error", text: tr("Folder not found: {0}", r?.cwd) }); this.pending = []; return; }
+    const intro = r.sessionId && !this.refresh ? "" : `${hostedPrompt()}${r.lead ? `\n\n${LEAD_PROMPT(r.project)}` : ""}${repoRules(r)}${custom(r)}\n\n`;
     this.refresh = false;
-    const prompt = `${intro}[Drah Work] ${text}${files.length ? `\n\nFichiers joints à lire : ${files.join(", ")}` : ""}`;
+    const prompt = `${intro}[Drah Work] ${text}${files.length ? `
+
+Attached files to read: ${files.join(", ")}` : ""}`;
     const env = { DRAH_HOSTED: "1", DRAH_AGENT: this.name, ...(process.env.DRAH_DIR ? { DRAH_DIR: process.env.DRAH_DIR } : {}), ...(process.env.DRAH_PORT ? { DRAH_PORT: process.env.DRAH_PORT } : {}) };
     let run;
     try {
@@ -459,7 +472,7 @@ class Hosted {
     }
     const { cmd, args, shell, input } = run;
     this.parse = createParser(r.engine);
-    this.setState("busy", "Lit ses messages…");
+    this.setState("busy", tr("Reading its messages…"));
     const proc = spawn(cmd, args, { cwd: r.cwd, env: { ...process.env, ...env }, shell, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     this.proc = proc;
     let err = "";
@@ -476,9 +489,9 @@ class Hosted {
       this.proc = null;
       this.buf = "";
       this.parse = null;
-      for (const l of err.split("\n")) if (/denied|not allowed|requires? (approval|permission)/i.test(l)) this.log({ kind: "error", text: `Action refusée : ${short(l, 300)}` });
+      for (const l of err.split("\n")) if (/denied|not allowed|requires? (approval|permission)/i.test(l)) this.log({ kind: "error", text: tr("Action denied: {0}", short(l, 300)) });
       if (this.state === "busy") { // fin sans résultat : authentification refusée, interruption, plantage…
-        const why = err.trim() || `${engineOf(r.engine).label} s'est arrêté sans réponse (code ${code})`;
+        const why = err.trim() || tr("{0} stopped without answering (code {1})", engineOf(r.engine).label, code);
         const lost = r.sessionId && !this.killed && /(conversation|session|thread|rollout)[^\n]{0,80}not found|no (conversation|session|thread|rollout)[^\n]{0,40}found/i.test(why);
         if (this.swap || this.again || lost) store.markUnread(this.name, this.pending.map((m) => m.id)); // repris par le nouveau outil, ou dans une session neuve
         if (lost) store.upsertAgent(this.name, { sessionId: null });
@@ -502,9 +515,9 @@ class Hosted {
   interrupt() {
     if (!this.proc) return;
     this.killed = true;
-    if (this.turnMode) { this.log({ kind: "system", text: "Interrompu par l'utilisateur" }); this.proc.kill(); return; }
+    if (this.turnMode) { this.log({ kind: "system", text: tr("Interrupted by the user") }); this.proc.kill(); return; }
     this.write({ type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "interrupt" } });
-    this.log({ kind: "system", text: "Interrompu par l'utilisateur" });
+    this.log({ kind: "system", text: tr("Interrupted by the user") });
   }
 
   stop() {
@@ -535,7 +548,7 @@ class Hosted {
     this.fresh = false;
     this.context = 0;
     store.upsertAgent(this.name, { sessionId: null, context: 0 });
-    this.log({ kind: "system", text: "Conversation vidée : nouvelle session" });
+    this.log({ kind: "system", text: tr("Conversation cleared: new session") });
   }
 
   // Consignes modifiées : prises en compte tout de suite au repos, à la fin du tour sinon. Un travail en cours n'est jamais coupé.
@@ -579,8 +592,8 @@ export function launch({ cwd, project, role = "", engine = "claude", teams = fal
 // relay : passage dicté par une limite d'abonnement, à défaire quand elle est levée.
 export function setEngine(name, engine, { relay = false } = {}) {
   const r = store.agent(name), from = r?.engine || "claude", h = get(name);
-  if (!r?.hosted || r.remote) throw new Error("Cet agent ne tourne pas dans Drah Work sur cette machine.");
-  if (!ENGINES.some((e) => e.id === engine)) throw new Error("Outil inconnu.");
+  if (!r?.hosted || r.remote) throw new Error(tr("This agent doesn't run in Drah Work on this machine."));
+  if (!ENGINES.some((e) => e.id === engine)) throw new Error(tr("Unknown tool."));
   if (from === engine) { if (h.swap) { h.swap = null; h.again = true; } return; } // changement annulé avant d'être appliqué
   const apply = () => {
     const now = store.card(name), kept = { ...now.kept }, old = kept[engine];
@@ -588,7 +601,7 @@ export function setEngine(name, engine, { relay = false } = {}) {
     delete kept[engine];
     store.upsertAgent(name, { engine, kept, model: old?.model || "", effort: old?.effort || "", sessionId: old?.sessionId || null, sessionCost: old?.sessionCost ?? 0, modelUsed: "", context: 0,
       handover: { from, since: old?.at || null }, relayFrom: relay ? from : null });
-    h.log({ kind: "system", text: `Passe sur ${engineOf(engine).name}` });
+    h.log({ kind: "system", text: tr("Switches to {0}", engineOf(engine).name) });
   };
   h.swap = apply;
   if (h.proc) h.stop();
@@ -613,9 +626,9 @@ export function limitAction({ engine, scope = "", action, to }) {
   if (action === "retry") return usage.lift(engine, scope);
   if (action === "stay") { for (const n of back) store.upsertAgent(n, { relayFrom: null }); return; }
   if (action === "back") { for (const n of back) setEngine(n, engine); return; }
-  if (action !== "switch") throw new Error("Action inconnue.");
-  if (!l) throw new Error("Cette limite est déjà levée.");
-  if (!l.others.includes(to)) throw new Error("Cet outil n'est pas utilisable sur cet ordinateur.");
+  if (action !== "switch") throw new Error(tr("Unknown action."));
+  if (!l) throw new Error(tr("This limit has already been lifted."));
+  if (!l.others.includes(to)) throw new Error(tr("This tool can't be used on this computer."));
   for (const n of l.waiting.length ? l.waiting : l.agents) setEngine(n, to, { relay: true });
   usage.seen(engine, scope);
 }
@@ -627,10 +640,13 @@ export function ensureLead(project) {
   if (existing) return existing.name;
   const dir = path.join(store.LEADS, p);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "README.md"), `# Chef d'équipe du projet ${p}\n\nDossier de travail du chef d'équipe Drah Work. Il organise, il ne code pas.\n`);
-  const name = store.registerFolder(dir, `chef-${p}`), other = installed("claude") ? null : otherEngines("claude")[0]?.id; // sans Claude sur cet ordinateur, le chef prend un autre abonnement
-  store.upsertAgent(name, { hosted: true, lead: true, ...(other ? { engine: other, model: "" } : { model: store.settings().leadModel }), permissionMode: "auto", stack: "Chef d'équipe",
-    role: `Découpe les problèmes en tâches, répartit le travail et suit le projet ${p}` });
+  fs.writeFileSync(path.join(dir, "README.md"), `# Team lead of the project ${p}
+
+Working folder of the Drah Work team lead. It organizes, it doesn't code.
+`);
+  const name = store.registerFolder(dir, tr("lead-{0}", p)), other = installed("claude") ? null : otherEngines("claude")[0]?.id; // sans Claude sur cet ordinateur, le chef prend un autre abonnement
+  store.upsertAgent(name, { hosted: true, lead: true, ...(other ? { engine: other, model: "" } : { model: store.settings().leadModel }), permissionMode: "auto", stack: tr("Team lead"),
+    role: tr("Splits problems into tasks, hands out the work and follows the project {0}", p) });
   store.joinProject(p, dir);
   return name;
 }
@@ -666,7 +682,7 @@ export function pauseIdle(now = Date.now()) {
   if (!min) return;
   for (const h of hosted.values()) {
     if (!h.proc || h.turnMode || h.stopping || h.state !== "idle" || now - h.idleSince < min * 60_000) continue;
-    h.log({ kind: "system", text: `Inactif depuis ${min} min : mis en pause` });
+    h.log({ kind: "system", text: tr("Idle for {0} min: paused", min) });
     h.stop();
   }
 }

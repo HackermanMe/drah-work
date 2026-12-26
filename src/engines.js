@@ -4,28 +4,29 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
+import { tr } from "./i18n.js";
 
 const WIN = process.platform === "win32";
 
-// Chaque outil utilise l'abonnement déjà connecté dans son outil : Drah Work ne voit ni clé ni mot de passe.
+// Chaque agent utilise l'abonnement déjà connecté dans son outil : Drah Work ne voit ni clé ni mot de passe.
 // name : l'abonnement, comme on l'appelle ; label : l'outil qui s'en sert ; plan : le compte qu'il faut ; install et login : à taper dans un terminal.
 export const ENGINES = [
-  { id: "claude", name: "Claude", bin: "claude", label: "Claude Code", plan: "un abonnement Claude Pro ou Max", login: "claude",
+  { id: "claude", name: "Claude", bin: "claude", label: "Claude Code", get plan() { return tr("a Claude Pro or Max plan"); }, login: "claude",
     install: WIN ? "irm https://claude.ai/install.ps1 | iex" : "curl -fsSL https://claude.ai/install.sh | bash" },
-  { id: "codex", name: "ChatGPT", bin: "codex", label: "Codex", plan: "un abonnement ChatGPT", install: "npm install -g @openai/codex", login: "codex login",
-    ...(WIN ? { note: "Lent sous Windows : il refait les droits des dossiers avant chaque commande." } : {}) },
-  { id: "antigravity", name: "Gemini", bin: "agy", label: "Antigravity", plan: "un compte Google, même gratuit", login: "agy login",
+  { id: "codex", name: "ChatGPT", bin: "codex", label: "Codex", get plan() { return tr("a ChatGPT plan"); }, install: "npm install -g @openai/codex", login: "codex login",
+    ...(WIN ? { get note() { return tr("Slow on Windows: it rebuilds folder permissions before every command."); } } : {}) },
+  { id: "antigravity", name: "Gemini", bin: "agy", label: "Antigravity", get plan() { return tr("a Google account, even a free one"); }, login: "agy login",
     install: WIN ? "irm https://antigravity.google/cli/install.ps1 | iex" : "curl -fsSL https://antigravity.google/cli/install.sh | bash" },
-  { id: "gemini", name: "Gemini entreprise", bin: "gemini", label: "Gemini CLI", plan: "un compte Google d'entreprise ou une clé Gemini", install: "npm install -g @google/gemini-cli", login: "gemini",
-    note: "Google n'y accepte plus les comptes personnels depuis juin 2026 : pour eux, prends Gemini avec Antigravity." },
+  { id: "gemini", get name() { return tr("Gemini for business"); }, bin: "gemini", label: "Gemini CLI", get plan() { return tr("a Google business account or a Gemini key"); }, install: "npm install -g @google/gemini-cli", login: "gemini",
+    get note() { return tr("Google stopped accepting personal accounts here in June 2026: for those, take Gemini with Antigravity."); } },
 ];
 export const engineOf = (id) => ENGINES.find((e) => e.id === id) || ENGINES[0];
 
-const DEFAULT = { id: "", label: "Modèle par défaut" };
+const DEFAULT = { id: "", label: "Default model" };
 export const ENGINE_MODELS = {
   codex: [DEFAULT],
-  antigravity: [DEFAULT, { id: "gemini-4-neon-high", label: "Gemini Neon", hint: "Le plus fort, avec AI Pro ou Ultra." }, { id: "gemini-4-carbon-high", label: "Gemini Carbon", hint: "Avec AI Pro ou Ultra." },
-    { id: "gemini-helium-high", label: "Gemini Helium" }, { id: "gemini-4-hydrogen-medium", label: "Gemini Hydrogen" }, { id: "gemini-3.8-flash-medium", label: "Gemini 3.8 Flash", hint: "Rapide et économe." }],
+  antigravity: [DEFAULT, { id: "gemini-4-neon-high", label: "Gemini Neon", hint: "The strongest, with AI Pro or Ultra." }, { id: "gemini-4-carbon-high", label: "Gemini Carbon", hint: "With AI Pro or Ultra." },
+    { id: "gemini-helium-high", label: "Gemini Helium" }, { id: "gemini-4-hydrogen-medium", label: "Gemini Hydrogen" }, { id: "gemini-3.8-flash-medium", label: "Gemini 3.8 Flash", hint: "Fast and cheap." }],
   gemini: [DEFAULT, { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro" }, { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash" }],
 };
 
@@ -59,7 +60,7 @@ export function checkAgy({ cmd, pre }) {
     agy = { key: `${file}:${at}`, v };
   }
   const v = agy.v;
-  if (v && (Number(v[1]) - AGY_MIN[0] || Number(v[2]) - AGY_MIN[1]) < 0) throw new Error(`Antigravity ${v[0]} est trop ancien : il peut relancer tes autres conversations et vider ton quota. Mets-le à jour avec « agy update ».`);
+  if (v && (Number(v[1]) - AGY_MIN[0] || Number(v[2]) - AGY_MIN[1]) < 0) throw new Error(tr("Antigravity {0} is too old: it can restart your other conversations and drain your quota. Update it with “agy update”.", v[0]));
 }
 
 const toml = (o) => `{${Object.entries(o).map(([k, v]) => `${k}=${JSON.stringify(String(v))}`).join(",")}}`;
@@ -75,7 +76,7 @@ function patchConfig(cwd, rel, change) {
   if (raw.trim()) {
     try { cfg = JSON.parse(raw); } catch {
       const outside = (re) => (s) => s.replace(new RegExp(`("(?:\\\\.|[^"\\\\])*")|${re}`, "g"), (_, str) => str || ""); // jamais dans une chaîne
-      try { cfg = JSON.parse(outside(",(?=\\s*[}\\]])")(outside("//[^\\n]*|/\\*[\\s\\S]*?\\*/")(raw))); plain = false; } catch { throw new Error(`${rel} est illisible : corrige-le pour que cet agent puisse travailler.`); }
+      try { cfg = JSON.parse(outside(",(?=\\s*[}\\]])")(outside("//[^\\n]*|/\\*[\\s\\S]*?\\*/")(raw))); plain = false; } catch { throw new Error(tr("{0} can't be read: fix it so this agent can work.", rel)); }
     }
   }
   const next = change(cfg);
@@ -198,7 +199,7 @@ export function createParser(engine) {
       else if (e.type === "tool_result") out.push(done(e.tool_id, e.output ?? e.error?.message ?? "", e.status === "error"));
       else if (e.type === "result") {
         flush(out);
-        out.push({ type: "result", is_error: e.status === "error", result: e.status === "error" ? e.error?.message || "Échec du tour" : st.last, duration_ms: e.stats?.duration_ms, total_cost_usd: 0 });
+        out.push({ type: "result", is_error: e.status === "error", result: e.status === "error" ? e.error?.message || tr("The turn failed") : st.last, duration_ms: e.stats?.duration_ms, total_cost_usd: 0 });
       }
       return out;
     };
@@ -230,7 +231,7 @@ export function createParser(engine) {
       } else if (e.event === "result" && r) {
         flush(out);
         const bad = r.status !== "SUCCESS";
-        out.push({ type: "result", is_error: bad, result: bad ? r.error || "Échec du tour" : st.last || r.response || "", duration_ms: Math.round((r.duration_seconds || 0) * 1000), total_cost_usd: 0 });
+        out.push({ type: "result", is_error: bad, result: bad ? r.error || tr("The turn failed") : st.last || r.response || "", duration_ms: Math.round((r.duration_seconds || 0) * 1000), total_cost_usd: 0 });
       }
       return out;
     };
@@ -251,7 +252,7 @@ export function createParser(engine) {
         out.push(done(it.id, body || "", it.status === "failed" || (it.exit_code != null && it.exit_code !== 0)));
       }
     } else if (e.type === "turn.completed") out.push({ type: "result", is_error: false, result: st.last, total_cost_usd: 0 });
-    else if (e.type === "turn.failed") out.push({ type: "result", is_error: true, result: e.error?.message || "Échec du tour" });
+    else if (e.type === "turn.failed") out.push({ type: "result", is_error: true, result: e.error?.message || tr("The turn failed") });
     return out;
   };
 }

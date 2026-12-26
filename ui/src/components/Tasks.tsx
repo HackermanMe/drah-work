@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { actions, useAgent, useCrew, useStore, type Task, type TaskStatus } from "@/lib/api";
-import { ago, displayName, doing, isActive, plural } from "@/lib/util";
+import { ago, displayName, doing, isActive } from "@/lib/util";
 import { ui, useUi } from "@/lib/ui";
 import { acts } from "./acts";
 import { Face } from "./Face";
@@ -14,10 +14,11 @@ import { MoreButton, openMenuAt, type Item } from "./Menu";
 import { taskItems } from "./menus";
 import { Delta, isReviewing, ReviewBadge, ReviewPane } from "./Review";
 import { Choose, Empty, IconAction, Key, run, Tip, Toggle } from "./shared";
+import { tr, trn } from "@/lib/i18n";
 
 export const COLS: { id: TaskStatus; label: string; dot: string }[] = [
-  { id: "todo", label: "À faire", dot: "bg-idle" }, { id: "doing", label: "En cours", dot: "bg-primary" }, { id: "blocked", label: "Bloqué", dot: "bg-destructive" },
-  { id: "review", label: "À relire", dot: "bg-signal" }, { id: "done", label: "Terminé", dot: "bg-ok" },
+  { id: "todo", label: tr("To do"), dot: "bg-idle" }, { id: "doing", label: tr("In progress"), dot: "bg-primary" }, { id: "blocked", label: tr("Blocked"), dot: "bg-destructive" },
+  { id: "review", label: tr("To approve"), dot: "bg-signal" }, { id: "done", label: tr("Done"), dot: "bg-ok" },
 ];
 const labelOf = (s: TaskStatus) => COLS.find((c) => c.id === s)!.label;
 export const waitingFor = (t: Task, all: Task[]) => (t.depends_on || []).map((id) => all.find((x) => x.id === id)).filter((x): x is Task => !!x && x.status !== "done");
@@ -33,16 +34,16 @@ function Card({ t, all }: { t: Task; all: Task[] }) {
     <article draggable data-menu={`task:${t.id}`} onDragStart={(e) => { e.dataTransfer.setData("text/task", String(t.id)); e.dataTransfer.effectAllowed = "move"; }} onClick={(e) => { if (!(e.target as HTMLElement).closest("button")) ui.openTask(t.id); }}
       className="arrive group cursor-pointer rounded-xl bg-card p-2.5 shadow-lift ring-1 ring-transparent transition-shadow hover:ring-input">
       <div className="flex items-start gap-2"><h4 className="min-w-0 flex-1 text-[13.5px] leading-snug font-medium [overflow-wrap:anywhere]"><button onClick={() => ui.openTask(t.id)} className="rounded text-left">{t.title}</button></h4>
-        <MoreButton label="Actions sur la tâche" items={() => taskItems(t.id)} className="-mt-1 -mr-1 size-6 text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100" /></div>
+        <MoreButton label={tr("Actions for the task")} items={() => taskItems(t.id)} className="-mt-1 -mr-1 size-6 text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100" /></div>
       <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12.5px] text-muted-foreground">
-        {t.assignee && <Tip label={`Confiée à ${displayName(t.assignee)}`} side="bottom"><span className="flex"><Face name={t.assignee} size={20} /></span></Tip>}
-        {waiting.length > 0 && <span className="flex min-w-0 items-center gap-1" title={waiting.map((d) => d.title).join("\n")}><Link2 size={12} className="shrink-0" /><span className="truncate">attend {waiting.length > 1 ? plural(waiting.length, "tâche") : `« ${waiting[0].title} »`}</span></span>}
-        {t.contract && <button onClick={() => ui.openNote(t.contract!)} title={version ? "Lire l'accord" : "Accord pas encore écrit"} className="hit flex max-w-full items-center gap-1 rounded hover:text-foreground"><FileText size={12} className="shrink-0" /><span className="truncate">{t.contract}{version ? ` v${version}` : ", à écrire"}</span></button>}
+        {t.assignee && <Tip label={tr("Assigned to {0}", displayName(t.assignee))} side="bottom"><span className="flex"><Face name={t.assignee} size={20} /></span></Tip>}
+        {waiting.length > 0 && <span className="flex min-w-0 items-center gap-1" title={waiting.map((d) => d.title).join("\n")}><Link2 size={12} className="shrink-0" /><span className="truncate">{waiting.length > 1 ? trn(waiting.length, "waiting for {0} task", "waiting for {0} tasks") : tr("waiting for “{0}”", waiting[0].title)}</span></span>}
+        {t.contract && <button onClick={() => ui.openNote(t.contract!)} title={version ? tr("Read the contract") : tr("Contract not written yet")} className="hit flex max-w-full items-center gap-1 rounded hover:text-foreground"><FileText size={12} className="shrink-0" /><span className="truncate">{t.contract}{version ? ` v${version}` : tr(", to be written")}</span></button>}
         {!!t.changes?.files && t.status !== "doing" && <Delta {...t.changes} />}<ReviewBadge t={t} />
       </div>
       {t.status === "doing" && working && <p className="mt-1.5 flex items-center gap-1.5 text-[12.5px] text-primary"><i className="working size-1.5 shrink-0 rounded-full bg-primary" /><span className="truncate">{doing(agent).text}</span></p>}
-      {t.status === "review" && !isReviewing(t) ? <div className={foot}><span className="flex-1 text-signal-ink">Attend ton accord</span><Button size="xs" variant="signal" onClick={() => ui.openTask(t.id)}>Regarder</Button></div>
-        : stalled && <div className={foot}><span className="flex-1">{t.status === "doing" ? "À l'arrêt" : "Pas commencée"}</span><Button size="xs" variant="outline" disabled={sent} onClick={() => { setSent(true); acts.nudge(t); }}><RotateCw />Relancer</Button></div>}
+      {t.status === "review" && !isReviewing(t) ? <div className={foot}><span className="flex-1 text-signal-ink">{tr("Waiting for your go-ahead")}</span><Button size="xs" variant="signal" onClick={() => ui.openTask(t.id)}>{tr("Take a look")}</Button></div>
+        : stalled && <div className={foot}><span className="flex-1">{t.status === "doing" ? tr("Stalled") : tr("Not started")}</span><Button size="xs" variant="outline" disabled={sent} onClick={() => { setSent(true); acts.nudge(t); }}><RotateCw />{tr("Nudge")}</Button></div>}
     </article>
   );
 }
@@ -56,9 +57,9 @@ function QuickAdd() {
   const submit = (e: FormEvent) => { e.preventDefault(); if (!clean) return; setTitle(""); setWho(assignee); run(actions.addTask(clean, assignee).then(() => true)).then((ok) => { if (!ok) setTitle(title); }); };
   return (
     <form onSubmit={submit} className="flex items-center gap-1 rounded-xl border border-dashed border-input py-1 pr-1 pl-1.5 focus-within:border-solid focus-within:border-ring focus-within:bg-card">
-      <Tip label={`Pour ${displayName(assignee)}. Changer`}><button type="button" aria-label={`Pour ${displayName(assignee)}. Changer`} className="hit rounded-[29%]" onClick={(e) => openMenuAt(e.currentTarget, crew.map((a) => ({ label: displayName(a.name), face: a.name, hint: a.lead ? "chef d'équipe" : undefined, on: a.name === assignee, run: () => setWho(a.name) })))}><Face name={assignee} size={22} /></button></Tip>
-      <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ajouter une tâche" aria-label="Titre de la nouvelle tâche" className="h-7 min-w-0 flex-1 bg-transparent px-1.5 text-[13.5px] outline-none placeholder:text-muted-foreground" />
-      {clean ? <Key className="mr-1">Entrée</Key> : <IconAction label="Fiche complète" keys="T" className="size-7 text-muted-foreground" onClick={() => ui.openTask(null, { assignee })}><Maximize2 /></IconAction>}
+      <Tip label={tr("For {0}. Change", displayName(assignee))}><button type="button" aria-label={tr("For {0}. Change", displayName(assignee))} className="hit rounded-[29%]" onClick={(e) => openMenuAt(e.currentTarget, crew.map((a) => ({ label: displayName(a.name), face: a.name, hint: a.lead ? tr("team lead") : undefined, on: a.name === assignee, run: () => setWho(a.name) })))}><Face name={assignee} size={22} /></button></Tip>
+      <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tr("Add a task")} aria-label={tr("Title of the new task")} className="h-7 min-w-0 flex-1 bg-transparent px-1.5 text-[13.5px] outline-none placeholder:text-muted-foreground" />
+      {clean ? <Key className="mr-1">{tr("Enter")}</Key> : <IconAction label={tr("Full form")} keys="T" className="size-7 text-muted-foreground" onClick={() => ui.openTask(null, { assignee })}><Maximize2 /></IconAction>}
     </form>
   );
 }
@@ -71,11 +72,11 @@ export function Tasks() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-13 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-3 pb-2 sm:px-6">
-        <Choose label="Affichage" value={view === "map" ? "map" : "board"} onChange={(v) => ui.go(v)} options={[["board", "Colonnes"], ["map", "Carte"]]} />
-        {view !== "map" && people.length > 1 && <div className="flex gap-1" role="group" aria-label="Filtrer par agent">{people.map((p) => <Tip key={p} label={who === p ? "Voir tout le monde" : `Seulement ${displayName(p)}`}><button aria-pressed={who === p} aria-label={`Tâches de ${displayName(p)}`} onClick={() => setWho(who === p ? "" : p)} className={cn("rounded-[29%] transition-opacity", who && who !== p && "opacity-40", who === p && "ring-2 ring-primary ring-offset-2 ring-offset-background")}><Face name={p} size={26} /></button></Tip>)}</div>}
-        {project && <Tip label="Chaque tâche finie est relue avant d'être acceptée. Compte une courte session de plus par tâche." side="bottom"><div className="ml-auto"><Toggle label="Relecture automatique" checked={auto} onChange={(on) => run(actions.updateProject(project, { review: on ? "auto" : "" }), on ? "Chaque tâche finie sera relue." : "Relecture à la demande.")} /></div></Tip>}
+        <Choose label={tr("Display")} value={view === "map" ? "map" : "board"} onChange={(v) => ui.go(v)} options={[["board", tr("Columns")], ["map", tr("Map")]]} />
+        {view !== "map" && people.length > 1 && <div className="flex gap-1" role="group" aria-label={tr("Filter by agent")}>{people.map((p) => <Tip key={p} label={who === p ? tr("Show everyone") : tr("Only {0}", displayName(p))}><button aria-pressed={who === p} aria-label={tr("{0}'s tasks", displayName(p))} onClick={() => setWho(who === p ? "" : p)} className={cn("rounded-[29%] transition-opacity", who && who !== p && "opacity-40", who === p && "ring-2 ring-primary ring-offset-2 ring-offset-background")}><Face name={p} size={26} /></button></Tip>)}</div>}
+        {project && <Tip label={tr("Each finished task is reviewed before it's accepted. Expect one more short session per task.")} side="bottom"><div className="ml-auto"><Toggle label={tr("Automatic review")} checked={auto} onChange={(on) => run(actions.updateProject(project, { review: on ? "auto" : "" }), on ? tr("Each finished task will be reviewed.") : tr("Review on request."))} /></div></Tip>}
       </div>
-      {view === "map" ? <Suspense fallback={<div className="flex-1" />}><Graph /></Suspense> : nobody ? <Empty object="robot" title="Personne pour les faire" action={<Button variant="ink" onClick={() => ui.open("launch")}><Plus />Installer un agent</Button>}>Installe un agent, puis confie-lui une tâche ici. Le chef peut aussi découper un sujet et répartir le travail.</Empty> : (
+      {view === "map" ? <Suspense fallback={<div className="flex-1" />}><Graph /></Suspense> : nobody ? <Empty object="robot" title={tr("Nobody to do them")} action={<Button variant="ink" onClick={() => ui.open("launch")}><Plus />{tr("Set up an agent")}</Button>}>{tr("Set up an agent, then give it a task here. The team lead can also split a topic and hand out the work.")}</Empty> : (
         <div className="flex min-h-0 flex-1 snap-x gap-3 overflow-x-auto px-4 pb-4 sm:snap-none sm:px-6">
           {cols.map((c) => { const items = shown.filter((t) => t.status === c.id), done = c.id === "done", list = done ? [...items].reverse().slice(0, all ? undefined : 12) : items; return (
             <section key={c.id} aria-label={c.label} onDragOver={(e) => { if (!e.dataTransfer.types.includes("text/task")) return; e.preventDefault(); setOver(c.id); }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }}
@@ -85,8 +86,8 @@ export function Tasks() {
               <div className="-mx-1.5 flex min-h-20 flex-1 flex-col gap-2 overflow-y-auto px-1.5 pb-2">
                 {c.id === "todo" && <QuickAdd />}
                 {list.map((t) => <Card key={t.id} t={t} all={tasks} />)}
-                {done && items.length > list.length && <button onClick={() => setAll(true)} className="rounded-lg py-1.5 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground">Voir les {items.length - list.length} autres</button>}
-                {ready && !tasks.length && c.id === "todo" && <p className="px-2 py-3 text-[13px] text-pretty text-muted-foreground">Le chef découpe un sujet en tâches et les répartit. Tu peux aussi en confier une toi-même, ici.</p>}
+                {done && items.length > list.length && <button onClick={() => setAll(true)} className="rounded-lg py-1.5 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground">{tr("See the other {0}", items.length - list.length)}</button>}
+                {ready && !tasks.length && c.id === "todo" && <p className="px-2 py-3 text-[13px] text-pretty text-muted-foreground">{tr("The team lead splits a topic into tasks and hands them out. You can also assign one yourself, here.")}</p>}
               </div>
             </section>
           ); })}
@@ -126,24 +127,24 @@ export function TaskSheet() {
     if (task && !changed) return ui.closeTask();
     setBusy(true);
     const body = { ...d, title: d.title.trim(), contract: d.contract || null }, patch = Object.fromEntries(Object.entries(body).filter(([k, v]) => JSON.stringify(v || "") !== JSON.stringify(start.current[k as keyof Draft])));
-    const ok = await run((async () => { if (task) await actions.updateTask(task.id, patch as Partial<Task>); else await actions.addTask(body.title, body.assignee, body.details, body.depends_on, body.contract); return true; })(), task ? "Tâche enregistrée." : `Confiée à ${displayName(d.assignee)}.`);
+    const ok = await run((async () => { if (task) await actions.updateTask(task.id, patch as Partial<Task>); else await actions.addTask(body.title, body.assignee, body.details, body.depends_on, body.contract); return true; })(), task ? tr("Task saved.") : tr("Assigned to {0}.", displayName(d.assignee)));
     setBusy(false);
     if (ok) ui.closeTask();
   };
   const reading = !!task && tab === "changes";
   const form = (
     <form className="flex min-h-0 flex-1 flex-col gap-3" onSubmit={(e) => { e.preventDefault(); save(); }} onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); } }}>
-      <textarea autoFocus={!task} rows={1} value={d.title} onChange={(e) => put({ title: e.target.value.replace(/\n/g, " ") })} onKeyDown={(e) => { if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.currentTarget.form?.querySelector<HTMLTextAreaElement>("[data-details]")?.focus(); } }} aria-label="Titre" placeholder="Que faut-il faire ?" className="field-sizing-content w-full shrink-0 resize-none rounded-lg bg-transparent text-[18px] leading-snug font-semibold outline-none placeholder:text-muted-foreground" />
+      <textarea autoFocus={!task} rows={1} value={d.title} onChange={(e) => put({ title: e.target.value.replace(/\n/g, " ") })} onKeyDown={(e) => { if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.currentTarget.form?.querySelector<HTMLTextAreaElement>("[data-details]")?.focus(); } }} aria-label={tr("Title")} placeholder={tr("What needs to be done?")} className="field-sizing-content w-full shrink-0 resize-none rounded-lg bg-transparent text-[18px] leading-snug font-semibold outline-none placeholder:text-muted-foreground" />
       <div className="flex shrink-0 flex-wrap gap-1.5">
-        <Chip label="Confiée à" off={!d.assignee} items={() => crew.map((a) => ({ label: displayName(a.name), face: a.name, hint: a.lead ? "chef d'équipe" : a.role || undefined, on: a.name === d.assignee, run: () => put({ assignee: a.name }) }))}>{d.assignee ? <><Face name={d.assignee} size={20} className="-ml-1" />{displayName(d.assignee)}</> : <><UserRound />À qui ?</>}</Chip>
-        {task && <Chip label="Statut" items={() => COLS.map((c) => ({ label: c.label, on: c.id === d.status, run: () => put({ status: c.id }) }))}><span className={cn("size-2 rounded-full", COLS.find((c) => c.id === d.status)!.dot)} />{labelOf(d.status)}</Chip>}
-        <Chip label="Accord à respecter" off={!d.contract} items={() => [...notes.map((n): Item => ({ label: n.key, hint: `v${n.v}`, on: n.key === d.contract, run: () => put({ contract: n.key }) })), ...(notes.length ? ["-" as const] : []), { label: "Aucun accord", on: !d.contract, run: () => put({ contract: "" }) }]}><FileText /><span className="truncate">{d.contract || "Accord"}</span></Chip>
-        {candidates.length > 0 && <Chip label="Attend la fin de" off={!waits.length} items={() => candidates.map((t) => ({ label: t.title, face: t.assignee, on: d.depends_on.includes(t.id), run: () => put({ depends_on: d.depends_on.includes(t.id) ? d.depends_on.filter((x) => x !== t.id) : [...d.depends_on, t.id] }) }))}><Link2 /><span className="max-w-56 truncate">{waits.length ? `Attend ${waits.length > 1 ? plural(waits.length, "tâche") : `« ${waits[0]} »`}` : "Attend une autre tâche"}</span></Chip>}
+        <Chip label={tr("Assigned to")} off={!d.assignee} items={() => crew.map((a) => ({ label: displayName(a.name), face: a.name, hint: a.lead ? tr("team lead") : a.role || undefined, on: a.name === d.assignee, run: () => put({ assignee: a.name }) }))}>{d.assignee ? <><Face name={d.assignee} size={20} className="-ml-1" />{displayName(d.assignee)}</> : <><UserRound />{tr("To whom?")}</>}</Chip>
+        {task && <Chip label={tr("Status")} items={() => COLS.map((c) => ({ label: c.label, on: c.id === d.status, run: () => put({ status: c.id }) }))}><span className={cn("size-2 rounded-full", COLS.find((c) => c.id === d.status)!.dot)} />{labelOf(d.status)}</Chip>}
+        <Chip label={tr("Contract to follow")} off={!d.contract} items={() => [...notes.map((n): Item => ({ label: n.key, hint: `v${n.v}`, on: n.key === d.contract, run: () => put({ contract: n.key }) })), ...(notes.length ? ["-" as const] : []), { label: tr("No contract"), on: !d.contract, run: () => put({ contract: "" }) }]}><FileText /><span className="truncate">{d.contract || tr("Contract")}</span></Chip>
+        {candidates.length > 0 && <Chip label={tr("Waits for the end of")} off={!waits.length} items={() => candidates.map((t) => ({ label: t.title, face: t.assignee, on: d.depends_on.includes(t.id), run: () => put({ depends_on: d.depends_on.includes(t.id) ? d.depends_on.filter((x) => x !== t.id) : [...d.depends_on, t.id] }) }))}><Link2 /><span className="max-w-56 truncate">{waits.length ? waits.length > 1 ? trn(waits.length, "Waits for {0} task", "Waits for {0} tasks") : tr("Waits for “{0}”", waits[0]) : tr("Waits for another task")}</span></Chip>}
       </div>
-      <textarea data-details rows={6} value={d.details} onChange={(e) => put({ details: e.target.value })} aria-label="Détails" placeholder="Ce qui est attendu, les fichiers concernés, comment vérifier que c'est bon" className="field-sizing-content min-h-36 w-full flex-1 resize-none overflow-y-auto rounded-xl bg-muted/70 px-3.5 py-3 leading-relaxed outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring" />
+      <textarea data-details rows={6} value={d.details} onChange={(e) => put({ details: e.target.value })} aria-label={tr("Details")} placeholder={tr("What is expected, the files involved, how to check it's right")} className="field-sizing-content min-h-36 w-full flex-1 resize-none overflow-y-auto rounded-xl bg-muted/70 px-3.5 py-3 leading-relaxed outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring" />
       <DialogFooter className="shrink-0 items-center">
-        {task && <span className="text-[12.5px] text-muted-foreground sm:mr-auto">Modifiée {ago(task.updated)}</span>}
-        <Button type="submit" disabled={busy || !d.title.trim() || !d.assignee || (!!task && !changed)}>{task ? "Enregistrer" : d.assignee ? `Confier à ${displayName(d.assignee)}` : "Confier"}<Key className="bg-primary-foreground/20 text-inherit">Ctrl ⏎</Key></Button>
+        {task && <span className="text-[12.5px] text-muted-foreground sm:mr-auto">{tr("Changed {0}", ago(task.updated))}</span>}
+        <Button type="submit" disabled={busy || !d.title.trim() || !d.assignee || (!!task && !changed)}>{task ? tr("Save") : d.assignee ? tr("Assign to {0}", displayName(d.assignee)) : tr("Assign")}<Key className="bg-primary-foreground/20 text-inherit">Ctrl ⏎</Key></Button>
       </DialogFooter>
     </form>
   );
@@ -152,11 +153,11 @@ export function TaskSheet() {
       <DialogContent className={cn("flex max-h-[90dvh] flex-col gap-3", reading ? "h-[90dvh] max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:rounded-none max-sm:p-4 sm:max-w-[min(1180px,calc(100vw-3rem))]" : "sm:max-w-xl")}>
         {task ? (
           <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-3">
-            <div className="flex items-center gap-2 pr-8"><TabsList><TabsTrigger value="details">Tâche</TabsTrigger><TabsTrigger value="changes">Modifications{!!task.changes?.files && <span className="text-muted-foreground">{task.changes.files}</span>}</TabsTrigger></TabsList><DialogTitle className={cn("min-w-0 flex-1 truncate text-[15px]", !reading && "sr-only")}>{task.title}</DialogTitle><DialogDescription className="sr-only">Tâche numéro {task.id}, {labelOf(task.status)}</DialogDescription><MoreButton label="Actions sur la tâche" items={() => taskItems(task.id).filter((x) => x === "-" || !("label" in x) || x.label !== "Ouvrir")} className="ml-auto" /></div>
+            <div className="flex items-center gap-2 pr-8"><TabsList><TabsTrigger value="details">{tr("Task")}</TabsTrigger><TabsTrigger value="changes">{tr("Changes")}{!!task.changes?.files && <span className="text-muted-foreground">{task.changes.files}</span>}</TabsTrigger></TabsList><DialogTitle className={cn("min-w-0 flex-1 truncate text-[15px]", !reading && "sr-only")}>{task.title}</DialogTitle><DialogDescription className="sr-only">{tr("Task number {0}, {1}", task.id, labelOf(task.status))}</DialogDescription><MoreButton label={tr("Actions for the task")} items={() => taskItems(task.id).filter((x) => x === "-" || !("label" in x) || x.label !== tr("Open"))} className="ml-auto" /></div>
             <TabsContent value="details" className="flex min-h-0 flex-col">{form}</TabsContent>
             <TabsContent value="changes" className="flex min-h-0 flex-col gap-4">{reading && <ReviewPane key={task.id} task={task} onClose={ui.closeTask} />}</TabsContent>
           </Tabs>
-        ) : <><DialogTitle className="text-[13px] font-medium text-muted-foreground">Nouvelle tâche</DialogTitle><DialogDescription className="sr-only">L'agent choisi est prévenu dès que la tâche est prête.</DialogDescription>{crew.length ? form : <Empty object="robot" title="Personne à qui la confier" action={<Button variant="ink" onClick={() => { ui.closeTask(); ui.open("launch"); }}>Installer un agent</Button>}>Installe d'abord un agent à cet étage.</Empty>}</>}
+        ) : <><DialogTitle className="text-[13px] font-medium text-muted-foreground">{tr("New task")}</DialogTitle><DialogDescription className="sr-only">{tr("The chosen agent is told as soon as the task is ready.")}</DialogDescription>{crew.length ? form : <Empty object="robot" title={tr("Nobody to assign it to")} action={<Button variant="ink" onClick={() => { ui.closeTask(); ui.open("launch"); }}>{tr("Set up an agent")}</Button>}>{tr("First set up an agent on this floor.")}</Empty>}</>}
       </DialogContent>
     </Dialog>
   );

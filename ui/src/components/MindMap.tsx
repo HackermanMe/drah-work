@@ -7,13 +7,14 @@ import "@xyflow/react/dist/base.css";
 import { CheckCheck, FileText, Maximize, MessageCircleQuestion, Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { actions, crewOf, useStore, type Agent, type Note } from "@/lib/api";
-import { displayName, doing, isActive, plural, projectLabel, tint } from "@/lib/util";
+import { displayName, doing, isActive, projectLabel, tint } from "@/lib/util";
 import { ui } from "@/lib/ui";
 import { Face } from "./Face";
 import { Windows } from "./Rail";
 import { isReviewing, ReviewBadge } from "./Review";
 import { Empty, IconAction, run } from "./shared";
 import { COLS, waitingFor } from "./Tasks";
+import { tr, trn } from "@/lib/i18n";
 
 type Data = { kind: "project" | "agent" | "task" | "note" | "done"; side: 1 | -1 | 0; dim?: boolean; drop?: boolean; content: ReactNode };
 type N = Node<Data>;
@@ -86,10 +87,10 @@ function Graph() {
             <button className={cn(press, "flex min-w-0 items-center gap-2.5 p-2.5")} disabled={!a} onClick={() => ui.openAgent(b.name)}>
               <Face name={b.name} size={34} />
               <span className="min-w-0"><span className="block truncate font-medium leading-tight">{displayName(b.name)}</span>
-                <span className={cn("block truncate text-[12px] text-muted-foreground", active && "text-primary")}>{a ? doing(a).text : "a quitté l'étage"}</span></span>
+                <span className={cn("block truncate text-[12px] text-muted-foreground", active && "text-primary")}>{a ? doing(a).text : tr("has left the floor")}</span></span>
             </button>
-            {asking.split(",").includes(b.name) && <IconAction label={`${displayName(b.name)} attend ta décision`} className="nodrag bg-signal text-signal-key hover:bg-signal/80" onClick={() => ui.tray(true)}><MessageCircleQuestion /></IconAction>}
-            {a && <IconAction label={`Confier une tâche à ${displayName(b.name)}`} className="nodrag" onClick={() => newTask(b.name)}><Plus /></IconAction>}
+            {asking.split(",").includes(b.name) && <IconAction label={tr("{0} is waiting for your decision", displayName(b.name))} className="nodrag bg-signal text-signal-key hover:bg-signal/80" onClick={() => ui.tray(true)}><MessageCircleQuestion /></IconAction>}
+            {a && <IconAction label={tr("Give {0} a task", displayName(b.name))} className="nodrag" onClick={() => newTask(b.name)}><Plus /></IconAction>}
           </div>
         ));
         links.push({ id, source: "project", sourceHandle: side === 1 ? "r" : "l", target: id, targetHandle: "in", style: { stroke: tint(b.name), strokeWidth: active ? 4 : 2, opacity: active ? 1 : 0.5 } }); // au travail : un trait franc, sans animation (elle redessinait la carte en continu)
@@ -99,7 +100,7 @@ function Graph() {
           place(tid, "task", side, X.task, ty, (
             <button className={cn(press, "block px-3 py-2")} data-menu={`task:${t.id}`} onClick={() => ui.openTask(t.id)}>
               <span className="block truncate text-[13px] font-medium">{t.title}</span>
-              <span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted-foreground"><span className={cn("size-2 shrink-0 rounded-full", col.dot)} /><span className={cn("truncate", !waits.length && "shrink-0")}>{waits.length ? `Attend ${waits.map((w) => w.title).join(", ")}` : (t.status === "review" || isReviewing(t)) && t.review?.state ? <ReviewBadge t={t} /> : col.label}</span>{!waits.length && t.contract && <span className="ml-auto flex min-w-0 items-center gap-1"><FileText size={11} className="shrink-0" /><span className="truncate">{t.contract}</span></span>}</span>
+              <span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted-foreground"><span className={cn("size-2 shrink-0 rounded-full", col.dot)} /><span className={cn("truncate", !waits.length && "shrink-0")}>{waits.length ? tr("Waits for {0}", waits.map((w) => w.title).join(", ")) : (t.status === "review" || isReviewing(t)) && t.review?.state ? <ReviewBadge t={t} /> : col.label}</span>{!waits.length && t.contract && <span className="ml-auto flex min-w-0 items-center gap-1"><FileText size={11} className="shrink-0" /><span className="truncate">{t.contract}</span></span>}</span>
             </button>
           ), true);
           links.push({ id: tid, source: id, sourceHandle: "out", target: tid, targetHandle: "in", style: { stroke: tint(b.name), strokeWidth: 1.5 } });
@@ -109,7 +110,7 @@ function Graph() {
           ty += TASK;
         }
         if (b.done) {
-          place(`f:${b.name}`, "done", side, X.task, ty + 2, <span className="flex items-center gap-1.5 px-3 py-1.5 text-[12px] text-muted-foreground"><CheckCheck size={13} className="text-ok" />{plural(b.done, "terminée")}</span>);
+          place(`f:${b.name}`, "done", side, X.task, ty + 2, <span className="flex items-center gap-1.5 px-3 py-1.5 text-[12px] text-muted-foreground"><CheckCheck size={13} className="text-ok" />{trn(b.done, "{0} task done", "{0} tasks done")}</span>);
           links.push({ id: `f:${b.name}`, source: id, sourceHandle: "out", target: `f:${b.name}`, targetHandle: "in", style: { stroke: "var(--border)", strokeWidth: 1.5 } });
           tie.push([id, `f:${b.name}`]);
         }
@@ -122,7 +123,7 @@ function Graph() {
       const id = `n:${key}`, gaps = note?.check?.gaps?.length ?? 0;
       place(id, "note", 0, -W.note / 2, 70 + i * 56, (
         <button className={cn(press, "flex items-center gap-2 px-3 py-2")} data-menu={note ? `note:${key}` : undefined} onClick={() => ui.openNote(key)}>
-          <FileText size={15} className="shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 truncate text-[13px] font-medium">{key}</span><span className={cn("text-[12px] text-muted-foreground", (!note || gaps > 0) && "text-signal-ink")}>{!note ? "à écrire" : gaps ? plural(gaps, "écart") : `v${note.v}`}</span>{note?.check?.state === "done" && !gaps && <CheckCheck size={13} className="shrink-0 text-ok" aria-label="Code vérifié" />}
+          <FileText size={15} className="shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 truncate text-[13px] font-medium">{key}</span><span className={cn("text-[12px] text-muted-foreground", (!note || gaps > 0) && "text-signal-ink")}>{!note ? tr("to be written") : gaps ? trn(gaps, "{0} mismatch", "{0} mismatches") : `v${note.v}`}</span>{note?.check?.state === "done" && !gaps && <CheckCheck size={13} className="shrink-0 text-ok" aria-label={tr("Code checked")} />}
         </button>
       ));
       links.push({ id, source: "project", sourceHandle: "b", target: id, targetHandle: "in", style: { stroke: "var(--input)", strokeWidth: 1.5 } });
@@ -161,11 +162,11 @@ function Graph() {
     dragging.current = false;
     const to = under(n)?.slice(2), t = tasks.find((x) => `t:${x.id}` === n.id);
     setTarget(null);
-    if (t && to && to !== t.assignee && hub?.agents.some((a) => a.name === to && a.project === project)) await run(actions.updateTask(t.id, { assignee: to }), `« ${t.title} » passe à ${displayName(to)}.`);
+    if (t && to && to !== t.assignee && hub?.agents.some((a) => a.name === to && a.project === project)) await run(actions.updateTask(t.id, { assignee: to }), tr("“{0}” goes to {1}.", t.title, displayName(to)));
     setNodes(base);
   };
   const crewless = !hub?.agents.some((a) => a.project === project);
-  if (crewless && !tasks.length && !notes.length) return <Empty object="plante" title="La carte est encore vierge" action={<Button variant="ink" onClick={() => ui.open("launch")}><Plus />Installer un agent</Button>}>Les agents, leurs tâches et leurs accords s'y dessinent au fur et à mesure.</Empty>;
+  if (crewless && !tasks.length && !notes.length) return <Empty object="plante" title={tr("The map is still blank")} action={<Button variant="ink" onClick={() => ui.open("launch")}><Plus />{tr("Set up an agent")}</Button>}>{tr("The agents, their tasks and their contracts are drawn here as they come.")}</Empty>;
   return (
     <div ref={setFrame} className="relative min-h-0 flex-1">
       <ReactFlow nodes={nodes} edges={shown} nodeTypes={nodeTypes} onNodesChange={onNodesChange} fitView fitViewOptions={fit} minZoom={0.25} maxZoom={1.5} style={{ "--xy-background-color": "transparent", "--xy-attribution-background-color": "transparent" } as CSSProperties}
@@ -175,12 +176,12 @@ function Graph() {
         <Background gap={22} size={1.5} color="var(--border)" />
       </ReactFlow>
       <div className="float absolute right-4 bottom-4 flex items-center gap-0.5 rounded-xl bg-popover p-1">
-        <Button size="sm" variant="ghost" onClick={() => newTask()}><Plus />Tâche</Button>
-        <IconAction label="Dézoomer" onClick={() => flow.zoomOut({ duration: 150 })}><Minus /></IconAction>
-        <IconAction label="Zoomer" onClick={() => flow.zoomIn({ duration: 150 })}><Plus /></IconAction>
-        <IconAction label="Tout afficher" onClick={showAll}><Maximize /></IconAction>
+        <Button size="sm" variant="ghost" onClick={() => newTask()}><Plus />{tr("Task")}</Button>
+        <IconAction label={tr("Zoom out")} onClick={() => flow.zoomOut({ duration: 150 })}><Minus /></IconAction>
+        <IconAction label={tr("Zoom in")} onClick={() => flow.zoomIn({ duration: 150 })}><Plus /></IconAction>
+        <IconAction label={tr("Show everything")} onClick={showAll}><Maximize /></IconAction>
       </div>
-      <p className="pointer-events-none absolute bottom-3 left-4 max-w-[60%] text-[12px] text-muted-foreground max-sm:hidden">Glisse une tâche sur un agent pour la lui confier. Survole un élément pour voir ce qui lui est lié.</p>
+      <p className="pointer-events-none absolute bottom-3 left-4 max-w-[60%] text-[12px] text-muted-foreground max-sm:hidden">{tr("Drop a task on an agent to hand it over. Hover an item to see what it's linked to.")}</p>
     </div>
   );
 }

@@ -7,9 +7,10 @@ import { useUi } from "@/lib/ui";
 import { Office, type Scene, type Zone } from "@/office/engine";
 import { sceneOf } from "@/office/scene";
 import { Tip } from "./shared";
+import { tr } from "@/lib/i18n";
 
 export interface Say { text: string; n: number }
-const ZONES: Record<Zone["id"], { label: string; keys?: string }> = { ascenseur: { label: "Prendre l'ascenseur", keys: "I" }, tableau: { label: "Tableau des tâches", keys: "Alt 2" }, contrat: { label: "Accords du projet", keys: "Alt 3" }, chef: { label: "Ton bureau : ce qui t'attend" } };
+const ZONES: Record<Zone["id"], { label: string; keys?: string }> = { ascenseur: { label: tr("Take the elevator"), keys: "I" }, tableau: { label: tr("Task board"), keys: "Alt 2" }, contrat: { label: tr("Project contracts"), keys: "Alt 3" }, chef: { label: tr("Your desk: what's waiting for you") } };
 
 export function Stage({ scene, height, says, puffs, onActor, onZone, onDropOn, onReady, onEmpty, names = true, className }: {
   scene: Scene; height: number; says?: Record<string, Say>; puffs?: { id: number; who: string; emoji: string }[]; names?: boolean; className?: string;
@@ -88,7 +89,7 @@ export function Stage({ scene, height, says, puffs, onActor, onZone, onDropOn, o
           const say = says?.[a.id], hue = a.hue;
           return (
             <div key={a.id} ref={(e) => { if (e) tags.current.set(a.id, e); else tags.current.delete(a.id); }} style={{ visibility: "hidden" }} className="absolute top-0 left-0 w-0 hover:z-10" data-keep={say || a.waiting ? 1 : undefined} data-menu={`agent:${a.id}`}>
-              <button onClick={(e) => onActor?.(a.id, e.currentTarget)} tabIndex={onActor ? 0 : -1} aria-label={`${displayName(a.name)}, ${a.status}`} {...drop(a.id)}
+              <button onClick={(e) => onActor?.(a.id, e.currentTarget)} tabIndex={onActor ? 0 : -1} aria-label={`${displayName(a.name)}, ${tr({ travail: "at work", libre: "free", pause: "asleep", absent: "away" }[a.status])}`} {...drop(a.id)}
                 className={cn("pointer-events-auto absolute bottom-0 left-0 block max-w-60 -translate-x-1/2 rounded-md text-[11.5px] leading-[17px] font-semibold whitespace-nowrap", !names && !say && "opacity-0", say ? "z-10 bg-white px-2 py-0.5 text-[#1c1b26] shadow-lg" : "px-1.5 text-white", a.status === "absent" && "opacity-60", over === a.id && "ring-3 ring-white")}
                 style={say ? undefined : { background: `oklch(0.42 0.12 ${hue})` }}>
                 {say ? <span className="arrive flex gap-1.5" key={say.n}><span style={{ color: `oklch(0.47 0.14 ${hue})` }}>{displayName(a.name)}</span><span className="truncate font-normal">{say.text}</span></span> : displayName(a.name)}
