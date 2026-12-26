@@ -1,6 +1,6 @@
 // Un étage vivant : les personnages suivent l'état réel des agents. L'outil dort dès que rien ne bouge.
 import { person, type Look, type Person, type Pose, type Role } from "./people";
-import { BACK, FRONT, H, MOODS, WALL, furniture, hourOf, objects, paintRoom, paintView, type Hour, type MoodId, type Room, type Slot } from "./rooms";
+import { BACK, FRONT, H, MOODS, WALL, furniture, gloom, hourOf, objects, paintRoom, paintView, type Hour, type MoodId, type Room, type Slot } from "./rooms";
 import { css, dark, mix, oklch, rgb, seeded, sheet, type RGB, type Sprite } from "./pixels";
 
 export type Tool = "code" | "commande" | "lecture" | "message";
@@ -15,8 +15,8 @@ export interface Zone { id: "ascenseur" | "tableau" | "contrat" | "chef"; x: num
 export interface Overlay { place?: (id: string, x: number, y: number, shown: boolean) => void; pan?: (camera: number) => void; layout?: (zones: Zone[]) => void }
 
 type Stance = "assis" | "debout" | "dos" | "tasse" | "sofa" | "dort" | "attend" | "vote" | "relit" | "visite" | "parti";
-interface Spot { x: number; y: number; pose: Stance }
-interface Body { a: Actor; p: Person; sig: string; x: number; y: number; left: boolean; path: { x: number; y: number }[]; spot: Spot; key: string; until: number; shown: boolean; seed: number; visit?: { to: string; until: number } }
+export interface Spot { x: number; y: number; pose: Stance }
+export interface Body { a: Actor; p: Person; sig: string; x: number; y: number; left: boolean; path: { x: number; y: number }[]; spot: Spot; key: string; until: number; shown: boolean; seed: number; visit?: { to: string; until: number } }
 
 const TOOL: Record<Tool, RGB> = { code: rgb("#7cc4ff"), commande: rgb("#ffb36b"), lecture: rgb("#8df0d0"), message: rgb("#ffe58a") };
 const GLYPH: Record<string, string[]> = { "0": ["###", "#.#", "#.#", "#.#", "###"], "1": [".#.", "##.", ".#.", ".#.", "###"], "2": ["##.", "..#", ".#.", "#..", "###"], "3": ["##.", "..#", ".#.", "..#", "##."], "4": ["#.#", "#.#", "###", "..#", "..#"], "5": ["###", "#..", "##.", "..#", "##."], "6": [".##", "#..", "###", "#.#", "###"], "7": ["###", "..#", ".#.", ".#.", ".#."], "8": ["###", "#.#", "###", "#.#", "###"], "9": ["###", "#.#", "###", "..#", "##."], v: ["...", "#.#", "#.#", "#.#", ".#."], z: ["...", "###", ".#.", "#..", "###"], "?": ["##.", "..#", ".#.", "...", ".#."] };
@@ -42,7 +42,7 @@ export class Office {
   private timer = 0;
   private last = 0;
   private now = 0;
-  private door = 0;
+  protected door = 0;
   private boardAt = -1e9;
   private cat = { x: 120, to: 120, until: 0, left: false, love: 0 };
   private goal: number | null = null;
@@ -164,10 +164,10 @@ export class Office {
 
   // ---------- Où va chacun ----------
 
-  private slot(kind: Slot["kind"]) { return this.room.slots.find((s) => s.kind === kind)!; }
+  protected slot(kind: Slot["kind"]) { return this.room.slots.find((s) => s.kind === kind)!; }
   private seat(id: string) { const s = this.room.slots.filter((x) => x.kind === "bureau")[this.desks.indexOf(id)]; return s ? Math.round(s.x + s.w / 2) : 40; }
 
-  private wish(b: Body): [string, Spot] {
+  protected wish(b: Body): [string, Spot] {
     const { a } = b, list = this.scene.actors, desk = this.seat(a.id), chef = this.slot("chef");
     if (a.role === "you") return ["chef", { x: chef.x + 31, y: BACK - 1, pose: a.status === "absent" ? "parti" : "assis" }];
     if (a.status === "absent") return ["parti", { x: 17, y: 58, pose: "parti" }];
@@ -207,6 +207,7 @@ export class Office {
       if (!b.shown && spot.pose !== "parti") { b.x = 17; b.y = 58; b.shown = true; this.door = this.now + 1300; }
     }
   }
+  walking(id: string) { return !!this.bodies.get(id)?.path.length; }
   private behind(x: number) { return this.room.slots.some((s) => (s.kind === "bureau" || s.kind === "reunion" || s.kind === "chef") && x >= s.x && x <= s.x + s.w); }
 
   // ---------- Horloge : 60 images par seconde quand ça bouge, 7 au repos, zéro quand personne ne regarde ----------
@@ -273,9 +274,9 @@ export class Office {
     const [img, c] = sheet(room.w, H), box = (x: number, y: number, w: number, h: number, k: RGB, a: number) => { c.fillStyle = css(k, a); c.fillRect(x, y, w, h); };
     c.drawImage(room.bg, 0, 0);
     if (night > 0.05) {
-      const blue = mood.id === "nuit", kitchen = this.slot("cuisine"), chef = this.slot("chef");
+      const kitchen = this.slot("cuisine"), chef = this.slot("chef");
       c.globalCompositeOperation = "multiply";
-      box(0, 4, room.w, H - 8, mix(WHITE, blue ? rgb("#a99ae0") : rgb("#6f78b4"), night * (blue ? 0.45 : 0.62)), 1);
+      box(0, 4, room.w, H - 8, gloom(mood, night), 1);
       c.globalCompositeOperation = "lighter";
       const cone = (x: number, y: number, h: number, from: number, to: number, a: number) => { for (const s of [1, 0.68]) for (let j = 0; j < h; j += 2) { const w = (from + ((to - from) * j) / h) * s; box(x - w / 2, y + j, w, 2, mood.lamp, a * night * (1 - (j / h) * 0.55)); } };
       cone(kitchen.x + 22.5, 15, 42, 8, 44, 0.13);

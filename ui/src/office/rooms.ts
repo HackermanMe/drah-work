@@ -50,7 +50,7 @@ export function layout(width: number, desks: number): { w: number; slots: Slot[]
 }
 
 type Ctx = CanvasRenderingContext2D;
-const box = (c: Ctx, x: number, y: number, w: number, h: number, k: RGB, a = 1) => { c.fillStyle = css(k, a); c.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
+export const box = (c: Ctx, x: number, y: number, w: number, h: number, k: RGB, a = 1) => { c.fillStyle = css(k, a); c.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
 const WHITE: RGB = [255, 255, 255];
 
 // ---------- Vue par la fenêtre ----------
@@ -132,6 +132,21 @@ export const objects = () => (cache ||= {
 });
 
 // ---------- Décor fixe ----------
+
+// Le mur seul, du rang `top` jusqu'au sol : la page de présentation le prolonge au-dessus des étages.
+export function paintWall(c: Ctx, mood: Mood, w: number, top: number, r: () => number) {
+  box(c, 0, top, w, WALL - top, mood.wall);
+  if (mood.id === "atelier")
+    for (let y = top; y < WALL - 3; y += 4) for (let x = (y / 4) % 2 ? -4 : 0; x < w; x += 8) { const v = r(); box(c, x, y, 7, 3, v > 0.86 ? mix(mood.wall, WHITE, 0.14) : v < 0.2 ? mood.low : mood.wall); box(c, x, y + 3, 8, 1, mood.wall2); box(c, x + 7, y, 1, 3, mood.wall2); }
+  if (mood.id === "littoral" || mood.id === "nuit") for (let x = 0; x < w; x += 7) box(c, x, top, 1, WALL - top, mood.wall2);
+  if (mood.id === "chalet") for (let y = top; y < WALL; y += 7) { box(c, 0, y, w, 1, mix(mood.wall, WHITE, 0.18)); box(c, 0, y + 5, w, 2, mood.low); for (let i = 0; i < w / 40; i++) box(c, r() * w, y + 2, 5, 1, mood.wall2); }
+  if (mood.id === "station") for (let x = 0; x < w; x += 30) { box(c, x, top, 1, WALL - top, mood.low); box(c, x + 1, top, 1, WALL - top, mix(mood.wall, WHITE, 0.4)); for (let y = 7 + Math.ceil((top - 7) / 33) * 33; y < WALL - 14; y += 33) { box(c, x + 4, y, 1, 1, mood.trim); box(c, x + 26, y, 1, 1, mood.trim); } }
+  if (mood.id !== "atelier" && mood.id !== "chalet") { box(c, 0, WALL - 14, w, 14, mood.low); box(c, 0, WALL - 14, w, 1, mix(mood.low, WHITE, 0.35)); if (mood.id === "littoral") for (let x = 0; x < w; x += 7) box(c, x, WALL - 13, 1, 11, dark(mood.low, 0.12)); }
+  box(c, 0, WALL - 2, w, 2, mood.trim);
+}
+// Ce que la nuit fait aux couleurs d'une pièce.
+export const gloom = (mood: Mood, night: number) => mix(WHITE, rgb(mood.id === "nuit" ? "#a99ae0" : "#6f78b4"), night * (mood.id === "nuit" ? 0.45 : 0.62));
+
 export type Room = { bg: Sprite; w: number; slots: Slot[]; windows: { x: number; y: number; w: number; h: number }[] };
 
 // Dessine l'étage une seule fois ; les vitres restent transparentes pour laisser passer la vue animée.
@@ -140,14 +155,7 @@ export function paintRoom(mood: Mood, width: number, desks: number): Room {
   const windows: Room["windows"] = [];
 
   /* Mur */
-  box(c, 0, 4, w, WALL - 4, mood.wall);
-  if (mood.id === "atelier")
-    for (let y = 4; y < WALL - 3; y += 4) for (let x = (y / 4) % 2 ? -4 : 0; x < w; x += 8) { const v = r(); box(c, x, y, 7, 3, v > 0.86 ? mix(mood.wall, WHITE, 0.14) : v < 0.2 ? mood.low : mood.wall); box(c, x, y + 3, 8, 1, mood.wall2); box(c, x + 7, y, 1, 3, mood.wall2); }
-  if (mood.id === "littoral" || mood.id === "nuit") for (let x = 0; x < w; x += 7) box(c, x, 4, 1, WALL - 4, mood.wall2);
-  if (mood.id === "chalet") for (let y = 4; y < WALL; y += 7) { box(c, 0, y, w, 1, mix(mood.wall, WHITE, 0.18)); box(c, 0, y + 5, w, 2, mood.low); for (let i = 0; i < w / 40; i++) box(c, r() * w, y + 2, 5, 1, mood.wall2); }
-  if (mood.id === "station") for (let x = 0; x < w; x += 30) { box(c, x, 4, 1, WALL - 4, mood.low); box(c, x + 1, 4, 1, WALL - 4, mix(mood.wall, WHITE, 0.4)); for (const y of [7, 40]) { box(c, x + 4, y, 1, 1, mood.trim); box(c, x + 26, y, 1, 1, mood.trim); } }
-  if (mood.id !== "atelier" && mood.id !== "chalet") { box(c, 0, WALL - 14, w, 14, mood.low); box(c, 0, WALL - 14, w, 1, mix(mood.low, WHITE, 0.35)); if (mood.id === "littoral") for (let x = 0; x < w; x += 7) box(c, x, WALL - 13, 1, 11, dark(mood.low, 0.12)); }
-  box(c, 0, WALL - 2, w, 2, mood.trim);
+  paintWall(c, mood, w, 4, r);
 
   /* Plafond et dalles : on voit l'étage en coupe. */
   box(c, 0, 0, w, 4, mood.slab); box(c, 0, 3, w, 1, dark(mood.slab, 0.4));
