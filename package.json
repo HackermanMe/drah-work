@@ -34,6 +34,7 @@
   ],
   "scripts": {
     "build": "cd ui && npm install && npm run build",
+    "version": "npm run build && git add ui/dist",
     "test": "node test/all.mjs",
     "test:live": "node test/live.mjs"
   },

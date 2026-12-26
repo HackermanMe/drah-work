@@ -1,6 +1,12 @@
 # Une version publiée sur GitHub part sur npm, une fois tous les tests passés.
 # Aucun jeton : npm reconnaît ce dépôt et le nom de ce fichier (« trusted publisher »).
-# Réglage à faire une fois, le premier envoi devant réussir dans les 2 jours :
+#
+# Sortir une version :
+#   npm version patch
+#   git push --follow-tags
+#   gh release create v5.0.1 --generate-notes
+#
+# Réglage npm, une seule fois ; le premier envoi doit réussir dans les 2 jours :
 #   npm trust github drah-work --repo HackermanMe/drah-work --file publish.yml --allow-publish
 name: publish
 on:
