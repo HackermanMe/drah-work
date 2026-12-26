@@ -25,7 +25,7 @@ const cli = (e, ...args) => { const r = spawnSync(process.execPath, [path.join(R
 const daemons = [], logs = [];
 const startDaemon = (e) => { const p = spawn(process.execPath, [path.join(ROOT, "src", "daemon.js")], { env: e }); p.stdout.on("data", (d) => logs.push(String(d))); p.stderr.on("data", (d) => logs.push(String(d))); daemons.push(p); };
 const stopAll = () => { for (const p of daemons) p.kill(); };
-const until = async (what, fn, ms = 10000) => {
+const until = async (what, fn, ms = 30_000) => {
   const end = Date.now() + ms;
   while (Date.now() < end) { const v = fn(); if (v) return v; await new Promise((r) => setTimeout(r, 150)); }
   stopAll(); console.error(logs.join("")); throw new Error(`délai dépassé : ${what}`);

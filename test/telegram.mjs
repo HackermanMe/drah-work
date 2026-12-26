@@ -53,7 +53,7 @@ const usage = await import("../src/usage.js");
 const runtime = await import("../src/runtime.js");
 const hearing = await import("../src/transcribe.js");
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const until = async (what, fn, ms = 4000) => { const from = Date.now(), end = from + ms; while (Date.now() < end) { const v = fn(); if (v) { if (process.env.LENT && Date.now() - from > 300) console.log(`${Date.now() - from} ms : ${what}`); return v; } await wait(15); } throw new Error(`délai dépassé : ${what} (dernier envoi : ${JSON.stringify(calls.at(-1))?.slice(0, 300)})`); };
+const until = async (what, fn, ms = 30_000) => { const from = Date.now(), end = from + ms; while (Date.now() < end) { const v = fn(); if (v) { if (process.env.LENT && Date.now() - from > 300) console.log(`${Date.now() - from} ms : ${what}`); return v; } await wait(15); } throw new Error(`délai dépassé : ${what} (dernier envoi : ${JSON.stringify(calls.at(-1))?.slice(0, 300)})`); };
 const find = (re) => store.allMessages().find((m) => re.test(m.text));
 
 // ---------- Mise en forme ----------

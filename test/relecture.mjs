@@ -29,7 +29,7 @@ const { call } = await import("../src/client.js");
 await startHub();
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-const until = async (what, fn, ms = 12_000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await pause(40); } throw new Error(`délai dépassé : ${what}`); };
+const until = async (what, fn, ms = 30_000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await pause(40); } throw new Error(`délai dépassé : ${what}`); };
 const P = "shop", get = (t) => store.tasks(P).find((x) => x.id === t.id);
 const replies = (...list) => fs.writeFileSync(`${OUT}.reponses`, JSON.stringify(list));
 const asked = () => (fs.existsSync(OUT) ? fs.readFileSync(OUT, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);

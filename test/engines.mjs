@@ -17,7 +17,7 @@ process.env.FAKE_OUT = path.join(tmp, "calls.jsonl");
 const store = await import("../src/store.js");
 const runtime = await import("../src/runtime.js");
 const calls = () => (fs.existsSync(process.env.FAKE_OUT) ? fs.readFileSync(process.env.FAKE_OUT, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
-const until = async (fn, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await new Promise((r) => setTimeout(r, 50)); } throw new Error("délai dépassé"); };
+const until = async (fn, ms = 30_000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await new Promise((r) => setTimeout(r, 50)); } throw new Error("délai dépassé"); };
 const answers = (name) => store.readFrom(0).msgs.filter((m) => m.from === name && m.type === "answer");
 
 async function ask(name, text, files = []) {

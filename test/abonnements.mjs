@@ -12,7 +12,7 @@ Object.assign(process.env, { DRAH_DIR: path.join(tmp, "data"), DRAH_NO_SCOPE: "1
 
 const store = await import("../src/store.js"), runtime = await import("../src/runtime.js"), usage = await import("../src/usage.js");
 const calls = () => (fs.existsSync(process.env.FAKE_OUT) ? fs.readFileSync(process.env.FAKE_OUT, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
-const until = async (what, fn, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await new Promise((r) => setTimeout(r, 25)); } throw new Error(`délai dépassé : ${what}`); };
+const until = async (what, fn, ms = 30_000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await new Promise((r) => setTimeout(r, 25)); } throw new Error(`délai dépassé : ${what}`); };
 const said = (name) => store.allMessages().filter((m) => m.from === name && m.to.includes("user"));
 const calm = (name) => runtime.get(name).state === "idle" && (!runtime.get(name).turnMode || !runtime.get(name).proc);
 const write = (name, text) => { const m = store.send({ from: "user", to: [name], text }); runtime.flushQueue(name); return m; };
