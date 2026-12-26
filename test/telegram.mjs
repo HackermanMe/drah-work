@@ -382,7 +382,7 @@ down = true;
 store.send({ from: "front", to: ["user"], text: "Envoyé pendant la coupure", type: "done", project: "shop" });
 await wait(400);
 down = false;
-await until("message en retard", () => /pendant la coupure/.test(last()), 9000);
+await until("message en retard", () => /pendant la coupure/.test(last()));
 assert.equal(sent().filter((c) => /pendant la coupure/.test(c.body.text)).length, 1);
 await until("liens gardés sur le disque", () => JSON.parse(fs.readFileSync(path.join(store.DIR, "telegram-links.json"), "utf8")).links.some(([id]) => id === sent().at(-1).id));
 

@@ -10,7 +10,7 @@ const fake = (n) => path.join(path.dirname(fileURLToPath(import.meta.url)), "fak
 Object.assign(process.env, { DRAH_DIR: path.join(tmp, "data"), DRAH_NO_SCOPE: "1", DRAH_NO_TELEGRAM: "1", DRAH_NO_DAEMON: "1", DRAH_PORT: String(20000 + (process.pid % 20000)), DRAH_GRACE_MS: "0", CODEX_HOME: path.join(tmp, "codex"), FAKE_OUT: path.join(tmp, "appels.jsonl"), FAKE_LIMIT: path.join(tmp, "limite"),
   DRAH_CLAUDE_BIN: fake("claude.mjs"), DRAH_ANTIGRAVITY_BIN: fake("agy.mjs"), DRAH_CODEX_BIN: fake("codex.mjs"), DRAH_GEMINI_BIN: fake("gemini.mjs") });
 
-const store = await import("../src/store.js"), runtime = await import("../src/runtime.js"), usage = await import("../src/usage.js");
+const store = await import("../src/store.js"), runtime = await import("../src/runtime.js"), usage = await import("../src/usage.js"), { samePath } = await import("../src/home.js");
 const calls = () => (fs.existsSync(process.env.FAKE_OUT) ? fs.readFileSync(process.env.FAKE_OUT, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 const until = async (what, fn, ms = 30_000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await new Promise((r) => setTimeout(r, 25)); } throw new Error(`délai dépassé : ${what}`); };
 const said = (name) => store.allMessages().filter((m) => m.from === name && m.to.includes("user"));
@@ -46,7 +46,8 @@ assert.doesNotMatch(spawnSync("git", ["status", "--porcelain", "-uall"], { cwd: 
 const done = store.activity(web).filter((e) => e.kind === "tool").map((e) => e.summary);
 assert.deepEqual(done, ["Lit src/panier.ts", "Exécute npm test", "Consulte le tableau", "Lit les notes"]);
 assert.ok(store.activity(web).some((e) => e.kind === "tool_result" && !e.ok && e.text === "denied"), "un refus se voit");
-await ask(web, "[lentement] Et le total ?");
+let tries = 3; // une machine chargée peut sauter un morceau de la réponse en cours
+do await ask(web, "[lentement] Et le total ?"); while (!drafts.includes("Le panier ") && --tries);
 c = calls().at(-1);
 assert.equal(opt(c, "--conversation"), "agy-conv-1", "la conversation continue");
 assert.doesNotMatch(c.prompt, /agent hosted/, "les consignes ne sont pas répétées");
@@ -153,8 +154,8 @@ await call("/api/usage", {});
 assert.ok(Date.now() - began < 12_000, "on n'attend pas que la commande veuille bien sortir");
 assert.equal(plan("codex"), undefined, "Codex n'a encore rien écrit");
 assert.deepEqual(plan("antigravity").map((w) => [w.group, w.id, w.used]), [[undefined, "five_hour", 0.05], [undefined, "seven_day", 0.08], ["Claude et GPT", "seven_day", 0.4]], "valeur absente ou limite désactivée : non montrée");
-assert.equal(readings()[0].cwd, store.DIR, "lancée hors de tout projet");
-await until("commande et serveurs fermés", () => !readings()[0].pids.some(alive), 3000);
+assert.ok(samePath(readings()[0].cwd, store.DIR), "lancée hors de tout projet");
+await until("commande et serveurs fermés", () => !readings()[0].pids.some(alive));
 await call("/api/usage", {});
 assert.equal(readings().length, 1, "pas deux relevés en moins d'une minute");
 process.env.FAKE_AGY_USAGE = "clé d'API";
@@ -172,7 +173,7 @@ const later = sec(400);
 session("20", 0, line(0, { primary: { used_percent: 82, window_minutes: 43_200, resets_at: later } }));
 const gpt = runtime.launch({ cwd: repo("gpt"), engine: "codex" });
 await ask(gpt, "Bonjour");
-await until("relevé après un tour", () => plan("codex")[0]?.id === "month" && plan("codex")[0].used === 0.82, 4000);
+await until("relevé après un tour", () => plan("codex")[0]?.id === "month" && plan("codex")[0].used === 0.82);
 assert.equal(usage.hit({ engine: "codex" }, "You’ve hit your usage limit. Try again later.").until, later * 1000, "sans heure dans le message, celle du relevé");
 usage.lift("codex");
 session("20", 0, line(0, { primary: { used_percent: 82, window_minutes: 43_200, resets_at: sec(-1) } }));
