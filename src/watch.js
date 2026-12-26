@@ -1,4 +1,4 @@
-// Un seul guetteur par processus : prévient dès qu'un fichier du bridge change (message, agent, tâche, contrat, réglage).
+// Un seul guetteur par processus : prévient dès qu'un fichier de l'équipe change (message, agent, tâche, contrat, réglage).
 // Un passage régulier prend le relais là où le système de fichiers ne prévient pas (disque réseau, Linux ancien).
 import fs from "node:fs";
 import path from "node:path";

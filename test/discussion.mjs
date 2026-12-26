@@ -9,9 +9,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url)), SRC = path.join(here, "..", "src");
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-discussion-"));
-Object.assign(process.env, { BRIDGE_DIR: path.join(tmp, "data"), BRIDGE_NO_SCOPE: "1", BRIDGE_NO_TELEGRAM: "1", BRIDGE_NO_DAEMON: "1", BRIDGE_PORT: String(20000 + (process.pid % 20000)),
-  BRIDGE_CLAUDE_BIN: path.join(here, "fake", "claude-ecrit.mjs"), FAKE_OUT: path.join(tmp, "recu.jsonl") });
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "drah-discussion-"));
+Object.assign(process.env, { DRAH_DIR: path.join(tmp, "data"), DRAH_NO_SCOPE: "1", DRAH_NO_TELEGRAM: "1", DRAH_NO_DAEMON: "1", DRAH_PORT: String(20000 + (process.pid % 20000)),
+  DRAH_CLAUDE_BIN: path.join(here, "fake", "claude-ecrit.mjs"), FAKE_OUT: path.join(tmp, "recu.jsonl") });
 const store = await import("../src/store.js");
 const runtime = await import("../src/runtime.js");
 const votes = await import("../src/votes.js");
@@ -49,7 +49,7 @@ await until("api prêt", () => runtime.get(api).state === "idle");
 {
   await pause(200);
   const states = events("state").length;
-  // Le meilleur de quelques essais : on mesure la vitesse du bridge, pas la charge de la machine.
+  // Le meilleur de quelques essais : on mesure la vitesse du moteur, pas la charge de la machine.
   let best = Infinity;
   for (let i = 0; i < 5 && best >= 400; i++) {
     const r = spawnSync(process.execPath, ["--input-type=module", "-e", `import * as s from ${JSON.stringify(pathToFileURL(path.join(SRC, "store.js")).href)}; s.send({ from: "web", to: ["mobile"], text: "venu d'ailleurs ${i}", type: "info", project: "shop" }); console.log(Date.now());`], { env: process.env, encoding: "utf8" });
@@ -145,7 +145,7 @@ await until("api prêt", () => runtime.get(api).state === "idle");
   assert.throws(() => votes.open({ ...base, options: ["Une"], voters: [web] }), /2 à 4 options/);
   const v = votes.open({ ...base, voters: [web, mobile] });
   assert.ok(store.shouldWake([v], web));
-  assert.match(store.formatDelivery(web, [v]), /1\. ISO 8601 \(choix de api\)\n2\. Timestamp\n→ Vote maintenant avec bridge_vote/);
+  assert.match(store.formatDelivery(web, [v]), /1\. ISO 8601 \(choix de api\)\n2\. Timestamp\n→ Vote maintenant avec drah_vote/);
   assert.throws(() => votes.open({ ...base, voters: [web] }), /encore ouvert/);
   assert.throws(() => votes.cast({ from: web, id: v.id, choice: 3, why: "" }), /de 1 à 2/);
   votes.cast({ from: web, id: v.id, choice: 2, why: "Plus simple à trier" });
@@ -222,7 +222,7 @@ await until("api prêt", () => runtime.get(api).state === "idle");
   assert.deepEqual(store.lineDiff("a\nb\nc", "a\nc\nd"), [[" ", "a"], ["-", "b"], [" ", "c"], ["+", "d"]]);
 }
 
-// 9. Tâches depuis l'interface : dans l'ordre des clics, sans figer le démon pendant que git travaille ; chaque message dit de quoi il parle.
+// 9. Tâches depuis l'interface : dans l'ordre des clics, sans figer le moteur pendant que git travaille ; chaque message dit de quoi il parle.
 {
   const told = (who) => store.allMessages().findLast((m) => m.to.includes(who) && m.about)?.about;
   assert.deepEqual(told(web), { note: "api", v: 2 });
@@ -238,35 +238,35 @@ await until("api prêt", () => runtime.get(api).state === "idle");
   assert.deepEqual([done.status, store.tasks("shop").find((t) => t.id === a.id).status], ["done", "done"]);
   assert.ok(done.base?.tree && done.end?.tree, "photo au début et à la fin");
   assert.deepEqual(told(mobile), { task: b.id, after: a.id });
-  assert.ok(gap < 500, `démon figé ${gap} ms`);
+  assert.ok(gap < 500, `moteur figé ${gap} ms`);
 }
 
 // 10. Les outils des agents, par un vrai serveur MCP.
 {
   const client = new Client({ name: "discussion", version: "0" }), dir = mk("outils");
   store.registerFolder(dir); store.joinProject("shop", dir);
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(SRC, "server.js")], cwd: dir, env: { ...process.env, BRIDGE_AGENT: "" }, stderr: "inherit" }));
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(SRC, "server.js")], cwd: dir, env: { ...process.env, DRAH_AGENT: "" }, stderr: "inherit" }));
   const tool = async (name, args) => { const r = await client.callTool({ name, arguments: args }); return Object.assign(r.content[0].text, { err: !!r.isError, all: r.content }); };
   const target = store.allMessages().findLast((m) => m.from === "user" && store.isTalk(m));
-  assert.match(String(await tool("bridge_send", { to: "user", type: "react", text: "👀", reply_to: target.id })), /ajoutée/);
+  assert.match(String(await tool("drah_send", { to: "user", type: "react", text: "👀", reply_to: target.id })), /ajoutée/);
   assert.equal(store.allMessages().at(-1).on, target.id);
   fs.writeFileSync(path.join(dir, "export.csv"), "a,b"); fs.writeFileSync(path.join(dir, ".env"), "SECRET=1");
-  await tool("bridge_send", { to: "user", type: "done", text: "Export prêt", files: ["export.csv"] });
+  await tool("drah_send", { to: "user", type: "done", text: "Export prêt", files: ["export.csv"] });
   assert.ok(store.isAttachment(store.allMessages().at(-1).files[0]), "fichier montré à l'utilisateur : copié dans la discussion");
   const before = store.allMessages().length;
-  assert.match(String(await tool("bridge_send", { to: "user", text: "Voilà", files: [".env"] })), /secret/);
+  assert.match(String(await tool("drah_send", { to: "user", text: "Voilà", files: [".env"] })), /secret/);
   assert.equal(store.allMessages().length, before, "rien n'est envoyé");
-  const v = /#(\d+)/.exec(String(await tool("bridge_vote", { question: "Nom du paquet ?", options: ["sdk", "client"], voters: [web] })))[1];
+  const v = /#(\d+)/.exec(String(await tool("drah_vote", { question: "Nom du paquet ?", options: ["sdk", "client"], voters: [web] })))[1];
   assert.equal(store.allMessages().find((m) => m.id === Number(v)).type, "vote");
   votes.cast({ from: web, id: v, choice: 1, why: "" }); votes.tick();
-  assert.match(String(await tool("bridge_note", { action: "get", key: "decisions" })), /Nom du paquet \? → sdk \(vote\)[\s\S]*Format des dates \? → ISO 8601 \(l'utilisateur\)/);
-  assert.match(String(await tool("bridge_later", { minutes: 20, text: "vérifie le déploiement" })), /Rappel programmé/);
-  assert.match(String(await tool("bridge_history", { limit: 50 })), /Export prêt/);
-  assert.doesNotMatch(String(await tool("bridge_history", { limit: 50 })), /\(react|\(ballot/);
-  assert.match(String(await tool("bridge_show", { page: "https://example.com" })), /Seulement une page locale/);
+  assert.match(String(await tool("drah_note", { action: "get", key: "decisions" })), /Nom du paquet \? → sdk \(vote\)[\s\S]*Format des dates \? → ISO 8601 \(l'utilisateur\)/);
+  assert.match(String(await tool("drah_later", { minutes: 20, text: "vérifie le déploiement" })), /Rappel programmé/);
+  assert.match(String(await tool("drah_history", { limit: 50 })), /Export prêt/);
+  assert.doesNotMatch(String(await tool("drah_history", { limit: 50 })), /\(react|\(ballot/);
+  assert.match(String(await tool("drah_show", { page: "https://example.com" })), /Seulement une page locale/);
   if ((await import("../src/show.js")).browser()) {
     fs.writeFileSync(path.join(dir, "page.html"), "<h1 style='font-size:90px'>Bonjour</h1>");
-    const r = await tool("bridge_show", { page: "page.html", caption: "La page", width: 400, height: 320 });
+    const r = await tool("drah_show", { page: "page.html", caption: "La page", width: 400, height: 320 });
     assert.equal(r.all?.[1]?.mimeType, "image/png");
     const m = store.allMessages().at(-1);
     assert.deepEqual([m.text, m.to, fs.readFileSync(m.files[0]).subarray(1, 4).toString()], ["La page", ["user"], "PNG"]);

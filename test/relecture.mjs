@@ -16,11 +16,11 @@ if (!part) {
 }
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-relecture-"));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "drah-relecture-"));
 const OUT = path.join(tmp, "relecteur.jsonl");
-Object.assign(process.env, { BRIDGE_DIR: path.join(tmp, "data"), BRIDGE_NO_SCOPE: "1", BRIDGE_NO_TELEGRAM: "1", BRIDGE_PORT: String(20000 + (process.pid % 20000)),
-  BRIDGE_CLAUDE_BIN: path.join(here, "fake", "claude-live.mjs"), FAKE_OUT: path.join(tmp, "recu.jsonl"), BRIDGE_REVIEW_BIN: path.join(here, "fake", "claude-review.mjs"), BRIDGE_REVIEW_OUT: OUT });
-delete process.env.BRIDGE_AGENT;
+Object.assign(process.env, { DRAH_DIR: path.join(tmp, "data"), DRAH_NO_SCOPE: "1", DRAH_NO_TELEGRAM: "1", DRAH_PORT: String(20000 + (process.pid % 20000)),
+  DRAH_CLAUDE_BIN: path.join(here, "fake", "claude-live.mjs"), FAKE_OUT: path.join(tmp, "recu.jsonl"), DRAH_REVIEW_BIN: path.join(here, "fake", "claude-review.mjs"), DRAH_REVIEW_OUT: OUT });
+delete process.env.DRAH_AGENT;
 const store = await import("../src/store.js");
 const runtime = await import("../src/runtime.js");
 const review = await import("../src/review.js");
@@ -153,7 +153,7 @@ await until("panne signalée", () => { review.tick(); return store.allMessages()
 assert.deepEqual([get(t6).status, get(t6).review.state], ["review", "error"]);
 assert.equal(store.changeTask(P, t6.id, { status: "done" }, api).task.status, "done", "tâche bloquée pour toujours");
 
-// 8. Arrêt à la demande, et reprise d'une relecture coupée par un redémarrage du démon.
+// 8. Arrêt à la demande, et reprise d'une relecture coupée par un redémarrage du moteur.
 const t7 = task("Longue"); replies("lent", clean); write(API, "q.js", "1\n"); store.changeTask(P, t7.id, { status: "done" }, api);
 await until("relecture en cours", () => { review.tick(); return get(t7).review.state === "running" && asked().length === n + 2; });
 await call("/api/tasks/review", { project: P, id: t7.id, stop: true });

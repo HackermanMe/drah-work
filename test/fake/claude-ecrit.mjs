@@ -16,7 +16,7 @@ async function turn(input) {
   pace = /Montre-moi/.test(input) ? 400 : 130; // assez lent pour qu'une machine chargée voie chaque morceau
   if (/MERCI/.test(input)) return say({ type: "result", result: " 👍 ", total_cost_usd: 0 });
   await text("Je regarde", " le code");
-  await block({ type: "tool_use", id: "t1", name: "mcp__bridge__bridge_send", input: {} }, ['{"to":"we', 'b","text":"Salut"}'].map((partial_json) => ({ type: "input_json_delta", partial_json })));
+  await block({ type: "tool_use", id: "t1", name: "mcp__drah__drah_send", input: {} }, ['{"to":"we', 'b","text":"Salut"}'].map((partial_json) => ({ type: "input_json_delta", partial_json })));
   say({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "Envoyé" }] }, parent_tool_use_id: null });
   await pause(pace);
   await text("Voilà ", "la réponse", " complète.");

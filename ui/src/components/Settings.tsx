@@ -39,7 +39,7 @@ function You() {
   const hub = useStore((s) => s.hub), me = hub?.settings.me, u = { theme: useUi((x) => x.theme), vivid: useUi((x) => x.vivid), calm: useUi((x) => x.calm) }, d = useDesktop(), [label, setLabel] = useState(me?.label ?? "");
   const save = (p: Partial<Me>) => run(actions.saveSettings({ me: p }));
   useEffect(() => setLabel(me?.label ?? ""), [me?.label]);
-  const stop = async () => { if (await confirmAction({ title: "Arrêter Agent Bridge ?", description: "Tous les agents s'arrêtent et cette page se déconnecte. Relance avec la commande bridge : ils reprennent là où ils en étaient.", action: "Arrêter", destructive: true })) { await run(actions.shutdown(), "Agent Bridge s'arrête."); ui.close(); } };
+  const stop = async () => { if (await confirmAction({ title: "Arrêter Drah Work ?", description: "Tous les agents s'arrêtent et cette page se déconnecte. Relance avec la commande bridge : ils reprennent là où ils en étaient.", action: "Arrêter", destructive: true })) { await run(actions.shutdown(), "Drah Work s'arrête."); ui.close(); } };
   if (!me) return null;
   return (
     <>
@@ -52,8 +52,8 @@ function You() {
       <Part title="Sur cet ordinateur">
         <Toggle label="Me prévenir quand on a besoin de moi" checked={d.notify} onChange={setNotify} hint={d.blocked ? "Bloqué par le navigateur : autorise les notifications pour cette page." : "Questions et autorisations de tous les étages, avec les réponses en boutons."} />
         <Line label="Application de bureau" hint={d.installed ? "Installée : tu es dans sa fenêtre." : d.canInstall ? "Sa propre fenêtre et son icône." : "Dans Chrome ou Edge, clique l'icône d'installation à droite de l'adresse."}>{d.canInstall && <Button variant="outline" size="sm" onClick={install}><Download />Installer</Button>}</Line>
-        {hub?.autostart != null && <Toggle label="Démarrer avec Windows" checked={hub.autostart} onChange={(on) => run(actions.autostart(on), on ? "Agent Bridge démarrera avec Windows." : "Démarrage automatique désactivé.")} hint="Sans fenêtre. Les agents dorment jusqu'à leur prochain message." />}
-        <Line label={`Agent Bridge ${hub?.version ?? ""}`} hint="Les agents continuent même quand cette page est fermée."><Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={stop}><Power />Tout arrêter</Button></Line>
+        {hub?.autostart != null && <Toggle label="Démarrer avec Windows" checked={hub.autostart} onChange={(on) => run(actions.autostart(on), on ? "Drah Work démarrera avec Windows." : "Démarrage automatique désactivé.")} hint="Sans fenêtre. Les agents dorment jusqu'à leur prochain message." />}
+        <Line label={`Drah Work ${hub?.version ?? ""}`} hint="Les agents continuent même quand cette page est fermée."><Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={stop}><Power />Tout arrêter</Button></Line>
       </Part>
     </>
   );
@@ -86,9 +86,9 @@ function Voices() {
   const [mode, setMode] = useState<Mode | null>(null), [on, setOn] = useState(false), [busy, setBusy] = useState(false), look = () => Promise.all([speechMode(), writesVoices()]).then(([m, w]) => { setMode(m); setOn(!!w); });
   useEffect(() => { look(); }, []);
   if (!mode) return null;
-  if (!canWriteVoices()) return <Line label="Écrire mes vocaux" hint="Ce navigateur ne sait pas le faire : ouvre Agent Bridge dans Chrome. Sinon, le bot te demandera le texte." >{null}</Line>;
+  if (!canWriteVoices()) return <Line label="Écrire mes vocaux" hint="Ce navigateur ne sait pas le faire : ouvre Drah Work dans Chrome. Sinon, le bot te demandera le texte." >{null}</Line>;
   const change = async (v: boolean) => { setBusy(true); await keepWriting(v); await look(); setBusy(false); };
-  return <Toggle label="Écrire mes vocaux" checked={on} disabled={busy} onChange={change} hint={`${mode === "cloud" ? "Avec le service en ligne de ton navigateur, qui reçoit alors ta voix" : "Sur cet ordinateur, sans envoyer ta voix ailleurs"}. Garde une fenêtre d'Agent Bridge ouverte, sinon le bot te demande le texte.`} />;
+  return <Toggle label="Écrire mes vocaux" checked={on} disabled={busy} onChange={change} hint={`${mode === "cloud" ? "Avec le service en ligne de ton navigateur, qui reçoit alors ta voix" : "Sur cet ordinateur, sans envoyer ta voix ailleurs"}. Garde une fenêtre de Drah Work ouverte, sinon le bot te demande le texte.`} />;
 }
 
 function Phone() {
@@ -131,7 +131,7 @@ function Machines() {
     <>
       <Part><p className="text-pretty">Cette machine s'appelle <strong className="font-semibold">{hub?.machine}</strong>. Relie-en une autre pour partager un étage : discussion, tâches et accords. Chaque agent travaille chez lui.</p>
         {!!hub?.peers.length && <ul className="divide-y rounded-xl ring-1 ring-border">{hub.peers.map((p, i) => <li key={i} className="flex items-center gap-3 px-3.5 py-2.5"><span className={cn("size-2 shrink-0 rounded-full", p.ok ? "bg-ok" : "bg-destructive")} /><div className="min-w-0 flex-1"><p className="truncate font-medium">{p.name || "Invitation en attente"}</p><p className="truncate text-[12.5px] text-muted-foreground">{p.projects.join(", ")}{p.error ? `, ${p.error}` : p.at ? `, vue ${ago(p.at)}` : ""}</p></div><span className="text-[12.5px] text-muted-foreground">{p.ok ? "reliée" : "injoignable"}</span></li>)}</ul>}</Part>
-      <Part title="Relier une machine"><div className="grid gap-2 text-[13px] text-muted-foreground"><p>Ici, dans un terminal :</p><Code text="bridge link offer <projet> --url http://<adresse>:7778" /><p>Puis sur l'autre machine :</p><Code text="bridge link join <code>" /></div></Part>
+      <Part title="Relier une machine"><div className="grid gap-2 text-[13px] text-muted-foreground"><p>Ici, dans un terminal :</p><Code text="drah link offer <projet> --url http://<adresse>:7778" /><p>Puis sur l'autre machine :</p><Code text="drah link join <code>" /></div></Part>
     </>
   );
 }

@@ -8,7 +8,7 @@ export interface Turn { key: string; agent: string; start: string; end?: string;
 const isRead = (a: Activity) => /^(Read|Grep|Glob|WebFetch|WebSearch)$/.test(a.tool ?? "");
 const isEdit = (a: Activity) => /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(a.tool ?? "");
 const isRun = (a: Activity) => /^(Bash|PowerShell)$/.test(a.tool ?? "");
-const isTalk = (a: Activity) => /bridge_(send|ask|react|vote|show)/.test(a.tool ?? "");
+const isTalk = (a: Activity) => /(drah|bridge)_(send|ask|react|vote|show)/.test(a.tool ?? "");
 
 export function turnsOf(list: Activity[]): Turn[] {
   const open = new Map<string, Turn>(), out: Turn[] = [], byId = new Map<string, Step>();

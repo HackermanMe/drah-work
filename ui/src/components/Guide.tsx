@@ -1,4 +1,4 @@
-// La visite guidée : chaque idée se joue sur un étage de démonstration, sans agent réel, puis s'essaie pour de vrai.
+// La visite guidée : chaque idée se joue sur un étage de moteurstration, sans agent réel, puis s'essaie pour de vrai.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "cn";
 import { ArrowRight, RotateCcw } from "lucide-react";
@@ -92,7 +92,7 @@ export function Guide() {
         <section className="grid items-start gap-x-10 gap-y-6 md:grid-cols-2">
           <div><h2 className="mb-1.5 text-[18px] font-semibold">Aller vite</h2><p className="text-pretty text-muted-foreground">Clic droit sur n'importe quoi pour agir dessus. <button className="font-medium text-primary hover:underline" onClick={() => ui.open("keys")}>Tous les raccourcis</button> s'affichent avec <Keys keys="?" />.</p></div>
           <div><h2 className="mb-1.5 text-[18px] font-semibold">Rester dans ton terminal</h2><p className="mb-2 text-pretty text-muted-foreground">Dans le dossier : la première l'ajoute à l'étage, la seconde y ouvre Claude Code, relié à l'équipe.</p>
-            <div className="grid gap-1.5">{[`bridge join ${project ?? "mon-projet"}`, "bridge claude"].map((c) => <Code key={c} text={c} className="bg-accent" />)}</div></div>
+            <div className="grid gap-1.5">{[`drah join ${project ?? "mon-projet"}`, "drah claude"].map((c) => <Code key={c} text={c} className="bg-accent" />)}</div></div>
         </section>
       </div>
     </div>

@@ -1,4 +1,4 @@
-// Un étage à l'écran : le décor est dessiné par le moteur ; les noms, les bulles et les zones sont de vrais boutons posés par-dessus.
+// Un étage à l'écran : le décor est dessiné par l'outil ; les noms, les bulles et les zones sont de vrais boutons posés par-dessus.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent } from "react";
 import { cn } from "cn";
 import { hooks, useStore, type Message, type Note, type Task } from "@/lib/api";
@@ -55,7 +55,7 @@ export function Stage({ scene, height, says, puffs, onActor, onZone, onDropOn, o
     const seen = new IntersectionObserver(([e]) => o.visible(e.isIntersecting), { rootMargin: "80px" });
     seen.observe(box.current!);
     return () => { seen.disconnect(); o.destroy(); office.current = null; onReady?.(null); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- un seul moteur par étage affiché
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- un seul outil par étage affiché
   }, []);
   useLayoutEffect(() => {
     const o = office.current!, size = () => { o.resize(box.current!.clientWidth, height); setScale(o.scale); }, ro = new ResizeObserver(size);

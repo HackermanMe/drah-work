@@ -6,12 +6,12 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-engines-"));
-process.env.BRIDGE_DIR = path.join(tmp, "data");
-process.env.BRIDGE_NO_SCOPE = "1";
-process.env.BRIDGE_GEMINI_BIN = path.join(here, "fake", "gemini.mjs");
-process.env.BRIDGE_CODEX_BIN = path.join(here, "fake", "codex.mjs");
-process.env.BRIDGE_CLAUDE_BIN = path.join(here, "fake", "claude.mjs");
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "drah-engines-"));
+process.env.DRAH_DIR = path.join(tmp, "data");
+process.env.DRAH_NO_SCOPE = "1";
+process.env.DRAH_GEMINI_BIN = path.join(here, "fake", "gemini.mjs");
+process.env.DRAH_CODEX_BIN = path.join(here, "fake", "codex.mjs");
+process.env.DRAH_CLAUDE_BIN = path.join(here, "fake", "claude.mjs");
 process.env.FAKE_OUT = path.join(tmp, "calls.jsonl");
 
 const store = await import("../src/store.js");
@@ -40,23 +40,23 @@ assert.ok(c[0].args.includes("stream-json") && c[0].args.includes("--skip-trust"
 assert.equal(c[0].args[c[0].args.indexOf("--approval-mode") + 1], "yolo", "Auto autorise le shell");
 assert.equal(c[0].args[c[0].args.indexOf("-m") + 1], "gemini-2.5-flash");
 assert.ok(!c[0].args.includes("--resume"), "première session : pas de reprise");
-assert.match(c[0].prompt, /agent hébergé par Agent Bridge/, "le prompt système est joint au premier tour");
+assert.match(c[0].prompt, /agent hébergé par Drah Work/, "le prompt système est joint au premier tour");
 assert.match(c[0].prompt, /Ajoute la page de connexion/);
 const settings = JSON.parse(fs.readFileSync(path.join(store.agent(g).cwd, ".gemini", "settings.json"), "utf8"));
-assert.equal(settings.mcpServers.bridge.trust, true);
+assert.equal(settings.mcpServers.drah.trust, true);
 assert.deepEqual(settings.context.fileName, ["GEMINI.md", "AGENTS.md", "CLAUDE.md"], "Gemini lit aussi AGENTS.md et CLAUDE.md");
-assert.equal(settings.mcpServers.bridge.env.BRIDGE_AGENT, g);
+assert.equal(settings.mcpServers.drah.env.DRAH_AGENT, g);
 assert.equal(store.agent(g).sessionId, "gem-session-1");
 const act = store.activity?.(g) ?? [];
 if (act.length) {
   const tools = act.filter((e) => e.kind === "tool").map((e) => e.summary);
   assert.ok(tools.some((t) => t.startsWith("Lit")), `outil Read normalisé : ${tools}`);
-  assert.ok(tools.some((t) => /Consulte le tableau/.test(t)), `outil MCP du bridge normalisé : ${tools}`);
+  assert.ok(tools.some((t) => /Consulte le tableau/.test(t)), `outil MCP normalisé : ${tools}`);
 }
 const a2 = await ask(g, "Et le bouton ?");
 c = calls();
 assert.ok(c[1].args.includes("--resume"), "tour suivant : session reprise");
-assert.doesNotMatch(c[1].prompt, /agent hébergé par Agent Bridge/, "le prompt système n'est pas répété");
+assert.doesNotMatch(c[1].prompt, /agent hébergé par Drah Work/, "le prompt système n'est pas répété");
 
 // ---- Codex
 const x = runtime.launch({ cwd: mk("back"), engine: "codex", permissionMode: "plan" });
@@ -64,11 +64,11 @@ const b1 = await ask(x, "Crée l'endpoint /videos");
 assert.equal(b1.text, "Terminé côté Codex.");
 c = calls().slice(2);
 const cfg = c[0].args.filter((_, i, a) => a[i - 1] === "-c");
-assert.ok(cfg.some((v) => v.startsWith("mcp_servers.bridge.command=")));
+assert.ok(cfg.some((v) => v.startsWith("mcp_servers.drah.command=")));
 assert.ok(cfg.includes('sandbox_mode="read-only"'), "mode plan = lecture seule");
 assert.ok(cfg.includes('approval_policy="never"'));
 assert.ok(cfg.includes('project_doc_fallback_filenames=["CLAUDE.md"]'), "Codex se rabat sur CLAUDE.md");
-assert.ok(cfg.some((v) => v.startsWith("mcp_servers.bridge.env={") && v.includes(`BRIDGE_AGENT="${x}"`)));
+assert.ok(cfg.some((v) => v.startsWith("mcp_servers.drah.env={") && v.includes(`DRAH_AGENT="${x}"`)));
 assert.equal(c[0].args.at(-1), "-", "le prompt est lu sur stdin");
 assert.ok(!c[0].args.includes("resume"));
 assert.equal(store.agent(x).sessionId, "codex-thread-1");

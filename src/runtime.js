@@ -1,5 +1,5 @@
 // Superviseur des agents hébergés : chaque agent est un vrai Claude Code (`claude -p` en streaming JSON)
-// lancé dans son dossier. Le bridge lui transmet les messages, publie son activité en direct, l'interrompt,
+// lancé dans son dossier. Drah Work lui transmet les messages, publie son activité en direct, l'interrompt,
 // le met en pause / le reprend (--resume), et répond aux questions « /btw » via une copie de session (--fork-session).
 import fs from "node:fs";
 import path from "node:path";
@@ -69,22 +69,22 @@ export const overBudget = (a) => !!a?.budget && (a.cost || 0) >= a.budget;
 // Profil léger : sans les serveurs MCP, plugins, skills et hooks de l'utilisateur, relus à chaque appel du modèle.
 // Le dossier des pièces jointes est normalement autorisé dans ces réglages : on le redonne.
 const LIGHT = () => ["--strict-mcp-config", "--setting-sources", "project,local", "--add-dir", store.ATTACHMENTS];
-// Serveur MCP de cette version du bridge : remplace l'entrée « bridge » de la config utilisateur dans les sessions hébergées.
+// Serveur MCP de cette version : remplace l'entrée « drah » de la config utilisateur dans les sessions hébergées.
 const SERVER = path.join(path.dirname(fileURLToPath(import.meta.url)), "server.js");
 // alwaysLoad : outils disponibles d'emblée, sans l'appel ToolSearch que chaque agent faisait en début de session.
-const MCP_CONFIG = JSON.stringify({ mcpServers: { bridge: { command: process.execPath, args: [SERVER], alwaysLoad: true } } });
+const MCP_CONFIG = JSON.stringify({ mcpServers: { drah: { command: process.execPath, args: [SERVER], alwaysLoad: true } } });
 
-const HOSTED_PROMPT = `Tu es un agent hébergé par Agent Bridge : tu tournes en arrière-plan, sans terminal. Personne ne lit ton texte de sortie directement.
+const HOSTED_PROMPT = `Tu es un agent hébergé par Drah Work : tu tournes en arrière-plan, sans terminal. Personne ne lit ton texte de sortie directement.
 - Quand tu réponds à un message de l'utilisateur, ta réponse finale lui est transmise automatiquement : reste bref et concret.
 - Tes messages sont affichés en markdown : une première ligne courte, puis une liste ou un tableau, une idée par ligne.
-- Pour parler à un coéquipier, utilise bridge_send. Pour une question dont tu as besoin de la réponse tout de suite, bridge_ask : il répond même s'il est occupé.
-- S'il te faut une décision de l'utilisateur, ne la pose pas dans ta réponse finale : bridge_send(to="user", type="help", options=[…]) avec 2 à 4 réponses courtes dont une recommandée, puis arrête-toi ou avance sur ce qui n'en dépend pas.
+- Pour parler à un coéquipier, utilise drah_send. Pour une question dont tu as besoin de la réponse tout de suite, drah_ask : il répond même s'il est occupé.
+- S'il te faut une décision de l'utilisateur, ne la pose pas dans ta réponse finale : drah_send(to="user", type="help", options=[…]) avec 2 à 4 réponses courtes dont une recommandée, puis arrête-toi ou avance sur ce qui n'en dépend pas.
 - Rien à ajouter (merci, bien reçu) ? Réponds par un seul émoji : il devient une réaction sous le message.
-- Montre au lieu de décrire : une page locale avec bridge_show, un fichier avec bridge_send(to="user", files=[chemin]).
-- Ne devine jamais le comportement d'un autre service : demande à son agent avec bridge_ask.
-- Choix technique réversible qui touche d'autres agents : bridge_vote. Produit, argent, sécurité, suppression de données : toujours l'utilisateur.
-- Une CI, un déploiement, un long traitement : bridge_later puis termine ton tour, n'attends jamais avec sleep.
-- Tiens tes tâches du tableau à jour (bridge_task) : l'utilisateur te regarde travailler.`;
+- Montre au lieu de décrire : une page locale avec drah_show, un fichier avec drah_send(to="user", files=[chemin]).
+- Ne devine jamais le comportement d'un autre service : demande à son agent avec drah_ask.
+- Choix technique réversible qui touche d'autres agents : drah_vote. Produit, argent, sécurité, suppression de données : toujours l'utilisateur.
+- Une CI, un déploiement, un long traitement : drah_later puis termine ton tour, n'attends jamais avec sleep.
+- Tiens tes tâches du tableau à jour (drah_task) : l'utilisateur te regarde travailler.`;
 
 // Consignes de l'utilisateur : celles du projet, communes à l'équipe, puis celles de l'agent.
 function custom(r) {
@@ -95,7 +95,7 @@ function custom(r) {
 // Agent teams natifs : l'agent peut se faire aider par des coéquipiers Claude dans son propre dossier.
 const TEAMS_PROMPT = `Tu peux lancer une équipe Claude Code native (agent teams) pour une tâche large qui se découpe en parties indépendantes dans ton dossier (ex. : tests, UI, migration).
 - N'en lance pas pour une petite tâche : chaque coéquipier coûte une session complète.
-- Tes coéquipiers restent dans ton dossier et ne parlent pas au groupe Agent Bridge : c'est toi qui écris aux autres agents et qui tiens les tâches à jour.
+- Tes coéquipiers restent dans ton dossier et ne parlent pas au groupe Drah Work : c'est toi qui écris aux autres agents et qui tiens les tâches à jour.
 - Ferme l'équipe quand la tâche est terminée.`;
 
 // Consignes du dépôt : chaque outil a son fichier. On indique à l'agent celui des autres quand le sien manque.
@@ -106,7 +106,7 @@ function repoRules(r) {
   return other ? `\n\nLes consignes de ce dépôt sont dans ${other} : lis-le avant de modifier quoi que ce soit.` : "";
 }
 
-// Changement de moteur : ce que le nouveau doit savoir pour reprendre le poste. Le code en cours est déjà dans le dossier.
+// Changement de outil : ce que le nouveau doit savoir pour reprendre le poste. Le code en cours est déjà dans le dossier.
 function handover(r) {
   const { from, since } = r.handover, line = (m) => `- ${m.from === "user" ? "l'utilisateur" : m.from} → ${m.to.map((t) => (t === "user" ? "l'utilisateur" : t)).join(", ")} : ${short(m.text, 280)}`;
   const talk = store.allMessages().filter((m) => store.isTalk(m) && (m.from === r.name || m.to.includes(r.name)) && (!since || Date.parse(m.ts) > since)).slice(-10);
@@ -115,11 +115,11 @@ function handover(r) {
   return [since ? `Tu reprends ton poste : pendant ton absence, ${engineOf(from).label} a travaillé à ta place dans ce dossier.` : `Tu reprends le poste de ${r.name}, tenu jusqu'ici par ${engineOf(from).label}. Continue son travail, ne le recommence pas.`,
     "Regarde d'abord « git status » et « git diff » : les modifications en cours sont dans le dossier.",
     tasks.length && `Tes tâches ouvertes :\n${tasks.map((t) => `- #${t.id} [${t.status}] ${t.title}`).join("\n")}`,
-    notes.length && `Notes et contrats du projet, à lire avec bridge_note au besoin : ${notes.join(", ")}.`,
+    notes.length && `Notes et contrats du projet, à lire avec drah_note au besoin : ${notes.join(", ")}.`,
     talk.length && `Derniers messages, déjà traités :\n${talk.map(line).join("\n")}`].filter(Boolean).join("\n\n") + "\n\n---\n\n";
 }
 
-// Pannes courantes d'un moteur : la cause en français, et ce que l'utilisateur peut faire.
+// Pannes courantes d'un outil : la cause en français, et ce que l'utilisateur peut faire.
 function explain(engine, text) {
   const e = engineOf(engine);
   if (engine === "gemini" && /no longer supported|IneligibleTier/i.test(text)) return "Google n'accepte plus Gemini CLI avec un compte personnel. Passe-moi sur **Gemini**, avec Antigravity, dans mes réglages : c'est le même compte.";
@@ -130,14 +130,14 @@ function explain(engine, text) {
   return null;
 }
 
-const LEAD_PROMPT = (project) => `Tu es le chef d'équipe du projet « ${project} » dans Agent Bridge. Tu ne codes pas : tu découpes, une fois.
+const LEAD_PROMPT = (project) => `Tu es le chef d'équipe du projet « ${project} » dans Drah Work. Tu ne codes pas : tu découpes, une fois.
 Quand l'utilisateur te soumet une feature :
-1. S'il manque une info sur un service, bridge_ask à son agent. Ne devine jamais.
-2. Écris le contrat commun (endpoints, payloads, erreurs) avec bridge_note.
-3. Crée les tâches avec bridge_task add : une tâche = un agent = un résultat testable, contract=<clé de la note>, et depends_on quand une tâche en attend une autre. Le contrat part avec chaque tâche : inutile de le répéter.
+1. S'il manque une info sur un service, drah_ask à son agent. Ne devine jamais.
+2. Écris le contrat commun (endpoints, payloads, erreurs) avec drah_note.
+3. Crée les tâches avec drah_task add : une tâche = un agent = un résultat testable, contract=<clé de la note>, et depends_on quand une tâche en attend une autre. Le contrat part avec chaque tâche : inutile de le répéter.
 4. N'écris pas aux agents : chaque tâche leur est livrée toute seule dès qu'elle est prête. Termine par un court résumé (qui fait quoi), transmis à l'utilisateur. Puis arrête-toi.
 Le déblocage des tâches est automatique : ne suis pas l'avancement, ne relaie pas les « done ». Tu n'interviens de nouveau que si on te sollicite.
-Décision humaine nécessaire : bridge_send(to="user", type="help", options=[…]) en une ou deux phrases, avec 2 à 4 réponses courtes dont une recommandée.`;
+Décision humaine nécessaire : drah_send(to="user", type="help", options=[…]) en une ou deux phrases, avec 2 à 4 réponses courtes dont une recommandée.`;
 
 const TOOL_VERBS = {
   Read: "Lit", Write: "Écrit", Edit: "Modifie", MultiEdit: "Modifie", NotebookEdit: "Modifie", Bash: "Exécute", PowerShell: "Exécute",
@@ -149,17 +149,17 @@ const base = (p) => (p ? String(p).split(/[\\/]/).slice(-2).join("/") : "");
 
 // Une ligne lisible pour chaque appel d'outil : « Modifie src/AuthController.java ».
 export function describeTool(name, input = {}) {
-  if (name.startsWith("mcp__bridge__")) {
-    const t = name.slice(13);
-    if (t === "bridge_send") return input.type === "react" ? `Réagit ${short(input.text, 8)}` : String(input.to) === "user" ? "T'écrit" : `Écrit à ${[].concat(input.to || []).map((n) => (n === "user" ? "toi" : n)).join(", ")}`;
-    if (t === "bridge_vote") return input.id ? "Vote" : `Demande un vote : ${short(input.question, 60)}`;
-    if (t === "bridge_show") return `Montre ${short(input.page, 60)}`;
-    if (t === "bridge_later") return `Se programme un rappel dans ${input.minutes} min`;
-    if (t === "bridge_ask") return `Demande à ${input.to}`;
-    if (t === "bridge_task") return input.action === "add" ? `Crée la tâche « ${short(input.title, 50)} »` : input.action === "update" ? `Met à jour la tâche #${input.id}` : "Consulte le tableau";
-    if (t === "bridge_note") return input.action === "set" ? `Écrit la note ${input.key}` : "Lit les notes";
-    if (t === "bridge_history") return "Relit la conversation";
-    return t.replace("bridge_", "");
+  if (name.startsWith("mcp__drah__")) {
+    const t = name.slice("mcp__drah__".length);
+    if (t === "drah_send") return input.type === "react" ? `Réagit ${short(input.text, 8)}` : String(input.to) === "user" ? "T'écrit" : `Écrit à ${[].concat(input.to || []).map((n) => (n === "user" ? "toi" : n)).join(", ")}`;
+    if (t === "drah_vote") return input.id ? "Vote" : `Demande un vote : ${short(input.question, 60)}`;
+    if (t === "drah_show") return `Montre ${short(input.page, 60)}`;
+    if (t === "drah_later") return `Se programme un rappel dans ${input.minutes} min`;
+    if (t === "drah_ask") return `Demande à ${input.to}`;
+    if (t === "drah_task") return input.action === "add" ? `Crée la tâche « ${short(input.title, 50)} »` : input.action === "update" ? `Met à jour la tâche #${input.id}` : "Consulte le tableau";
+    if (t === "drah_note") return input.action === "set" ? `Écrit la note ${input.key}` : "Lit les notes";
+    if (t === "drah_history") return "Relit la conversation";
+    return t.replace("drah_", "");
   }
   const verb = TOOL_VERBS[name] || name.replace(/^mcp__[^_]+__/, "");
   const target = input.file_path || input.notebook_path || input.path || input.command || input.pattern || input.url || input.query || input.skill || input.description || "";
@@ -184,7 +184,7 @@ class Hosted {
     this.typing = null; // à qui il écrit en ce moment (« … » tant que le destinataire n'est pas connu)
     this.draft = null; // réponse à l'utilisateur en train de s'écrire
     this.args = null; // début des arguments d'un message en cours d'écriture
-    this.swap = null; // changement de moteur à appliquer dès que le processus en cours est terminé
+    this.swap = null; // changement de outil à appliquer dès que le processus en cours est terminé
   }
 
   get record() { return store.agent(this.name); }
@@ -218,9 +218,9 @@ class Hosted {
     fs.writeFileSync(promptFile, `${HOSTED_PROMPT}${r.lead ? `\n\n${LEAD_PROMPT(r.project)}` : teams ? `\n\n${TEAMS_PROMPT}` : ""}${repoRules(r)}${custom(r)}`);
     this.refresh = false;
     const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-      "--permission-mode", r.permissionMode || "auto", "--permission-prompt-tool", "mcp__bridge__bridge_permission",
+      "--permission-mode", r.permissionMode || "auto", "--permission-prompt-tool", "mcp__drah__drah_permission",
       "--append-system-prompt-file", promptFile, "--name", this.name, "--mcp-config", MCP_CONFIG,
-      "--allowedTools", "mcp__bridge", // ses propres outils d'équipe ne demandent jamais d'autorisation
+      "--allowedTools", "mcp__drah", // ses propres outils d'équipe ne demandent jamais d'autorisation
       ...(r.sessionId ? ["--resume", sessionId] : ["--session-id", sessionId]),
       ...(r.model ? ["--model", r.model] : []),
       ...(r.effort ? ["--effort", r.effort] : []),
@@ -232,10 +232,10 @@ class Hosted {
     store.upsertAgent(this.name, { sessionId, hosted: true, ...(r.sessionId ? {} : { sessionCost: 0 }) });
     this.setState("starting", "Démarre…");
     this.log({ kind: "system", text: r.sessionId ? "Reprend sa session" : "Démarre une nouvelle session" });
-    const env = { ...process.env, BRIDGE_HOSTED: "1", BRIDGE_AGENT: this.name, ...(teams ? { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: "1" } : {}) };
-    delete env.BRIDGE_CHANNELS;
+    const env = { ...process.env, DRAH_HOSTED: "1", DRAH_AGENT: this.name, ...(teams ? { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: "1" } : {}) };
+    delete env.DRAH_CHANNELS;
     if (!teams) delete env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS;
-    const fake = process.env.BRIDGE_CLAUDE_BIN; // tests : faux Claude Code
+    const fake = process.env.DRAH_CLAUDE_BIN; // tests : faux Claude Code
     const proc = spawn(fake ? process.execPath : "claude", fake ? [fake, ...args] : args, { cwd: r.cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     this.proc = proc;
     this.stopping = false;
@@ -291,7 +291,7 @@ class Hosted {
     if (kind === "content_block_start") {
       const e = JSON.parse(line), b = e.event.content_block;
       if (e.parent_tool_use_id) return; // un sous-agent ne parle pas à l'équipe
-      this.args = b.type === "tool_use" && /^mcp__bridge__bridge_(send|ask)$/.test(b.name) ? "" : null;
+      this.args = b.type === "tool_use" && /^mcp__drah__drah_(send|ask)$/.test(b.name) ? "" : null;
       const reply = b.type === "text" && !this.sentToUser && this.pending.some((p) => p.fromUser);
       this.setDraft(reply ? "" : null);
       this.setTyping(reply ? "user" : this.args === "" ? "…" : null);
@@ -325,7 +325,7 @@ class Hosted {
       return;
     }
     if (e.type === "rate_limit_event") return usage.note(this.record?.engine || "claude", e.rate_limit_info);
-    if (e.type === "partial") { // moteurs à un processus par tour : leur réponse à l'utilisateur se lit aussi pendant qu'elle s'écrit
+    if (e.type === "partial") { // outils à un processus par tour : leur réponse à l'utilisateur se lit aussi pendant qu'elle s'écrit
       if (!this.sentToUser && this.pending.some((p) => p.fromUser)) { this.setDraft(e.text); this.setTyping("user"); }
       return;
     }
@@ -340,7 +340,7 @@ class Hosted {
         else if (c.type === "tool_use") {
           if (this.turnMode) this.quiet(); // ce n'était pas la réponse finale
           const summary = describeTool(c.name, c.input);
-          if (c.name === "mcp__bridge__bridge_send" && c.input?.type !== "react" && [].concat(c.input?.to || []).includes("user")) this.sentToUser = true;
+          if (c.name === "mcp__drah__drah_send" && c.input?.type !== "react" && [].concat(c.input?.to || []).includes("user")) this.sentToUser = true;
           if (c.name === "Task" || c.name === "Agent") this.subs.set(c.id, short(c.input?.description || c.input?.subagent_type || "sous-agent", 40));
           this.now = sub ? `${sub} : ${summary}` : summary;
           this.log({ kind: "tool", tool: c.name, summary, input: c.input, id: c.id, ...(sub ? { sub } : {}) });
@@ -410,7 +410,7 @@ class Hosted {
       text: why || `${ask ? "Je n'ai pas pu répondre." : "Je me suis arrêté sans finir mon travail en cours."}${detail ? `\n\n\`${detail.replace(/`/g, "'")}\`` : ""}` });
   }
 
-  // Applique le changement de moteur demandé. Rend vrai s'il y en avait un.
+  // Applique le changement de outil demandé. Rend vrai s'il y en avait un.
   applySwap() {
     const fn = this.swap;
     if (!fn) return false;
@@ -431,7 +431,7 @@ class Hosted {
     const files = [...new Set(msgs.flatMap((m) => m.files || []))];
     this.pending.push(...msgs.map((m) => ({ id: m.id, fromUser: m.from === "user" && store.isTalk(m) })));
     if (this.turnMode) return this.runTurn(msgs, text, files);
-    this.write({ type: "user", message: { role: "user", content: [{ type: "text", text: `[Agent Bridge] ${text}${files.length ? `\n\nFichiers joints à ouvrir avec Read : ${files.join(", ")}` : ""}` }] } });
+    this.write({ type: "user", message: { role: "user", content: [{ type: "text", text: `[Drah Work] ${text}${files.length ? `\n\nFichiers joints à ouvrir avec Read : ${files.join(", ")}` : ""}` }] } });
     store.markRead(this.name, msgs.map((m) => m.id));
     this.log({ kind: "inbox", from: [...new Set(msgs.map((m) => m.from))], text: short(msgs.map((m) => m.text).join(" · "), 300) });
     this.setState("busy", "Lit ses messages…");
@@ -446,8 +446,8 @@ class Hosted {
     if (!r?.cwd || !fs.existsSync(r.cwd)) { this.log({ kind: "error", text: `Dossier introuvable : ${r?.cwd}` }); this.pending = []; return; }
     const intro = r.sessionId && !this.refresh ? "" : `${r.lead ? `${HOSTED_PROMPT}\n\n${LEAD_PROMPT(r.project)}` : HOSTED_PROMPT}${repoRules(r)}${custom(r)}\n\n`;
     this.refresh = false;
-    const prompt = `${intro}[Agent Bridge] ${text}${files.length ? `\n\nFichiers joints à lire : ${files.join(", ")}` : ""}`;
-    const env = { BRIDGE_HOSTED: "1", BRIDGE_AGENT: this.name, ...(process.env.BRIDGE_DIR ? { BRIDGE_DIR: process.env.BRIDGE_DIR } : {}), ...(process.env.BRIDGE_PORT ? { BRIDGE_PORT: process.env.BRIDGE_PORT } : {}) };
+    const prompt = `${intro}[Drah Work] ${text}${files.length ? `\n\nFichiers joints à lire : ${files.join(", ")}` : ""}`;
+    const env = { DRAH_HOSTED: "1", DRAH_AGENT: this.name, ...(process.env.DRAH_DIR ? { DRAH_DIR: process.env.DRAH_DIR } : {}), ...(process.env.DRAH_PORT ? { DRAH_PORT: process.env.DRAH_PORT } : {}) };
     let run;
     try {
       run = turnCommand(r.engine, { cwd: r.cwd, server: SERVER, env, model: r.model, mode: r.permissionMode || "auto", resume: r.sessionId, files, prompt, dir: path.join(store.DIR, "runtime"), attachments: store.ATTACHMENTS });
@@ -480,7 +480,7 @@ class Hosted {
       if (this.state === "busy") { // fin sans résultat : authentification refusée, interruption, plantage…
         const why = err.trim() || `${engineOf(r.engine).label} s'est arrêté sans réponse (code ${code})`;
         const lost = r.sessionId && !this.killed && /(conversation|session|thread|rollout)[^\n]{0,80}not found|no (conversation|session|thread|rollout)[^\n]{0,40}found/i.test(why);
-        if (this.swap || this.again || lost) store.markUnread(this.name, this.pending.map((m) => m.id)); // repris par le nouveau moteur, ou dans une session neuve
+        if (this.swap || this.again || lost) store.markUnread(this.name, this.pending.map((m) => m.id)); // repris par le nouveau outil, ou dans une session neuve
         if (lost) store.upsertAgent(this.name, { sessionId: null });
         else if (!this.killed && usage.isLimit(why)) this.limited(why);
         else if (!this.killed) { this.log({ kind: "error", text: short(why, 400) }); this.failed(why); }
@@ -575,12 +575,12 @@ export function launch({ cwd, project, role = "", engine = "claude", teams = fal
   return name;
 }
 
-// Change le moteur d'un agent. Chaque moteur garde sa conversation : l'agent la retrouve s'il y revient.
+// Change l'outil d'un agent. Chaque outil garde sa conversation : l'agent la retrouve s'il y revient.
 // relay : passage dicté par une limite d'abonnement, à défaire quand elle est levée.
 export function setEngine(name, engine, { relay = false } = {}) {
   const r = store.agent(name), from = r?.engine || "claude", h = get(name);
-  if (!r?.hosted || r.remote) throw new Error("Cet agent ne tourne pas dans Agent Bridge sur cette machine.");
-  if (!ENGINES.some((e) => e.id === engine)) throw new Error("Moteur inconnu.");
+  if (!r?.hosted || r.remote) throw new Error("Cet agent ne tourne pas dans Drah Work sur cette machine.");
+  if (!ENGINES.some((e) => e.id === engine)) throw new Error("Outil inconnu.");
   if (from === engine) { if (h.swap) { h.swap = null; h.again = true; } return; } // changement annulé avant d'être appliqué
   const apply = () => {
     const now = store.card(name), kept = { ...now.kept }, old = kept[engine];
@@ -598,7 +598,7 @@ export function setEngine(name, engine, { relay = false } = {}) {
 // Autres abonnements utilisables tout de suite sur cet ordinateur.
 export const otherEngines = (engine) => ENGINES.filter((e) => e.id !== engine && installed(e.id) && !usage.refused(e.id) && !usage.limitOf({ engine: e.id }));
 
-// Abonnements : part utilisée, limites atteintes (avec les agents qui attendent) et agents à remettre sur leur moteur d'origine.
+// Abonnements : part utilisée, limites atteintes (avec les agents qui attendent) et agents à remettre sur leur outil d'origine.
 export function subscriptions(all = store.agents()) {
   const u = usage.state(), local = all.filter((a) => a.hosted && !a.remote), back = {};
   for (const a of local) if (a.relayFrom && !u.limits.some((l) => l.engine === a.relayFrom)) (back[a.relayFrom] ??= []).push(a.name);
@@ -615,7 +615,7 @@ export function limitAction({ engine, scope = "", action, to }) {
   if (action === "back") { for (const n of back) setEngine(n, engine); return; }
   if (action !== "switch") throw new Error("Action inconnue.");
   if (!l) throw new Error("Cette limite est déjà levée.");
-  if (!l.others.includes(to)) throw new Error("Ce moteur n'est pas utilisable sur cet ordinateur.");
+  if (!l.others.includes(to)) throw new Error("Cet outil n'est pas utilisable sur cet ordinateur.");
   for (const n of l.waiting.length ? l.waiting : l.agents) setEngine(n, to, { relay: true });
   usage.seen(engine, scope);
 }
@@ -627,7 +627,7 @@ export function ensureLead(project) {
   if (existing) return existing.name;
   const dir = path.join(store.LEADS, p);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "README.md"), `# Chef d'équipe du projet ${p}\n\nDossier de travail du chef d'équipe Agent Bridge. Il organise, il ne code pas.\n`);
+  fs.writeFileSync(path.join(dir, "README.md"), `# Chef d'équipe du projet ${p}\n\nDossier de travail du chef d'équipe Drah Work. Il organise, il ne code pas.\n`);
   const name = store.registerFolder(dir, `chef-${p}`), other = installed("claude") ? null : otherEngines("claude")[0]?.id; // sans Claude sur cet ordinateur, le chef prend un autre abonnement
   store.upsertAgent(name, { hosted: true, lead: true, ...(other ? { engine: other, model: "" } : { model: store.settings().leadModel }), permissionMode: "auto", stack: "Chef d'équipe",
     role: `Découpe les problèmes en tâches, répartit le travail et suit le projet ${p}` });
@@ -635,7 +635,7 @@ export function ensureLead(project) {
   return name;
 }
 
-// Questions /btw en cours : asker → agents dont il attend la réponse (rendue par bridge_ask, pas livrée en plus).
+// Questions /btw en cours : asker → agents dont il attend la réponse (rendue par drah_ask, pas livrée en plus).
 export const awaiting = new Map();
 
 // Livraison : chaque message adressé à un agent hébergé lui est transmis ; un agent en pause est relancé.

@@ -111,7 +111,7 @@ export function DueCard({ d, active, pager, className, onReply }: { d: Due; acti
 // Posée au-dessus du champ de message : toujours au même endroit, une décision à la fois.
 export function Dock() {
   const project = useStore((s) => s.project), dues = useDues(project), [key, setKey] = useState("");
-  useEffect(() => { const h = (e: Event) => setKey(`q${(e as CustomEvent<number>).detail}`); addEventListener("bridge:due", h); return () => removeEventListener("bridge:due", h); }, []);
+  useEffect(() => { const h = (e: Event) => setKey(`q${(e as CustomEvent<number>).detail}`); addEventListener("drah:due", h); return () => removeEventListener("drah:due", h); }, []);
   if (!dues.length) return null;
   const i = Math.max(0, dues.findIndex((d) => d.key === key)), d = dues[i], to = (n: number) => setKey(dues[(i + n + dues.length) % dues.length].key);
   return <DueCard key={d.key} d={d} active className="arrive mb-2 shadow-lift" pager={dues.length > 1 && (

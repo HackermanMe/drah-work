@@ -41,7 +41,7 @@ export const commands = (): Command[] => {
     { id: "rail", group: "Affichage", label: "Colonne de gauche", icon: PanelLeft, keys: "Ctrl B", run: ui.rail },
     { id: "mood", group: "Affichage", label: "Ambiance de l'étage", icon: Palette, words: "décor couleur nom consignes votes projet", off: none, run: () => ui.open("project-edit") },
     { id: "theme", group: "Affichage", label: isDark() ? "Passer en clair" : "Passer en sombre", icon: isDark() ? Sun : MoonStar, words: "thème mode nuit jour", run: () => ui.theme(isDark() ? "light" : "dark") },
-    { id: "plans", group: "Affichage", label: "Mes abonnements", icon: Gauge, words: "claude chatgpt codex gemini antigravity moteur quota limite pourcentage", run: () => ui.open("settings", "plans") },
+    { id: "plans", group: "Affichage", label: "Mes abonnements", icon: Gauge, words: "claude chatgpt codex gemini antigravity outil quota limite pourcentage", run: () => ui.open("settings", "plans") },
     { id: "settings", group: "Affichage", label: "Réglages", icon: Settings2, keys: "Ctrl ,", words: "téléphone telegram couleurs machines", run: () => ui.open("settings") },
     { id: "keys", group: "Affichage", label: "Raccourcis clavier", icon: Keyboard, keys: "?", run: () => ui.open("keys") },
   ];

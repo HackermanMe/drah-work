@@ -21,7 +21,7 @@ export class Guard extends Component<{ children: ReactNode; close?: () => void }
     return (
       <div role="alert" className="m-auto flex max-w-sm flex-col items-center p-6 text-center">
         <PixelObject name="chat2" scale={5} className="mb-4" /><h2 className="text-[18px] font-semibold">Cette vue ne s'affiche plus</h2>
-        <p className="mt-1.5 text-pretty text-muted-foreground">Tes agents continuent de travailler. Si Agent Bridge vient d'être mis à jour, recharge la page.</p>
+        <p className="mt-1.5 text-pretty text-muted-foreground">Tes agents continuent de travailler. Si Drah Work vient d'être mis à jour, recharge la page.</p>
         <div className="mt-4 flex gap-2"><Button onClick={() => location.reload()}>Recharger la page</Button><Button variant="outline" onClick={() => this.setState({ error: null })}>Réessayer</Button></div>
         <p className="mt-4 font-mono text-[12px] break-words text-muted-foreground">{error.message.slice(0, 200)}</p>
       </div>

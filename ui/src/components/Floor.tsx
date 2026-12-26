@@ -25,7 +25,7 @@ export function giveTo(name: string, data: DataTransfer, tasks = [] as { id: num
   const t = tasks.find((x) => String(x.id) === data.getData("text/task")), files = [...data.files];
   if (name === "user" || name === "relecteur") return;
   if (t) { if (t.assignee !== name) run(actions.updateTask(t.id, { assignee: name }), `« ${t.title} » passe à ${displayName(name)}.`); }
-  else if (files.length) { ui.write({ to: [name] }); dispatchEvent(new CustomEvent("bridge:files", { detail: files })); }
+  else if (files.length) { ui.write({ to: [name] }); dispatchEvent(new CustomEvent("drah:files", { detail: files })); }
 }
 
 export function Floor() {

@@ -6,11 +6,11 @@ import { fileURLToPath } from "node:url";
 import http from "node:http";
 import assert from "node:assert/strict";
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-telegram-"));
-process.env.BRIDGE_DIR = path.join(tmp, "data");
-process.env.BRIDGE_NO_SCOPE = "1";
-Object.assign(process.env, { BRIDGE_HEAR_MS: "150", BRIDGE_RETRY_MS: "300", FAKE_OUT: path.join(tmp, "appels.jsonl"),
-  ...Object.fromEntries([["CODEX", "codex"], ["GEMINI", "gemini"], ["ANTIGRAVITY", "agy"]].map(([k, f]) => [`BRIDGE_${k}_BIN`, path.join(path.dirname(fileURLToPath(import.meta.url)), "fake", `${f}.mjs`)])) }); // jamais les vrais outils
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "drah-telegram-"));
+process.env.DRAH_DIR = path.join(tmp, "data");
+process.env.DRAH_NO_SCOPE = "1";
+Object.assign(process.env, { DRAH_HEAR_MS: "150", DRAH_RETRY_MS: "300", FAKE_OUT: path.join(tmp, "appels.jsonl"),
+  ...Object.fromEntries([["CODEX", "codex"], ["GEMINI", "gemini"], ["ANTIGRAVITY", "agy"]].map(([k, f]) => [`DRAH_${k}_BIN`, path.join(path.dirname(fileURLToPath(import.meta.url)), "fake", `${f}.mjs`)])) }); // jamais les vrais outils
 
 // ---------- Faux Telegram ----------
 const updates = [], calls = [], refuse = new Set();
@@ -35,14 +35,14 @@ const srv = http.createServer((req, res) => {
     if (refuse.has(method)) { calls.push({ method: `${method} refusé`, body }); return reply(400, { ok: false, error_code: 400, description: "Bad Request" }); }
     const made = /^send(?!ChatAction|.*Draft)/.test(method) ? { message_id: mid++, ...(body.reply_markup ? { reply_markup: body.reply_markup } : {}) } : null;
     calls.push({ method, body, id: made?.message_id });
-    if (method === "getMe") return ok({ username: "bridgebot", can_read_all_group_messages: false });
+    if (method === "getMe") return ok({ username: "drahbot", can_read_all_group_messages: false });
     if (method === "getFile") return ok({ file_path: `f/${body.file_id}` });
     if (method === "sendMediaGroup") return ok(body.media.map((_, i) => (i ? { message_id: mid++ } : made)));
     ok(made || true);
   });
 });
 await new Promise((r) => srv.listen(0, "127.0.0.1", r));
-process.env.BRIDGE_TELEGRAM_API = `http://127.0.0.1:${srv.address().port}`;
+process.env.DRAH_TELEGRAM_API = `http://127.0.0.1:${srv.address().port}`;
 
 const store = await import("../src/store.js");
 const tg = await import("../src/telegram.js");
@@ -86,7 +86,7 @@ assert.equal(readsGroups, false);
 tg.startTelegram();
 
 // Appairage dans le groupe (commande suffixée du nom du bot) : Alice devient la première humaine.
-say(ALICE, `/start@bridgebot ${pairCode}`);
+say(ALICE, `/start@drahbot ${pairCode}`);
 await until("appairage", () => tg.config().chatId === GROUP.id);
 assert.deepEqual(tg.config().humans.map((h) => h.name), ["Alice"]);
 await until("menu des commandes", () => of("setMyCommands")[0]?.body.commands.some((c) => c.command === "agents"));

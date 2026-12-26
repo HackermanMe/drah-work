@@ -84,7 +84,7 @@ export const Row = memo(function Row({ m, x, joined, last, waits, to: target }: 
   const mine = isMine(m), aside = !mine && !m.to.includes("user"), tag = m.type === "help" && !m.to.includes("user") ? undefined : TAG[m.down ? "down" : m.type];
   const to = mine || aside || m.to.length > 1 ? listOf(m.to.map(recipient)) : "", cwd = agentOf(m.from)?.remote ? "" : agentOf(m.from)?.cwd ?? agentOf(m.to[0])?.cwd ?? "";
   if (m.type === "help" && waits) return (
-    <button id={`m${m.id}`} data-menu={`message:${m.id}`} onClick={() => dispatchEvent(new CustomEvent("bridge:due", { detail: m.id }))} className="row flex w-full items-center gap-2.5 py-2 text-left text-[13px] text-signal-ink"><Face name={m.from} size={32} /><span className="font-medium">{displayName(m.from)} attend ta réponse</span><span className="min-w-0 truncate opacity-80">{plain(m.text)}</span></button>
+    <button id={`m${m.id}`} data-menu={`message:${m.id}`} onClick={() => dispatchEvent(new CustomEvent("drah:due", { detail: m.id }))} className="row flex w-full items-center gap-2.5 py-2 text-left text-[13px] text-signal-ink"><Face name={m.from} size={32} /><span className="font-medium">{displayName(m.from)} attend ta réponse</span><span className="min-w-0 truncate opacity-80">{plain(m.text)}</span></button>
   );
   return (
     <article id={`m${m.id}`} data-row={m.id} data-menu={`message:${m.id}`} onPointerEnter={come} onFocus={come} tabIndex={-1} aria-label={`${displayName(m.from)}, ${timeOf(m.ts)}`} className={cn("row group flex gap-2.5 rounded-xl focus-visible:outline-offset-0", mine && "flex-row-reverse", joined ? "pt-1" : "pt-3")}>

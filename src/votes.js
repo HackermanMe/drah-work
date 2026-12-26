@@ -2,7 +2,7 @@
 // Tout est dans le journal des messages : la question (vote), les bulletins (ballot) et le résultat (verdict).
 import * as store from "./store.js";
 
-const VOTE_MS = Number(process.env.BRIDGE_VOTE_MS) || 10 * 60_000;
+const VOTE_MS = Number(process.env.DRAH_VOTE_MS) || 10 * 60_000;
 export const MAX_VOTERS = 5;
 
 const find = (id) => { const m = store.allMessages().find((x) => x.id === Number(id)); return m?.type === "vote" ? m : null; };
@@ -18,7 +18,7 @@ export function ballotsOf(vote, all = store.allMessages()) {
 
 export function open({ from, project, question, options, voters }) {
   const mode = store.projectInfo(project).votes;
-  if (mode === "off") throw new Error("L'utilisateur a désactivé les votes dans ce projet : pose-lui la question avec bridge_send(to=\"user\", type=\"help\", options=[…]).");
+  if (mode === "off") throw new Error("L'utilisateur a désactivé les votes dans ce projet : pose-lui la question avec drah_send(to=\"user\", type=\"help\", options=[…]).");
   const q = String(question || "").trim();
   if (!q) throw new Error("question requise.");
   const labels = [...new Set((options || []).map((o) => String(o).replace(/\s+/g, " ").trim().slice(0, 120)).filter(Boolean))].slice(0, 4);

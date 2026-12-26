@@ -1,4 +1,4 @@
-// Accès au démon Agent Bridge (hub + superviseur) depuis les serveurs MCP et la CLI.
+// Accès au moteur Drah Work (hub + superviseur) depuis les serveurs MCP et la CLI.
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { DIR } from "./store.js";
 
 export const VERSION = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "package.json"), "utf8")).version;
-export const PORT = Number(process.env.BRIDGE_PORT) || 7777;
+export const PORT = Number(process.env.DRAH_PORT) || 7777;
 export const HUB_URL = `http://localhost:${PORT}`;
 
 const TOKEN_FILE = path.join(DIR, "token");
@@ -30,7 +30,7 @@ export async function ping() {
   try { return await call("/api/ping", undefined, 1500); } catch { return null; }
 }
 
-// Démarre le démon en arrière-plan s'il ne tourne pas, ou remplace une version plus ancienne. Jamais l'inverse : une session
+// Démarre le moteur en arrière-plan s'il ne tourne pas, ou remplace une version plus ancienne. Jamais l'inverse : une session
 // ouverte avant une mise à jour a encore l'ancien code en mémoire, et redémarrerait toute l'équipe à chaque question.
 export async function ensureDaemon({ wait = true } = {}) {
   let p = await ping();
@@ -44,7 +44,7 @@ export async function ensureDaemon({ wait = true } = {}) {
   fs.mkdirSync(path.join(DIR, "logs"), { recursive: true });
   const out = fs.openSync(path.join(DIR, "logs", "hub.log"), "a");
   const env = { ...process.env };
-  for (const k of ["BRIDGE_HOSTED", "BRIDGE_AGENT", "BRIDGE_CHANNELS", "BRIDGE_FORK"]) delete env[k];
+  for (const k of ["DRAH_HOSTED", "DRAH_AGENT", "DRAH_CHANNELS", "DRAH_FORK"]) delete env[k];
   spawn(process.execPath, [daemon], { detached: true, stdio: ["ignore", out, out], windowsHide: true, env }).unref();
   if (!wait) return true;
   for (let i = 0; i < 50; i++) { if (await ping()) return true; await new Promise((r) => setTimeout(r, 200)); }

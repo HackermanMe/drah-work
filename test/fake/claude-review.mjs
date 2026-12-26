@@ -3,8 +3,8 @@ import fs from "node:fs";
 let prompt = "";
 process.stdin.on("data", (d) => (prompt += d));
 process.stdin.on("end", () => {
-  const out = process.env.BRIDGE_REVIEW_OUT, file = `${out}.reponses`;
-  fs.appendFileSync(out, JSON.stringify({ args: process.argv.slice(2), prompt, cwd: process.cwd(), agent: process.env.BRIDGE_AGENT || null }) + "\n");
+  const out = process.env.DRAH_REVIEW_OUT, file = `${out}.reponses`;
+  fs.appendFileSync(out, JSON.stringify({ args: process.argv.slice(2), prompt, cwd: process.cwd(), agent: process.env.DRAH_AGENT || null }) + "\n");
   const todo = JSON.parse(fs.readFileSync(file, "utf8")), next = todo.shift();
   fs.writeFileSync(file, JSON.stringify(todo));
   if (next === "lent") return setTimeout(() => {}, 60_000);

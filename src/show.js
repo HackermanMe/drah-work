@@ -12,7 +12,7 @@ const PLACES = {
   darwin: ["Google Chrome", "Microsoft Edge", "Chromium"].map((n) => `/Applications/${n}.app/Contents/MacOS/${n}`),
 }[process.platform];
 const LINUX = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge"];
-export const browser = () => env.BRIDGE_BROWSER || (PLACES ? PLACES.find((p) => fs.existsSync(p)) : LINUX.find((c) => spawnSync("which", [c], { stdio: "ignore" }).status === 0)) || null;
+export const browser = () => env.DRAH_BROWSER || (PLACES ? PLACES.find((p) => fs.existsSync(p)) : LINUX.find((c) => spawnSync("which", [c], { stdio: "ignore" }).status === 0)) || null;
 
 // Seulement ce que l'agent développe : un serveur local, ou un fichier de son dossier.
 export function localUrl(input, cwd) {
@@ -32,7 +32,7 @@ export async function capture(url, { width = 1280, height = 800, name = "ecran" 
   const bin = browser();
   if (!bin) throw new Error("Aucun navigateur trouvé (Chrome, Edge ou Chromium).");
   const w = Math.min(2000, Math.max(320, Math.round(width))), h = Math.min(3000, Math.max(320, Math.round(height)));
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-ecran-")), png = path.join(dir, "ecran.png");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "drah-ecran-")), png = path.join(dir, "ecran.png");
   try {
     await new Promise((resolve, reject) => {
       const p = spawn(bin, ["--headless=new", "--disable-gpu", "--hide-scrollbars", "--mute-audio", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync",

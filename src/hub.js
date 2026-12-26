@@ -1,4 +1,4 @@
-// Hub web du démon : sert l'interface (ui/dist), l'API et le flux temps réel ; relaie /btw et les autorisations.
+// Hub web du moteur : sert l'interface (ui/dist), l'API et le flux temps réel ; relaie /btw et les autorisations.
 import fs from "node:fs";
 import os from "node:os";
 import http from "node:http";
@@ -23,6 +23,7 @@ import * as presence from "./presence.js";
 import { fileHeaders } from "./files.js";
 import { watch, changes } from "./watch.js";
 import { PORT, HUB_URL, TOKEN, VERSION } from "./client.js";
+import { CLAUDE_JSON } from "./home.js";
 
 export { PORT, HUB_URL };
 const UI_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ui", "dist");
@@ -42,7 +43,7 @@ function body(req) {
 const json = (res, code, v) => { res.writeHead(code, { "content-type": "application/json; charset=utf-8" }); res.end(JSON.stringify(v)); };
 const proj = (v) => v || null;
 
-// Moteurs installés sur cet ordinateur. Revus toutes les 20 s : un outil installé entre-temps apparaît tout seul.
+// Outils installés sur cet ordinateur. Revus toutes les 20 s : un outil installé entre-temps apparaît tout seul.
 // Sous Windows, Codex refait les droits de son bac à sable à chaque commande : plus de 3 minutes par relecture, il n'est pas proposé comme relecteur.
 let found = { at: 0, list: [] };
 const engines = () => {
@@ -94,10 +95,10 @@ function state() {
 function recentFolders() {
   const known = new Set(store.agents().map((a) => path.resolve(a.cwd || "").toLowerCase()));
   let dirs = [];
-  try { dirs = Object.keys(JSON.parse(fs.readFileSync(path.join(os.homedir(), ".claude.json"), "utf8")).projects || {}); } catch { /* pas de config */ }
+  try { dirs = Object.keys(JSON.parse(fs.readFileSync(CLAUDE_JSON, "utf8")).projects || {}); } catch { /* pas de config */ }
   const home = path.resolve(os.homedir()).toLowerCase();
   return [...new Set(dirs.map((d) => path.resolve(d)))]
-    .filter((d) => fs.existsSync(d) && d.toLowerCase() !== home && !/[\\/](temp|tmp)[\\/]/i.test(d) && !d.toLowerCase().includes(".agent-bridge"))
+    .filter((d) => fs.existsSync(d) && d.toLowerCase() !== home && !/[\\/](temp|tmp)[\\/]/i.test(d) && !/[\\/]\.(agent-bridge|drah-work)([\\/]|$)/i.test(d))
     .map((d) => ({ path: d, name: path.basename(d), parent: path.basename(path.dirname(d)), known: known.has(d.toLowerCase()) }))
     .slice(0, 80);
 }
@@ -176,11 +177,11 @@ function openFolder(a, how) {
   if (how === "vscode") { spawn("code", [`"${a.cwd}"`], { ...opts, shell: true }).unref(); return "VS Code s'ouvre sur le dossier."; }
   if (how === "explorer") { spawn(isWin ? "explorer" : process.platform === "darwin" ? "open" : "xdg-open", [a.cwd], opts).unref(); return "Dossier ouvert."; }
   if (isWin) {
-    if (has("wt")) spawn("wt", ["-d", a.cwd, "cmd", "/k", "bridge", "claude"], opts).unref();
-    else spawn(`start "" /D "${a.cwd}" cmd /k bridge claude`, { ...opts, shell: true }).unref();
+    if (has("wt")) spawn("wt", ["-d", a.cwd, "cmd", "/k", "drah", "claude"], opts).unref();
+    else spawn(`start "" /D "${a.cwd}" cmd /k drah claude`, { ...opts, shell: true }).unref();
   } else if (process.platform === "darwin") {
-    spawn("osascript", ["-e", `tell application "Terminal" to do script ${JSON.stringify(`cd ${JSON.stringify(a.cwd)} && bridge claude`)}`], opts).unref();
-  } else spawn("x-terminal-emulator", ["-e", "bash", "-lc", `cd ${JSON.stringify(a.cwd)} && bridge claude; exec bash`], opts).unref();
+    spawn("osascript", ["-e", `tell application "Terminal" to do script ${JSON.stringify(`cd ${JSON.stringify(a.cwd)} && drah claude`)}`], opts).unref();
+  } else spawn("x-terminal-emulator", ["-e", "bash", "-lc", `cd ${JSON.stringify(a.cwd)} && drah claude; exec bash`], opts).unref();
   return "Un terminal s'ouvre dans le dossier.";
 }
 
@@ -197,7 +198,7 @@ async function ask({ from, to, question, project }) {
   const p = project || target.project || null;
   // Il attend déjà notre réponse : s'attendre l'un l'autre bloquerait les deux jusqu'au délai maximal.
   const theirs = questions.get(`${to}>${from}`);
-  if (theirs) return { answer: null, note: `${to} attend déjà ta réponse à sa question #${theirs.id} : « ${theirs.text} ». Réponds-lui d'abord avec bridge_send(to="${to}", type="answer", reply_to=${theirs.id}), puis repose ta question.` };
+  if (theirs) return { answer: null, note: `${to} attend déjà ta réponse à sa question #${theirs.id} : « ${theirs.text} ». Réponds-lui d'abord avec drah_send(to="${to}", type="answer", reply_to=${theirs.id}), puis repose ta question.` };
   const set = runtime.awaiting.get(from) || new Set();
   set.add(to);
   runtime.awaiting.set(from, set);
@@ -244,11 +245,11 @@ function voiceOf(v) {
 function serveStatic(req, res, p) {
   let file = path.join(UI_DIR, path.normalize(decodeURIComponent(p)).replace(/^([\\/]*\.\.)+/, ""));
   if (!file.startsWith(UI_DIR) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(UI_DIR, "index.html");
-  if (!fs.existsSync(file)) { res.writeHead(500, { "content-type": "text/plain; charset=utf-8" }); return res.end("Interface non compilée : lance « npm run build » dans le dossier d'agent-bridge."); }
+  if (!fs.existsSync(file)) { res.writeHead(500, { "content-type": "text/plain; charset=utf-8" }); return res.end("Interface non compilée : lance « npm run build » dans le dossier de Drah Work."); }
   const ext = path.extname(file);
   if (ext === ".html") {
     res.writeHead(200, { "content-type": MIME[".html"], "cache-control": "no-store" });
-    return res.end(fs.readFileSync(file, "utf8").replace("__BRIDGE_TOKEN__", TOKEN));
+    return res.end(fs.readFileSync(file, "utf8").replace("__DRAH_TOKEN__", TOKEN));
   }
   res.writeHead(200, { "content-type": MIME[ext] || "application/octet-stream", "cache-control": p.includes("/assets/") ? "public, max-age=31536000, immutable" : "no-cache" });
   fs.createReadStream(file).pipe(res);
@@ -297,10 +298,10 @@ async function handle(req, res) {
     case "POST /internal/approval": return json(res, 200, await approvals.request(b.agent, b.tool_name, b.input));
     case "GET /api/peers": return json(res, 200, peers.status());
     case "POST /api/restart": // une version plus récente est installée : elle prend la place de celle-ci
-      spawn(process.execPath, [path.join(UI_DIR, "..", "..", "bin", "bridge.js"), "start"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+      spawn(process.execPath, [path.join(UI_DIR, "..", "..", "bin", "drah.js"), "start"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
       return json(res, 200, { ok: true });
     case "POST /api/shutdown":
-      if (!b.version) return json(res, 409, { error: "Agent Bridge a été mis à jour : relance cette session." }); // session ouverte avec la 3.5
+      if (!b.version) return json(res, 409, { error: "Drah Work a été mis à jour : relance cette session." }); // session ouverte avec la 3.5
       json(res, 200, { ok: true });
       runtime.stopAll();
       review.stopAll();
@@ -363,7 +364,7 @@ async function handle(req, res) {
       }
       return json(res, 200, {});
     }
-    case "POST /api/limits": // limite d'abonnement : attendre, réessayer, passer sur un autre moteur, revenir
+    case "POST /api/limits": // limite d'abonnement : attendre, réessayer, passer sur un autre outil, revenir
       try { runtime.limitAction(b); } catch (e) { return json(res, 400, { error: e.message }); }
       pump();
       return json(res, 200, { ok: true });

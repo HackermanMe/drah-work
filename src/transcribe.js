@@ -1,9 +1,9 @@
-// Vocal reçu de Telegram : une fenêtre d'Agent Bridge ouverte sur l'ordinateur l'écoute et l'écrit, avec la dictée que l'utilisateur a déjà acceptée.
+// Vocal reçu de Telegram : une fenêtre de Drah Work ouverte sur l'ordinateur l'écoute et l'écrit, avec la dictée que l'utilisateur a déjà acceptée.
 // Aucun modèle n'est chargé ici : sans fenêtre pour écouter, le pont demande le texte.
 import { EventEmitter } from "node:events";
 
 export const events = new EventEmitter();
-const OFFER_MS = Number(process.env.BRIDGE_HEAR_MS) || 2500; // le temps qu'une fenêtre se propose
+const OFFER_MS = Number(process.env.DRAH_HEAR_MS) || 2500; // le temps qu'une fenêtre se propose
 const jobs = new Map();
 let last = Date.now();
 

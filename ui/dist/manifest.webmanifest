@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Agent Bridge",
-  "short_name": "Agent Bridge",
+  "name": "Drah Work",
+  "short_name": "Drah Work",
   "description": "Pilote plusieurs agents de code qui travaillent ensemble.",
   "lang": "fr",
   "start_url": "/",

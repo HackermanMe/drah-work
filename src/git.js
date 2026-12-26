@@ -1,11 +1,11 @@
 // Modifications d'une tâche : une photo du dossier (fichiers suivis et nouveaux) prise à son début, comparée à maintenant.
-// Tout est écrit dans ~/.agent-bridge : l'index, les objets et l'historique du dépôt de l'utilisateur ne sont jamais touchés.
+// Tout est écrit dans ~/.drah-work : l'index, les objets et l'historique du dépôt de l'utilisateur ne sont jamais touchés.
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { DIR as HOME } from "./home.js";
 
-const DIR = path.join(process.env.BRIDGE_DIR || path.join(os.homedir(), ".agent-bridge"), "snapshots");
+const DIR = path.join(HOME, "snapshots");
 const OBJECTS = path.join(DIR, "objects");
 const EMPTY = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"; // arbre vide de git : dépôt sans aucun commit
 // Secrets : jamais copiés ni montrés à un relecteur, même s'ils ne sont pas ignorés par git.

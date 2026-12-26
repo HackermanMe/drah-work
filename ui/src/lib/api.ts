@@ -1,4 +1,4 @@
-// Client du démon : types, appels HTTP et état temps réel (SSE) partagé par toute l'interface.
+// Client du moteur : types, appels HTTP et état temps réel (SSE) partagé par toute l'interface.
 import { useSyncExternalStore } from "react";
 import { build, fold, type Talk } from "./talk";
 
@@ -12,7 +12,7 @@ export interface Agent {
 }
 export interface Choice { label: string; detail?: string; recommended?: boolean }
 export interface Voice { file: string; seconds: number; peaks: number[] }
-// Un moteur : l'abonnement (name), l'outil qui s'en sert (label), le compte qu'il faut (plan) et de quoi l'ajouter.
+// Un outil : l'abonnement (name), l'outil qui s'en sert (label), le compte qu'il faut (plan) et de quoi l'ajouter.
 export interface Engine { id: string; name: string; label: string; plan: string; install: string; login: string; note?: string; installed: boolean; reviewer: boolean }
 export interface Listen { id: number; file: string; seconds: number } // vocal reçu de Telegram, à écrire
 export interface Quota { id: string; used: number; until: number | null; group?: string } // group : modèles comptés à part dans le même abonnement
@@ -56,7 +56,7 @@ export interface HubState {
   efforts: Option[]; contextLimits: number[]; settings: Settings; machine: string; peers: Peer[];
 }
 
-const TOKEN = document.querySelector<HTMLMetaElement>('meta[name="bridge-token"]')?.content || "";
+const TOKEN = document.querySelector<HTMLMetaElement>('meta[name="drah-token"]')?.content || "";
 
 export async function api<T = unknown>(path: string, body?: unknown, method?: string): Promise<T> {
   const r = await fetch(path, {
@@ -76,7 +76,7 @@ export const VERSION = __VERSION__; // celle de cette page, fixée à sa constru
 // ---------- État global : chaque composant s'abonne à la part qu'il affiche ----------
 interface Store {
   hub: HubState | null; connected: boolean; project: string | null; ready: boolean;
-  stale: string | null; // version du démon, s'il est plus ancien que cette page
+  stale: string | null; // version du moteur, s'il est plus ancien que cette page
   cast: Map<string, Agent>; // qui est qui : ne change que si un nom, une couleur ou une apparence change
   talk: Talk; older: boolean;
   asked: Map<number, Message>; // questions qui t'attendent, tous projets confondus
@@ -164,8 +164,8 @@ export function connect() {
   es.onerror = () => set({ connected: false, drafts: {} });
   on<HubState>("state", (hub) => {
     const first = !S.hub, was = S.stale ?? S.hub?.version;
-    if (was && was !== hub.version) return location.reload(); // démon mis à jour : une fenêtre ouverte depuis des jours suit
-    if (hub.version.localeCompare(VERSION, "en", { numeric: true }) < 0) return set({ stale: hub.version }); // l'état d'un ancien démon est illisible ici
+    if (was && was !== hub.version) return location.reload(); // moteur mis à jour : une fenêtre ouverte depuis des jours suit
+    if (hub.version.localeCompare(VERSION, "en", { numeric: true }) < 0) return set({ stale: hub.version }); // l'état d'un ancien moteur est illisible ici
     set({ hub, ...agentsOf(hub.agents) });
     hooks.state.forEach((f) => f(hub));
     if (first) {

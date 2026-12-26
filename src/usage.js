@@ -6,7 +6,7 @@ import * as store from "./store.js";
 
 const FILE = path.join(store.DIR, "usage.json");
 const RETRY_MS = 30 * 60_000; // heure de reprise inconnue : nouvel essai toutes les demi-heures
-const GRACE_MS = Number(process.env.BRIDGE_GRACE_MS ?? 45_000); // l'heure annoncée est arrondie à la minute
+const GRACE_MS = Number(process.env.DRAH_GRACE_MS ?? 45_000); // l'heure annoncée est arrondie à la minute
 export const events = new EventEmitter();
 
 const read = () => ({ plans: {}, limits: [], ...store.readJson(FILE, {}) });
@@ -34,7 +34,7 @@ export function note(engine, info = {}) {
   if (windows.length || until) set(engine, windows.length ? windows : S.plans[engine]?.windows || [], until);
 }
 
-// Messages des quatre moteurs : « You've hit your weekly limit », « usage limit », « exhausted your quota », « Quota limit reached »…
+// Messages des quatre outils : « You've hit your weekly limit », « usage limit », « exhausted your quota », « Quota limit reached »…
 const LIMIT = /\b(hit|reached|exceeded|exhausted)\b[^.\n]{0,50}\b(limit|quota|capacity)\b|\b(limit|quota)\b[^.\n]{0,20}\b(reached|exceeded|exhausted)\b|RESOURCE_EXHAUSTED|out of (AI )?credits|credits? balance is too low|requires usage credits/i;
 export const isLimit = (text, failed = true) => (failed ? LIMIT : /^You(['’]ve| have) hit your [\w ]{0,20}limit/i).test(String(text || ""));
 
@@ -58,7 +58,7 @@ export function parseUntil(text, now = Date.now()) {
   return d.getTime();
 }
 
-// Un moteur installé peut être refusé par son service (compte non connecté, offre arrêtée) : on ne le propose plus tant qu'il n'a pas répondu.
+// Un outil installé peut être refusé par son service (compte non connecté, offre arrêtée) : on ne le propose plus tant qu'il n'a pas répondu.
 export const refused = (engine) => S.refused?.[engine] || null;
 export function answered(engine, why = null) {
   if ((S.refused?.[engine] || null) === why) return;

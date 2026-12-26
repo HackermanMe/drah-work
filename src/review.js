@@ -91,8 +91,8 @@ function read(id, { cwd, dirs = [], prompt, schema }) {
   const model = store.settings().reviewModel;
   const c = reviewCommand(model, { dirs: [...new Set(dirs)], schema });
   const env = { ...process.env };
-  for (const k of Object.keys(env)) if (k.startsWith("BRIDGE_") && k !== "BRIDGE_REVIEW_OUT") delete env[k]; // ce n'est pas un agent de l'équipe
-  env.BRIDGE_REVIEWER = "1";
+  for (const k of Object.keys(env)) if (k.startsWith("DRAH_") && k !== "DRAH_REVIEW_OUT") delete env[k]; // ce n'est pas un agent de l'équipe
+  env.DRAH_REVIEWER = "1";
   return new Promise((resolve, reject) => {
     const t0 = Date.now(), parse = c.engine !== "claude" && createParser(c.engine);
     const proc = spawn(c.cmd, c.args, { cwd, env, shell: c.shell, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
@@ -247,7 +247,7 @@ export function sendBack(project, id, { findings = [], remarks = [], comment = "
   store.send({ from: by, to: [t.assignee], type: "request", project, ...(by === "user" ? {} : { auto: true }), text: [
     `Relecture de ta tâche #${t.id} « ${t.title} »${chosen.length + mine.length ? " : à corriger" : ""}.`, chosen.length && listFindings(chosen),
     mine.length && `${chosen.length ? "Remarques sur le code :\n" : ""}${listFindings(mine)}`, note,
-    `Vérifie chaque point avant de changer le code. S'il est faux, ne change rien et dis pourquoi. Puis bridge_task update, id=${t.id}, status="review", comment="ce que tu as corrigé, ce que tu écartes et pourquoi".`].filter(Boolean).join("\n\n") });
+    `Vérifie chaque point avant de changer le code. S'il est faux, ne change rien et dis pourquoi. Puis drah_task update, id=${t.id}, status="review", comment="ce que tu as corrigé, ce que tu écartes et pourquoi".`].filter(Boolean).join("\n\n") });
   return store.tasks(project).find((x) => x.id === t.id);
 }
 
@@ -297,7 +297,7 @@ export function fixContract(project, key) {
   return made;
 }
 
-// ---------- File d'attente : écrite dans les tâches, elle survit à un redémarrage du démon ----------
+// ---------- File d'attente : écrite dans les tâches, elle survit à un redémarrage du moteur ----------
 
 export function tick() {
   for (const p of Object.keys(store.projects())) {

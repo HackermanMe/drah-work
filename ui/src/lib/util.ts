@@ -44,7 +44,7 @@ export const writeLook = (l: Look) => [l.skin, l.hair, l.tone, l.extra, l.outfit
 export const fullLook = (name: string, s?: string) => lookOf(name, parseLook(s));
 
 // ---------- Noms ----------
-export const displayName = (name: string) => (name === "user" ? getStore().hub?.settings.me.label || "Toi" : name === "relecteur" ? "Relecteur" : name === "bridge" ? "Agent Bridge" : name.startsWith("user@") ? name.slice(5) : agentOf(name)?.label || name);
+export const displayName = (name: string) => (name === "user" ? getStore().hub?.settings.me.label || "Toi" : name === "relecteur" ? "Relecteur" : name === "bridge" ? "Drah Work" : name.startsWith("user@") ? name.slice(5) : agentOf(name)?.label || name);
 export const recipient = (name: string) => (name === "user" ? "toi" : name === "all" ? "tous" : displayName(name));
 export const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`;
 export const listOf = (names: string[]) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} et ${names.at(-1)}`;
@@ -73,7 +73,7 @@ export function doing(a: Agent): { text: string; tone: Tone } {
   if (a.typing) return { text: a.typing === "user" ? "t'écrit…" : a.typing === "…" ? "écrit un message…" : `écrit à ${a.typing.split(",").map(recipient).join(", ")}…`, tone: "active" };
   if (a.status === "starting") return { text: "arrive…", tone: "active" };
   if (a.status === "busy") return { text: low(named(a.now || "réfléchit…")), tone: "active" };
-  if (a.status === "disconnected") return { text: "déconnecté du bridge", tone: "bad" };
+  if (a.status === "disconnected") return { text: "déconnecté de l'équipe", tone: "bad" };
   if (a.limited) return { text: `reprend ${when(a.limited)}, limite atteinte`, tone: "off" };
   const back = a.back ? `, revient ${when(a.back)}` : "";
   if (a.status === "paused") return { text: `dort${back}`, tone: "off" };

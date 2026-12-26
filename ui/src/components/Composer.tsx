@@ -71,7 +71,7 @@ function ComposerOf({ project }: { project: string | null }) {
     ta.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- une fois par demande
   }, [write]);
-  useEffect(() => { const h = (e: Event) => at.add((e as CustomEvent<File[]>).detail); addEventListener("bridge:files", h); return () => removeEventListener("bridge:files", h); }); // fichiers déposés sur un personnage
+  useEffect(() => { const h = (e: Event) => at.add((e as CustomEvent<File[]>).detail); addEventListener("drah:files", h); return () => removeEventListener("drah:files", h); }); // fichiers déposés sur un personnage
 
   const send = async (body = text, voice = take, plan: { at?: string; every?: Later["every"] } = {}) => {
     if (!body.trim() && !at.files.length) return voice && toast("Écris en quelques mots ce que tu as dit : les agents lisent, ils n'écoutent pas.", "error");
@@ -201,7 +201,7 @@ function PlanDialog({ onClose, onPlan }: { onClose: () => void; onPlan: (at: str
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="sm:max-w-sm">
-        <DialogHeader><DialogTitle>Envoyer plus tard</DialogTitle><DialogDescription>Le message part même si cette fenêtre est fermée, tant qu'Agent Bridge tourne.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>Envoyer plus tard</DialogTitle><DialogDescription>Le message part même si cette fenêtre est fermée, tant que Drah Work tourne.</DialogDescription></DialogHeader>
         <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); if (!past) onPlan(new Date(at).toISOString(), every); }}>
           <Field label="Quand">{(id) => <Input id={id} type="datetime-local" value={at} min={iso(new Date())} onChange={(e) => setAt(e.target.value)} />}</Field>
           <Field label="Répéter">{(id) => <Pick id={id} value={every} onChange={(v) => setEvery(v as Later["every"])} options={[{ id: "", label: "Une seule fois" }, { id: "day", label: "Tous les jours" }, { id: "weekday", label: "Du lundi au vendredi" }, { id: "week", label: "Chaque semaine" }]} />}</Field>

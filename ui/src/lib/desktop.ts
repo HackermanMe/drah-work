@@ -62,7 +62,7 @@ async function onClick(e: MessageEvent) {
   if (d.kind === "approval") { if (n >= 0) await actions.approve(d.id, n === 0).catch(() => {}); else ui.tray(true); return; }
   if (n >= 0) { await actions.send({ to: [d.from], text: d.replies[n], reply_to: d.id, type: "answer", project: d.project }).catch(() => {}); return; }
   ui.project(d.project, "chat"); // la question est posée au-dessus du champ
-  dispatchEvent(new CustomEvent("bridge:due", { detail: d.id }));
+  dispatchEvent(new CustomEvent("drah:due", { detail: d.id }));
 }
 
 export function startDesktop() {

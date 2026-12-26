@@ -63,7 +63,7 @@ function killTree(p) {
 }
 
 // La commande démarre les serveurs MCP configurés, les laisse ouverts, et met des secondes à sortir une fois la réponse écrite :
-// lancée depuis le dossier du bridge (aucun serveur de projet), elle est fermée avec tout ce qu'elle a ouvert dès que la réponse est complète.
+// lancée depuis notre dossier de données (aucun serveur de projet), elle est fermée avec tout ce qu'elle a ouvert dès que la réponse est complète.
 function antigravity() {
   const bin = resolveBin("antigravity");
   checkAgy(bin); // trop ancien : lève

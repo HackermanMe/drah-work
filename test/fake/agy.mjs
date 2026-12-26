@@ -33,8 +33,8 @@ process.stdin.on("end", () => {
   step(2, "ACTIVE", "tool", { tool_name: "read_file", tool_info: { name: "read_file", parameters: { Path: "/p/src/panier.ts" } } });
   step(2, "DONE", "tool", { tool_name: "read_file", tool_info: { name: "read_file", parameters: { Path: "/p/src/panier.ts" }, output: "export {}" } });
   step(3, "DONE", "tool", { tool_name: "run_command", tool_info: { name: "run_command", parameters: { CommandLine: "npm test" }, error: { type: "PERMISSION", message: "denied" } } });
-  step(4, "DONE", "tool", { tool_name: "call_mcp_tool", tool_info: { name: "call_mcp_tool", parameters: { ServerName: "bridge", ToolName: "bridge_task", Arguments: '{"action":"list"}' }, output: "rien" } });
-  step(5, "DONE", "tool", { tool_name: "mcp_bridge_bridge_note", tool_info: { name: "mcp_bridge_bridge_note", parameters: { action: "get", key: "contrat" }, output: "…" } });
+  step(4, "DONE", "tool", { tool_name: "call_mcp_tool", tool_info: { name: "call_mcp_tool", parameters: { ServerName: "drah", ToolName: "drah_task", Arguments: '{"action":"list"}' }, output: "rien" } });
+  step(5, "DONE", "tool", { tool_name: "mcp_drah_drah_note", tool_info: { name: "mcp_drah_drah_note", parameters: { action: "get", key: "contrat" }, output: "…" } });
   step(6, "ACTIVE", "agent_response", { text_delta: "Le panier " });
   setTimeout(() => { // assez long pour qu'on lise la réponse pendant qu'elle s'écrit
     step(6, "DONE", "agent_response", { text_delta: "est corrigé.\n", usage: { input_tokens: 278, output_tokens: 4, cache_read_tokens: 30214 } });

@@ -1,4 +1,4 @@
-// Démon Agent Bridge : un seul processus par machine qui sert l'interface, héberge les agents et relie Telegram.
+// Moteur Drah Work : un seul processus par machine qui sert l'interface, héberge les agents et relie Telegram.
 import fs from "node:fs";
 import path from "node:path";
 import * as store from "./store.js";
@@ -18,19 +18,19 @@ process.on("unhandledRejection", (e) => log("[rejection]", e?.stack || e));
 try {
   await startHub();
 } catch (e) {
-  log(e.code === "EADDRINUSE" ? "Un démon tourne déjà." : `Démarrage impossible : ${e.message}`);
+  log(e.code === "EADDRINUSE" ? "Un moteur tourne déjà." : `Démarrage impossible : ${e.message}`);
   process.exit(e.code === "EADDRINUSE" ? 0 : 1);
 }
 
-// Les agents hébergés étaient forcément arrêtés avec l'ancien démon : on remet leur état au propre.
+// Les agents hébergés étaient forcément arrêtés avec l'ancien moteur : on remet leur état au propre.
 for (const a of store.agents().filter((x) => x.hosted)) store.upsertAgent(a.name, { runState: "stopped", now: "" });
 fs.writeFileSync(path.join(store.DIR, "daemon.pid"), String(process.pid));
 runtime.startDelivery();
 review.start();
 peers.start();
 changes.on("change", () => { try { votes.tick(); later.tick(); } catch (e) { log("[votes]", e.message); } });
-if (!process.env.BRIDGE_NO_TELEGRAM) startTelegram();
-log(`Agent Bridge prêt sur ${HUB_URL}`);
+if (!process.env.DRAH_NO_TELEGRAM) startTelegram();
+log(`Drah Work prêt sur ${HUB_URL}`);
 
 const shutdown = () => { runtime.stopAll(); review.stopAll(); setTimeout(() => process.exit(0), 1500); };
 process.on("SIGINT", shutdown);

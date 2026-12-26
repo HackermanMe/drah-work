@@ -1,4 +1,4 @@
-// Plusieurs abonnements : moteur Antigravity, changement de moteur en cours de route, limite atteinte et reprise. Faux CLI, stockage isolé.
+// Plusieurs abonnements : outil Antigravity, changement de outil en cours de route, limite atteinte et reprise. Faux CLI, stockage isolé.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -6,9 +6,9 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-const fake = (n) => path.join(path.dirname(fileURLToPath(import.meta.url)), "fake", n), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-abos-"));
-Object.assign(process.env, { BRIDGE_DIR: path.join(tmp, "data"), BRIDGE_NO_SCOPE: "1", BRIDGE_NO_TELEGRAM: "1", BRIDGE_NO_DAEMON: "1", BRIDGE_PORT: String(20000 + (process.pid % 20000)), BRIDGE_GRACE_MS: "0", CODEX_HOME: path.join(tmp, "codex"), FAKE_OUT: path.join(tmp, "appels.jsonl"), FAKE_LIMIT: path.join(tmp, "limite"),
-  BRIDGE_CLAUDE_BIN: fake("claude.mjs"), BRIDGE_ANTIGRAVITY_BIN: fake("agy.mjs"), BRIDGE_CODEX_BIN: fake("codex.mjs"), BRIDGE_GEMINI_BIN: fake("gemini.mjs") });
+const fake = (n) => path.join(path.dirname(fileURLToPath(import.meta.url)), "fake", n), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "drah-abos-"));
+Object.assign(process.env, { DRAH_DIR: path.join(tmp, "data"), DRAH_NO_SCOPE: "1", DRAH_NO_TELEGRAM: "1", DRAH_NO_DAEMON: "1", DRAH_PORT: String(20000 + (process.pid % 20000)), DRAH_GRACE_MS: "0", CODEX_HOME: path.join(tmp, "codex"), FAKE_OUT: path.join(tmp, "appels.jsonl"), FAKE_LIMIT: path.join(tmp, "limite"),
+  DRAH_CLAUDE_BIN: fake("claude.mjs"), DRAH_ANTIGRAVITY_BIN: fake("agy.mjs"), DRAH_CODEX_BIN: fake("codex.mjs"), DRAH_GEMINI_BIN: fake("gemini.mjs") });
 
 const store = await import("../src/store.js"), runtime = await import("../src/runtime.js"), usage = await import("../src/usage.js");
 const calls = () => (fs.existsSync(process.env.FAKE_OUT) ? fs.readFileSync(process.env.FAKE_OUT, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -35,14 +35,14 @@ assert.equal(opt(c, "--output-format"), "stream-json");
 assert.equal(opt(c, "--mode"), "auto");
 assert.equal(opt(c, "--model"), "gemini-helium-high");
 assert.ok(!c.args.includes("--conversation"), "première conversation");
-assert.match(c.prompt, /agent hébergé par Agent Bridge[\s\S]*dans CLAUDE\.md : lis-le[\s\S]*Corrige le panier/, "consignes, fichier de consignes du dépôt, puis la demande");
-assert.ok(c.settings.permissions.allow.includes("mcp(bridge/*)") && c.settings.trustedWorkspaces[0] === front, "outils d'équipe autorisés, dossier de confiance, pour ce seul lancement");
+assert.match(c.prompt, /agent hébergé par Drah Work[\s\S]*dans CLAUDE\.md : lis-le[\s\S]*Corrige le panier/, "consignes, fichier de consignes du dépôt, puis la demande");
+assert.ok(c.settings.permissions.allow.includes("mcp(drah/*)") && c.settings.trustedWorkspaces[0] === front, "outils d'équipe autorisés, dossier de confiance, pour ce seul lancement");
 assert.equal(store.agent(web).sessionId, "agy-conv-1");
 assert.equal(store.agent(web).context, 278 + 4 + 30214, "contexte relu à chaque appel");
-const mcp = JSON.parse(fs.readFileSync(path.join(front, ".agents", "mcp_config.json"), "utf8")).mcpServers.bridge;
-assert.equal(mcp.env.BRIDGE_AGENT, web);
-assert.equal(mcp.tools.bridge_send.eager, true);
-assert.doesNotMatch(spawnSync("git", ["status", "--porcelain", "-uall"], { cwd: front, encoding: "utf8" }).stdout, /mcp_config/, "le fichier du bridge n'est pas proposé au commit");
+const mcp = JSON.parse(fs.readFileSync(path.join(front, ".agents", "mcp_config.json"), "utf8")).mcpServers.drah;
+assert.equal(mcp.env.DRAH_AGENT, web);
+assert.equal(mcp.tools.drah_send.eager, true);
+assert.doesNotMatch(spawnSync("git", ["status", "--porcelain", "-uall"], { cwd: front, encoding: "utf8" }).stdout, /mcp_config/, "le fichier de l'équipe n'est pas proposé au commit");
 const done = store.activity(web).filter((e) => e.kind === "tool").map((e) => e.summary);
 assert.deepEqual(done, ["Lit src/panier.ts", "Exécute npm test", "Consulte le tableau", "Lit les notes"]);
 assert.ok(store.activity(web).some((e) => e.kind === "tool_result" && !e.ok && e.text === "denied"), "un refus se voit");
@@ -70,16 +70,16 @@ const doc = runtime.launch({ cwd: odd, engine: "antigravity" });
 await ask(doc, "Bonjour");
 const kept = JSON.parse(fs.readFileSync(file, "utf8")).mcpServers;
 assert.equal(kept.docs.serverUrl, "https://exemple.fr/mcp//v1");
-assert.ok(kept.bridge && fs.readFileSync(`${file}.bak`, "utf8").includes("// mes serveurs"));
+assert.ok(kept.drah && fs.readFileSync(`${file}.bak`, "utf8").includes("// mes serveurs"));
 
 // ---- Pannes : dites en français dans la discussion, avec quoi faire
 assert.match((await ask(web, "[déconnecté]")).text, /Antigravity n'est pas connecté à ton compte.*agy login/s);
 assert.deepEqual([said(web).at(-1).type, said(web).at(-1).down], ["bug", "antigravity"], "la discussion propose de se connecter");
-assert.ok(runtime.subscriptions().refused.antigravity, "on ne propose plus un moteur qui refuse");
+assert.ok(runtime.subscriptions().refused.antigravity, "on ne propose plus un outil qui refuse");
 await ask(web, "C'est réparé");
 assert.ok(!runtime.subscriptions().refused.antigravity);
 
-// ---- Changement de moteur : le nouveau reçoit le relais, l'ancien garde sa conversation
+// ---- Changement de outil : le nouveau reçoit le relais, l'ancien garde sa conversation
 const back = repo("back"), api = runtime.launch({ cwd: back, project: "billetterie" });
 await until("api prêt", () => calm(api));
 assert.equal((await ask(api, "Crée l'endpoint /panier")).text, "Fait par Claude.");
@@ -184,16 +184,16 @@ assert.equal(usage.parseUntil("You’ve hit your usage limit. Upgrade to Plus to
 // ---- Version dangereuse : refusée, avec la commande de mise à jour
 process.env.FAKE_AGY_VERSION = "1.5.17";
 const old = path.join(tmp, "agy-ancien.mjs");
-fs.copyFileSync(process.env.BRIDGE_ANTIGRAVITY_BIN, old);
-process.env.BRIDGE_ANTIGRAVITY_BIN = old;
+fs.copyFileSync(process.env.DRAH_ANTIGRAVITY_BIN, old);
+process.env.DRAH_ANTIGRAVITY_BIN = old;
 const count = calls().length;
 assert.match((await ask(web, "Salut")).text, /1\.5\.17 est trop ancien.*agy update/s);
 await quota.refresh(["antigravity"], 0);
 assert.equal(calls().length, count, "l'outil n'a pas été lancé");
 
 // ---- Sans Claude sur cet ordinateur, le chef d'équipe prend un autre abonnement
-const saved = ["BRIDGE_CLAUDE_BIN", "PATH", "HOME", "USERPROFILE"].map((k) => [k, process.env[k]]);
-delete process.env.BRIDGE_CLAUDE_BIN;
+const saved = ["DRAH_CLAUDE_BIN", "PATH", "HOME", "USERPROFILE"].map((k) => [k, process.env[k]]);
+delete process.env.DRAH_CLAUDE_BIN;
 Object.assign(process.env, { PATH: "", HOME: tmp, USERPROFILE: tmp });
 const lead = store.agent(runtime.ensureLead("sans-claude"));
 for (const [k, v] of saved) if (v === undefined) delete process.env[k]; else process.env[k] = v;

@@ -1,13 +1,13 @@
 // Stockage partagé sur disque : tous les agents, les hooks et le hub web lisent/écrivent ici.
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import * as scope from "./scope.js";
+import { DIR } from "./home.js";
 import { diff, snapshot, tally } from "./git.js";
 
 export { ATTACHMENTS, MAX_ATTACHMENT, saveAttachment, isAttachment, shareFile, shownName } from "./files.js";
 
-export const DIR = process.env.BRIDGE_DIR || path.join(os.homedir(), ".agent-bridge");
+export { DIR };
 const LOG = path.join(DIR, "messages.jsonl");
 const AGENTS = path.join(DIR, "agents");
 const CURSORS = path.join(DIR, "cursors");
@@ -18,7 +18,7 @@ const PROJECTS = path.join(DIR, "projects.json");
 for (const d of [DIR, AGENTS, CURSORS, NOTES, TASKS, WAITERS]) fs.mkdirSync(d, { recursive: true });
 
 export const REVIEWER = "relecteur"; // expéditeur des relectures automatiques : ce n'est pas un agent
-export const SYSTEM = "bridge"; // expéditeur des messages du bridge lui-même (résultat d'un vote, rappel)
+export const SYSTEM = "bridge"; // expéditeur des messages de l'application elle-même (résultat d'un vote, rappel) : son nom d'avant la 5.0, écrit dans l'historique
 
 const HEARTBEAT_STALE_MS = 60_000;
 const LOOP_WINDOW_MS = 10 * 60_000;
@@ -97,7 +97,7 @@ export function isAlive(pid) {
 
 // ---------- Agents : un seul par dossier ----------
 
-// status : idle | busy (serveur vivant) · disconnected (session ouverte, serveur bridge mort) · offline
+// status : idle | busy (serveur vivant) · disconnected (session ouverte, serveur MCP mort) · offline
 // Agents hébergés : starting | idle | busy selon le superviseur, paused quand ils sont arrêtés (relancés au prochain message).
 function withStatus(a, projs) {
   // Agent d'une autre machine (relais) : son état vient du pair, périmé après 30 s sans nouvelles.
@@ -131,7 +131,7 @@ export const agentByCwd = (cwd) => agents().filter((a) => samePath(a.cwd, cwd)).
 
 // Nom stable par dossier : nom du dossier, préfixé du parent si un autre dossier porte déjà ce nom.
 export function resolveName(cwd) {
-  if (process.env.BRIDGE_AGENT) return slug(process.env.BRIDGE_AGENT);
+  if (process.env.DRAH_AGENT) return slug(process.env.DRAH_AGENT);
   const mine = agentByCwd(cwd);
   if (mine) return mine.name;
   const all = agents();
@@ -155,7 +155,7 @@ export function dedupe(cwd, keep) {
   }
 }
 
-// Le démon et le serveur MCP de l'agent écrivent la même fiche : verrou obligatoire. Une fiche corrompue est recréée.
+// Le moteur et le serveur MCP de l'agent écrivent la même fiche : verrou obligatoire. Une fiche corrompue est recréée.
 export function upsertAgent(name, patch) {
   return mutate(path.join(AGENTS, `${name}.json`), { name, created: new Date().toISOString() },
     (cur) => ({ ...Object.assign(cur, patch, { name }) }), (f, d) => { try { return readJson(f, d); } catch (e) { if (/corrompu/.test(e.message)) return d; throw e; } });
@@ -470,14 +470,14 @@ export function formatDelivery(name, msgs) {
       m.to.length > 1 && `aussi envoyé à : ${m.to.filter((t) => t !== name).join(", ")}`]
       .filter(Boolean).join(" ; ");
     const urgent = m.btw && m.type === "question"
-      ? `\n→ Question rapide (/btw) qui bloque ${m.from} : réponds-lui TOUT DE SUITE avec bridge_send(to="${m.from}", type="answer", reply_to=${m.id}), même si tu es en plein travail, puis reprends ta tâche. Si tu ne sais pas, dis-le.`
+      ? `\n→ Question rapide (/btw) qui bloque ${m.from} : réponds-lui TOUT DE SUITE avec drah_send(to="${m.from}", type="answer", reply_to=${m.id}), même si tu es en plein travail, puis reprends ta tâche. Si tu ne sais pas, dis-le.`
       : "";
-    if (m.type === "vote") return `Vote #${m.id} demandé par ${m.from} : ${m.text}\n${m.options.map((o, i) => `${i + 1}. ${o.label}${o.detail ? ` — ${o.detail}` : ""}${i ? "" : ` (choix de ${m.from})`}`).join("\n")}\n→ Vote maintenant avec bridge_vote(id=${m.id}, choice=<numéro>, why="une phrase"), puis reprends ton travail.`;
+    if (m.type === "vote") return `Vote #${m.id} demandé par ${m.from} : ${m.text}\n${m.options.map((o, i) => `${i + 1}. ${o.label}${o.detail ? ` — ${o.detail}` : ""}${i ? "" : ` (choix de ${m.from})`}`).join("\n")}\n→ Vote maintenant avec drah_vote(id=${m.id}, choice=<numéro>, why="une phrase"), puis reprends ton travail.`;
     return `Message #${m.id} de ${from} (${m.type}${extra ? ` ; ${extra}` : ""}) :\n${m.text}${urgent}`;
   }).join("\n\n");
   const reacts = reactionsText(msgs.filter((m) => m.type === "react"));
-  // Contexte du groupe : désactivé par défaut (coûteux en tokens), BRIDGE_GROUP_CONTEXT=1 pour le réactiver.
-  const ctx = process.env.BRIDGE_GROUP_CONTEXT === "1" ? groupContext(name, Math.max(...msgs.map((m) => m.id)), allMessages()) : [];
+  // Contexte du groupe : désactivé par défaut (coûteux en tokens), DRAH_GROUP_CONTEXT=1 pour le réactiver.
+  const ctx = process.env.DRAH_GROUP_CONTEXT === "1" ? groupContext(name, Math.max(...msgs.map((m) => m.id)), allMessages()) : [];
   const context = ctx.length
     ? `\n\nEntre-temps dans le groupe (pour info, ne réponds pas sauf si ça te concerne) :\n${ctx.map((m) => `- ${m.from} → ${m.to.join(", ") || "?"} : ${clip(m.text.replace(/\s+/g, " "), 220)}`).join("\n")}`
     : "";
@@ -685,7 +685,7 @@ export function contractText(project, key) {
   const c = noteGet(project, key);
   if (c === null) return `Contrat « ${key} » : pas encore écrit.`;
   const v = noteVersion(project, key);
-  return `Contrat « ${slug(key)} » v${v} (fait foi ; s'il ne répond pas à ta question, demande puis fais compléter le contrat) :\n${c.length > 4000 ? `${c.slice(0, 4000)}…\n(suite : bridge_note get ${slug(key)})` : c}`;
+  return `Contrat « ${slug(key)} » v${v} (fait foi ; s'il ne répond pas à ta question, demande puis fais compléter le contrat) :\n${c.length > 4000 ? `${c.slice(0, 4000)}…\n(suite : drah_note get ${slug(key)})` : c}`;
 }
 
 // Un contrat a changé : prévient, sans LLM, l'agent de chaque tâche ouverte qui en dépend.
@@ -698,7 +698,7 @@ export function notifyContractChange(project, key, by) {
   // Seules les lignes modifiées sont envoyées quand c'est nettement plus court que le contrat entier.
   const full = contractText(project, k), d = noteDiff(project, k), patch = d?.from ? patchText(d.lines) : "";
   const short = patch && patch.length < full.length * 0.6;
-  send({ from: by || SYSTEM, to: who, type: "request", auto: true, project, about: { note: k, v: noteVersion(project, k) }, text: `Le contrat a changé. Adapte ton travail.\n\n${short ? `Contrat « ${k} » v${d.v}, lignes modifiées depuis la v${d.from} (en entier : bridge_note get ${k}) :\n\`\`\`diff\n${patch}\n\`\`\`` : full}` });
+  send({ from: by || SYSTEM, to: who, type: "request", auto: true, project, about: { note: k, v: noteVersion(project, k) }, text: `Le contrat a changé. Adapte ton travail.\n\n${short ? `Contrat « ${k} » v${d.v}, lignes modifiées depuis la v${d.from} (en entier : drah_note get ${k}) :\n\`\`\`diff\n${patch}\n\`\`\`` : full}` });
   return who;
 }
 
@@ -774,6 +774,6 @@ export const statusText = (a) => ({
   starting: "démarre",
   paused: "en pause (redémarre tout seul au prochain message)",
   busy: `occupé${a.now ? ` : ${a.now}` : a.stateSince ? ` depuis ${Math.max(1, Math.round((Date.now() - a.stateSince) / 60000))} min` : ""}`,
-  disconnected: "session ouverte mais bridge déconnecté (dans sa session : /mcp → bridge → Reconnect)",
+  disconnected: "session ouverte mais déconnectée de l'équipe (dans sa session : /mcp → drah → Reconnect)",
   offline: "session fermée",
 }[a.status] || a.status);

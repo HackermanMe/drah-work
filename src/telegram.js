@@ -16,8 +16,8 @@ import { clip, esc, fromEntities, fromRich, fromRichText, mdEsc, needsRich, spli
 
 const CFG = path.join(store.DIR, "telegram.json");
 const LINKS = path.join(store.DIR, "telegram-links.json");
-const BASE = process.env.BRIDGE_TELEGRAM_API || "https://api.telegram.org";
-const RETRY_MS = Number(process.env.BRIDGE_RETRY_MS) || 5000; // réseau coupé : délai avant de réessayer
+const BASE = process.env.DRAH_TELEGRAM_API || "https://api.telegram.org";
+const RETRY_MS = Number(process.env.DRAH_RETRY_MS) || 5000; // réseau coupé : délai avant de réessayer
 const MAX_IN = 20 * 1024 * 1024; // limite de Telegram pour ce qu'un bot peut recevoir
 
 export const config = () => { try { return JSON.parse(fs.readFileSync(CFG, "utf8")); } catch { return {}; } };
@@ -37,7 +37,7 @@ async function call(token, method, body = {}, { timeout = 35_000, patient = true
 
 // ---------- Réglage et personnes ----------
 
-// Appelé par `bridge telegram <token>` : vérifie le jeton et prépare l'appairage.
+// Appelé par `drah telegram <token>` : vérifie le jeton et prépare l'appairage.
 export async function configure(token) {
   const me = await call(token, "getMe", {}, { timeout: 15_000 });
   const pairCode = crypto.randomBytes(3).toString("hex");
@@ -48,7 +48,7 @@ export async function configure(token) {
 // Code d'invitation à usage unique : la personne l'envoie dans le chat relié (« /start <code> ») pour parler aux agents.
 export function invite() {
   const c = config();
-  if (!c.chatId) throw new Error("Relie d'abord Telegram (bridge telegram <jeton>).");
+  if (!c.chatId) throw new Error("Relie d'abord Telegram (drah telegram <jeton>).");
   if (c.chatId > 0) throw new Error("Telegram est relié à ta conversation privée : relie plutôt un groupe pour inviter quelqu'un.");
   const code = crypto.randomBytes(3).toString("hex");
   save({ invites: [...(c.invites || []), code].slice(-10) });
@@ -75,7 +75,7 @@ const followers = (c, agent) => (c.humans || []).filter((h) => (h.follows || [])
 export const disable = () => { for (const f of [CFG, LINKS]) try { fs.rmSync(f); } catch { /* déjà désactivé */ } };
 export const setMirror = (on) => save({ mirror: on });
 
-// ---------- Liens entre messages Telegram et messages du bridge ----------
+// ---------- Liens entre messages Telegram et messages de l'équipe ----------
 
 // Une réponse ou une réaction retrouve son message, même après un redémarrage. cards : boutons encore affichés (question ou vote → message Telegram).
 let links = new Map(), cards = new Map(), latest = 0; // latest : dernier message de la conversation
@@ -87,7 +87,7 @@ const toTg = (id) => (id ? [...links].find(([, x]) => x === id)?.[0] : null) || 
 
 // ---------- Ce qu'on envoie ----------
 
-const nameOf = (n) => (n === "user" ? "toi" : n === store.REVIEWER ? "Relecteur" : n === store.SYSTEM ? "Agent Bridge" : n.startsWith("user@") ? n.slice(5) : store.card(n)?.label || n);
+const nameOf = (n) => (n === "user" ? "toi" : n === store.REVIEWER ? "Relecteur" : n === store.SYSTEM ? "Drah Work" : n.startsWith("user@") ? n.slice(5) : store.card(n)?.label || n);
 const projectName = (p) => store.projectInfo(p).label || p;
 const VERB = { help: ["🙋", "te demande"], question: ["❓", "te demande"], done: ["✅", "a terminé"], bug: ["🐞", "signale un problème"] };
 
@@ -133,7 +133,7 @@ async function sendText(token, fields, head, text, markup) {
   const parts = split(text), shown = parts.length ? parts.slice(0, 4) : [""], out = [];
   for (const [i, part] of shown.entries()) {
     const last = i === shown.length - 1, base = { ...fields, ...(last ? markup : {}), link_preview_options: { is_disabled: true } };
-    const lines = (head, body) => [i ? "" : head, body, last && parts.length > shown.length ? "… La suite est dans Agent Bridge." : ""].filter(Boolean).join("\n");
+    const lines = (head, body) => [i ? "" : head, body, last && parts.length > shown.length ? "… La suite est dans Drah Work." : ""].filter(Boolean).join("\n");
     out.push(await call(token, "sendMessage", { ...base, parse_mode: "HTML", text: lines(head?.html, toHtml(part)) })
       .catch((e) => { if (!e.refused) throw e; return call(token, "sendMessage", { ...base, text: lines(head?.plain, part) }); })); // mise en forme refusée : le texte tel quel
   }
@@ -174,7 +174,7 @@ function mediaOf(x) {
   return f ? [{ id: f.file_id, size: f.file_size || 0, name: !f.file_name ? name : path.extname(f.file_name) ? f.file_name : `${f.file_name}.txt` }, ...inside] : inside;
 }
 async function download(c, f) {
-  if (f.size > MAX_IN) throw new Error("Telegram limite à 20 Mo ce qu'un bot reçoit. Dépose-le dans Agent Bridge.");
+  if (f.size > MAX_IN) throw new Error("Telegram limite à 20 Mo ce qu'un bot reçoit. Dépose-le dans Drah Work.");
   const { file_path } = await call(c.token, "getFile", { file_id: f.id }, { timeout: 15_000 });
   const r = await fetch(`${BASE}/file/bot${c.token}/${file_path}`, { signal: AbortSignal.timeout(90_000) });
   if (!r.ok) throw new Error(`téléchargement impossible (${r.status})`);
@@ -203,7 +203,7 @@ function teamView() {
   for (const a of store.agents()) if (a.project || a.status !== "offline") by.set(a.project, [...(by.get(a.project) || []), a]);
   const list = [...by.values()].flat().filter(handle40);
   return {
-    text: ([...by].map(([p, l]) => `**${p ? mdEsc(projectName(p)) : "Sans projet"}**\n${l.map((a) => `${STATE[a.status][0]} ${mdEsc(nameOf(a.name))}${nameOf(a.name) === a.name ? "" : ` (\`@${a.name}\`)`} : ${limitText(a) || mdEsc(a.status === "busy" && a.now ? a.now : STATE[a.status][1])}`).join("\n")}`).join("\n\n") || "Personne pour l'instant : installe un premier agent dans Agent Bridge.") + (used.length ? `\n\n_${used.length > 1 ? "Abonnements utilisés" : "Abonnement utilisé"} : ${used.join(", ")}_` : ""),
+    text: ([...by].map(([p, l]) => `**${p ? mdEsc(projectName(p)) : "Sans projet"}**\n${l.map((a) => `${STATE[a.status][0]} ${mdEsc(nameOf(a.name))}${nameOf(a.name) === a.name ? "" : ` (\`@${a.name}\`)`} : ${limitText(a) || mdEsc(a.status === "busy" && a.now ? a.now : STATE[a.status][1])}`).join("\n")}`).join("\n\n") || "Personne pour l'instant : installe un premier agent dans Drah Work.") + (used.length ? `\n\n_${used.length > 1 ? "Abonnements utilisés" : "Abonnement utilisé"} : ${used.join(", ")}_` : ""),
     keyboard: rowsOf([...list.filter((a) => a.hosted && a.status === "busy").map((a) => button(`⏹ Arrêter ${nameOf(a.name)}`, `stop:${a.name}`)), ...list.filter(canStart).map((a) => button(`▶ Lancer ${nameOf(a.name)}`, `go:${a.name}`))].slice(0, 8), 2),
   };
 }
@@ -317,7 +317,7 @@ export function startTelegram() {
   changes.on("change", pump);
   watch();
 
-  // Limite d'abonnement : qui attend, jusqu'à quand, et un bouton pour passer sur un autre moteur. Les agents bloqués ensemble sont annoncés ensemble.
+  // Limite d'abonnement : qui attend, jusqu'à quand, et un bouton pour passer sur un autre outil. Les agents bloqués ensemble sont annoncés ensemble.
   const told = () => { const c = config(); return c.token && c.chatId && !(store.settings().awayOnly && !presence.away()) ? c : null; };
   usage.events.on("hit", (l) => setTimeout(() => {
     const c = told(), now = runtime.subscriptions().limits.find((x) => x.engine === l.engine && x.scope === l.scope), names = now?.waiting || [], many = names.length > 1, used = shares(now?.others || []);
@@ -374,7 +374,7 @@ export function startTelegram() {
   async function hand(c, p) {
     if (p.to.length) return deliver(c, p);
     const list = [...new Set([...lastContacts().maybe, ...store.agents().filter((a) => a.project || a.status !== "offline").map((a) => a.name)])].slice(0, 8);
-    if (!list.length) return note(c, "Personne pour l'instant : installe un premier agent dans Agent Bridge.", { reply: p.tg });
+    if (!list.length) return note(c, "Personne pour l'instant : installe un premier agent dans Drah Work.", { reply: p.tg });
     if (list.length === 1) return deliver(c, { ...p, to: list, project: p.project || store.agent(list[0])?.project || null });
     const sent = await note(c, "À qui ?", { reply: p.tg, silent: true, keyboard: rowsOf(list.map((n, i) => button(nameOf(n), `to:${i}`)), 2) });
     if (sent) asks.set(sent[0].message_id, { ...p, list });
@@ -400,7 +400,7 @@ export function startTelegram() {
     if (!heard) {
       await mark(c, p.tg, null);
       const [sent] = await call(c.token, "sendMessage", { chat_id: c.chatId, reply_parameters: { message_id: p.tg, allow_sending_without_reply: true }, reply_markup: { force_reply: true, input_field_placeholder: "Ce que tu dis" },
-        text: "Vocal reçu, mais aucune fenêtre d'Agent Bridge n'est ouverte pour l'écrire. Réponds ici avec ce que tu dis : le micro de ton clavier l'écrit tout seul." }).then((m) => [m], () => []);
+        text: "Vocal reçu, mais aucune fenêtre de Drah Work n'est ouverte pour l'écrire. Réponds ici avec ce que tu dis : le micro de ton clavier l'écrit tout seul." }).then((m) => [m], () => []);
       for (const id of [sent?.message_id, p.tg]) if (id) dictations.set(id, { ...p, voice });
       return;
     }
@@ -456,7 +456,7 @@ export function startTelegram() {
       links.clear();
       cards.clear();
       const paired = save({ chatId: msg.chat.id, pairCode: null, humans: [who(msg.from)], invites: [] });
-      return note(paired, `✓ Relié à Agent Bridge.\n\n${helpText(group)}`);
+      return note(paired, `✓ Relié à Drah Work.\n\n${helpText(group)}`);
     }
     if (msg.chat.id !== c.chatId) return;
     if (msg.migrate_to_chat_id) { links.clear(); cards.clear(); save({ chatId: msg.migrate_to_chat_id }); return; } // le groupe est devenu un « supergroupe »

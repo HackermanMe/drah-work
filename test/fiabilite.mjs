@@ -13,9 +13,9 @@ if (process.argv[2] === "child") { // écrit un seul champ de la fiche partagée
   for (let i = 1; i <= 80; i++) { store.upsertAgent("partage", { [process.argv[3]]: i }); if (store.agent("partage")[process.argv[3]] !== i) lost++; }
   process.send(lost, () => process.exit(0));
 } else {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-fiabilite-"));
-  Object.assign(process.env, { BRIDGE_DIR: path.join(tmp, "data"), BRIDGE_NO_SCOPE: "1", BRIDGE_NO_TELEGRAM: "1", BRIDGE_PORT: String(20000 + (process.pid % 20000)),
-    BRIDGE_CLAUDE_BIN: path.join(path.dirname(self), "fake", "claude-live.mjs"), FAKE_OUT: path.join(tmp, "recu.jsonl") });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "drah-fiabilite-"));
+  Object.assign(process.env, { DRAH_DIR: path.join(tmp, "data"), DRAH_NO_SCOPE: "1", DRAH_NO_TELEGRAM: "1", DRAH_PORT: String(20000 + (process.pid % 20000)),
+    DRAH_CLAUDE_BIN: path.join(path.dirname(self), "fake", "claude-live.mjs"), FAKE_OUT: path.join(tmp, "recu.jsonl") });
   const store = await import("../src/store.js");
   const runtime = await import("../src/runtime.js");
   const { startHub } = await import("../src/hub.js");
@@ -27,15 +27,15 @@ if (process.argv[2] === "child") { // écrit un seul champ de la fiche partagée
   const received = () => (fs.existsSync(process.env.FAKE_OUT) ? fs.readFileSync(process.env.FAKE_OUT, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
   const toAgent = (n) => store.allMessages().filter((m) => m.to.includes(n));
 
-  // 1. Une fiche d'agent corrompue ne bloque plus tout le bridge, et elle est recréée à l'usage.
-  fs.writeFileSync(path.join(process.env.BRIDGE_DIR, "agents", "casse.json"), Buffer.alloc(300));
+  // 1. Une fiche d'agent corrompue ne bloque plus toute l'équipe, et elle est recréée à l'usage.
+  fs.writeFileSync(path.join(process.env.DRAH_DIR, "agents", "casse.json"), Buffer.alloc(300));
   const t0 = Date.now();
   store.agents();
   assert.ok(Date.now() - t0 < 1000, `lecture bloquée ${Date.now() - t0} ms par un fichier corrompu`);
   store.upsertAgent("casse", { cwd: tmp });
   assert.equal(store.agent("casse").cwd, tmp);
 
-  // 2. Le démon et le serveur MCP peuvent écrire la même fiche.
+  // 2. Le moteur et le serveur MCP peuvent écrire la même fiche.
   const losts = await Promise.all(["a", "b"].map((k) => new Promise((ok) => { fork(self, ["child", k]).on("message", ok); })));
   assert.deepEqual(losts, [0, 0], "écritures perdues");
 
@@ -133,8 +133,8 @@ if (process.argv[2] === "child") { // écrit un seul champ de la fiche partagée
   assert.equal(store.agent(x), null);
 
   // 10. Claude Code introuvable : l'agent n'est pas affiché actif.
-  const fake = process.env.BRIDGE_CLAUDE_BIN, PATH = process.env.PATH;
-  delete process.env.BRIDGE_CLAUDE_BIN;
+  const fake = process.env.DRAH_CLAUDE_BIN, PATH = process.env.PATH;
+  delete process.env.DRAH_CLAUDE_BIN;
   process.env.PATH = "";
   const y = runtime.launch({ cwd: mk("y") });
   await until("échec du lancement", () => runtime.get(y).state === "stopped");
@@ -142,7 +142,7 @@ if (process.argv[2] === "child") { // écrit un seul champ de la fiche partagée
   assert.ok(!runtime.get(y).proc && store.activity(y).some((e) => e.kind === "error"));
 
   // 11. Le chef d'équipe et les agents « profil léger » ne chargent pas la configuration personnelle.
-  process.env.BRIDGE_CLAUDE_BIN = path.join(path.dirname(fake), "claude.mjs");
+  process.env.DRAH_CLAUDE_BIN = path.join(path.dirname(fake), "claude.mjs");
   fs.rmSync(process.env.FAKE_OUT);
   const lead = runtime.ensureLead("shop");
   runtime.get(lead).start();
@@ -154,11 +154,11 @@ if (process.argv[2] === "child") { // écrit un seul champ de la fiche partagée
   assert.ok(!args(full).includes("--strict-mcp-config"), "profil complet par défaut");
 
   // 12. Personnalisation : consignes du projet et de l'agent transmises ; nom, couleur et icône n'interrompent pas l'agent.
-  process.env.BRIDGE_CLAUDE_BIN = fake;
+  process.env.DRAH_CLAUDE_BIN = fake;
   assert.equal((await call("/api/projects", { name: "Ma Boutique" })).project, "ma-boutique");
   const z = runtime.launch({ cwd: mk("perso"), project: "ma-boutique" }), h = runtime.get(z);
   await until("agent personnalisé prêt", () => h.state === "idle");
-  const avant = h.proc, prompt = () => fs.readFileSync(path.join(process.env.BRIDGE_DIR, "runtime", `${z}.prompt.md`), "utf8");
+  const avant = h.proc, prompt = () => fs.readFileSync(path.join(process.env.DRAH_DIR, "runtime", `${z}.prompt.md`), "utf8");
   await call("/api/agents/control", { name: z, action: "settings", label: "Paiements", color: "140", icon: "database" });
   await call("/api/agents/control", { name: z, action: "settings", color: "rouge", icon: "../x" }); // valeurs refusées
   const a = store.agent(z);
@@ -175,9 +175,9 @@ if (process.argv[2] === "child") { // écrit un seul champ de la fiche partagée
 
   // 13. Démarrage avec Windows : activé, relu dans le registre, désactivé sans laisser de trace (nom d'essai, jamais l'entrée réelle).
   if (process.platform === "win32") {
-    process.env.BRIDGE_AUTOSTART_NAME = `AgentBridgeEssai${process.pid}`;
+    process.env.DRAH_AUTOSTART_NAME = `AgentBridgeEssai${process.pid}`;
     const auto = await import("../src/autostart.js?essai");
-    const inRegistry = () => spawnSync("reg", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "/v", process.env.BRIDGE_AUTOSTART_NAME], { encoding: "utf8" });
+    const inRegistry = () => spawnSync("reg", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "/v", process.env.DRAH_AUTOSTART_NAME], { encoding: "utf8" });
     try {
       assert.equal(auto.enabled(), false);
       assert.equal(auto.setAutostart(true), true);
@@ -186,11 +186,11 @@ if (process.argv[2] === "child") { // écrit un seul champ de la fiche partagée
     assert.notEqual(inRegistry().status, 0);
   } else assert.equal((await call("/api/state")).autostart, null);
 
-  // 14. Mise à jour : une version plus récente remplace le démon, jamais l'inverse ; une session d'avant la 4.0 ne peut pas l'arrêter.
-  const root = path.join(path.dirname(self), ".."), next = path.join(tmp, "suivante"), port = Number(process.env.BRIDGE_PORT) + 1, env = { ...process.env, BRIDGE_DIR: path.join(tmp, "maj"), BRIDGE_PORT: String(port) };
+  // 14. Mise à jour : une version plus récente remplace le moteur, jamais l'inverse ; une session d'avant la 4.0 ne peut pas l'arrêter.
+  const root = path.join(path.dirname(self), ".."), next = path.join(tmp, "suivante"), port = Number(process.env.DRAH_PORT) + 1, env = { ...process.env, DRAH_DIR: path.join(tmp, "maj"), DRAH_PORT: String(port) };
   const version = () => fetch(`http://127.0.0.1:${port}/api/ping`, { headers: { connection: "close" } }).then((r) => r.json()).then((p) => p.version, () => null);
-  const post = (route, body) => fetch(`http://127.0.0.1:${port}${route}`, { method: "POST", headers: { "content-type": "application/json", "x-bridge-token": fs.readFileSync(path.join(env.BRIDGE_DIR, "token"), "utf8").trim() }, body: JSON.stringify(body) }).then((r) => r.status);
-  const start = (dir) => spawnSync(process.execPath, [path.join(dir, "bin", "bridge.js"), "start"], { env }), install = (v) => fs.writeFileSync(path.join(next, "package.json"), JSON.stringify({ type: "module", version: v }));
+  const post = (route, body) => fetch(`http://127.0.0.1:${port}${route}`, { method: "POST", headers: { "content-type": "application/json", "x-bridge-token": fs.readFileSync(path.join(env.DRAH_DIR, "token"), "utf8").trim() }, body: JSON.stringify(body) }).then((r) => r.status);
+  const start = (dir) => spawnSync(process.execPath, [path.join(dir, "bin", "drah.js"), "start"], { env }), install = (v) => fs.writeFileSync(path.join(next, "package.json"), JSON.stringify({ type: "module", version: v }));
   const becomes = async (v) => { for (let i = 0; i < 60 && (await version()) !== v; i++) await pause(150); assert.equal(await version(), v); };
   for (const d of ["src", "bin"]) fs.cpSync(path.join(root, d), path.join(next, d), { recursive: true });
   install("98.0.0");
@@ -201,7 +201,7 @@ if (process.argv[2] === "child") { // écrit un seul champ de la fiche partagée
     start(next);
     assert.equal(await version(), "98.0.0");
     start(root);
-    assert.equal(await version(), "98.0.0", "une ancienne session ne remplace pas le démon");
+    assert.equal(await version(), "98.0.0", "une ancienne session ne remplace pas le moteur");
     install("99.0.0");
     assert.equal(await post("/api/restart", {}), 200);
     await becomes("99.0.0");

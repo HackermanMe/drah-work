@@ -29,7 +29,7 @@ export const acts = {
   open: (a: Agent, how: "vscode" | "explorer" | "terminal") => run(actions.control(a.name, "open", { how }), how === "vscode" ? "VS Code s'ouvre." : how === "explorer" ? "Dossier ouvert." : "Le terminal prend la main."),
   move: (a: Agent, project: string | null) => run(actions.member(a.name, project), project ? `${displayName(a.name)} rejoint ${projectLabel(project)}.` : `${displayName(a.name)} quitte l'étage.`),
   forget: async (a: Agent) => {
-    if (!(await confirmAction({ title: `Retirer ${displayName(a.name)} ?`, description: "Il s'arrête et disparaît d'Agent Bridge avec ses réglages. Son dossier et son code ne sont pas touchés.", action: "Retirer", destructive: true }))) return;
+    if (!(await confirmAction({ title: `Retirer ${displayName(a.name)} ?`, description: "Il s'arrête et disparaît de Drah Work avec ses réglages. Son dossier et son code ne sont pas touchés.", action: "Retirer", destructive: true }))) return;
     if (await control(a, "forget", `${displayName(a.name)} est retiré.`)) ui.closeAgent();
   },
   // La bonne action du moment : arrêter celui qui travaille, réveiller celui qui dort, endormir celui qui attend.

@@ -38,7 +38,7 @@ const current = (view: View, tab: View) => view === tab || (view === "map" && ta
 const useLeft = () => useStore((s) => s.tasks.filter((t) => t.status !== "done").length);
 
 function Bar({ wide }: { wide: boolean }) {
-  const project = useStore((s) => s.project), label = useStore((s) => (s.project ? projectLabel(s.project) : "Agent Bridge")), left = useLeft(), view = useUi((u) => u.view), floor = useUi((u) => u.floor), rail = useUi((u) => u.rail), alone = ALONE[view];
+  const project = useStore((s) => s.project), label = useStore((s) => (s.project ? projectLabel(s.project) : "Drah Work")), left = useLeft(), view = useUi((u) => u.view), floor = useUi((u) => u.floor), rail = useUi((u) => u.rail), alone = ALONE[view];
   return (
     <header className="@container z-10 flex h-[50px] shrink-0 items-center gap-1 border-b bg-card px-2 sm:px-4">
       {(!wide || !rail) && <IconAction label="Étages et équipe" keys={wide ? "Ctrl B" : undefined} side="bottom" className="mr-1" onClick={() => (wide ? ui.rail() : ui.drawer(true))}><Menu /></IconAction>}
@@ -67,26 +67,26 @@ function BottomNav() {
   );
 }
 
-// Le démon ne répond plus, ou pas encore.
+// Le moteur ne répond plus, ou pas encore.
 function Offline({ late }: { late: boolean }) {
   const stale = useStore((s) => s.stale), [step, setStep] = useState<"ask" | "wait" | "hand">("ask");
   if (!late && !stale) return null;
-  // Un démon d'avant la 4.0 ne sait pas se redémarrer lui-même : la commande prend le relais.
+  // Un moteur d'avant la 4.0 ne sait pas se redémarrer lui-même : la commande prend le relais.
   const restart = () => { setStep("wait"); setTimeout(() => setStep("hand"), 20_000); actions.restart().catch(() => setStep("hand")); };
   return (
     <div className="m-auto flex max-w-sm flex-col items-center px-6 text-center" role="status">
-      <PixelObject name="chat2" scale={5} className="mb-4" /><h2 className="text-[18px] font-semibold">{stale ? `Agent Bridge ${VERSION} est installé` : "Agent Bridge ne répond pas"}</h2>
+      <PixelObject name="chat2" scale={5} className="mb-4" /><h2 className="text-[18px] font-semibold">{stale ? `Drah Work ${VERSION} est installé` : "Drah Work ne répond pas"}</h2>
       {stale && step !== "hand" ? <>
         <p className="mt-1.5 text-pretty text-muted-foreground">La {stale} tourne encore. L'équipe s'arrête le temps du redémarrage et garde sa mémoire.</p>
         <Button className="mt-4" disabled={step === "wait"} onClick={restart}>{step === "wait" ? "Redémarrage…" : "Redémarrer"}</Button>
-      </> : <p className="mt-1.5 text-pretty text-muted-foreground">Lance <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[13px]">bridge</code> dans un terminal. Cette page {stale ? "suivra" : "se reconnecte"} toute seule.</p>}
+      </> : <p className="mt-1.5 text-pretty text-muted-foreground">Lance <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[13px]">drah</code> dans un terminal. Cette page {stale ? "suivra" : "se reconnecte"} toute seule.</p>}
     </div>
   );
 }
 
 // Titre de l'onglet et pastille de l'application : le nombre de décisions qui t'attendent.
 function Badge() {
-  const n = useDues().length, name = useStore((s) => (s.project ? projectLabel(s.project) : "Agent Bridge"));
+  const n = useDues().length, name = useStore((s) => (s.project ? projectLabel(s.project) : "Drah Work"));
   useEffect(() => { document.title = `${n ? `(${n}) ` : ""}${name}`; badge(n); }, [n, name]);
   return null;
 }
@@ -110,14 +110,14 @@ export default function App() {
   useEffect(() => { if (connected) return setLate(false); const t = setTimeout(() => setLate(true), 1500); return () => clearTimeout(t); }, [connected]);
   // Un fichier lâché n'importe où rejoint le message en cours, au lieu de remplacer la page.
   const files = (e: DragEvent) => e.dataTransfer.types.includes("Files");
-  const drop = (e: DragEvent) => { if (!files(e) || e.defaultPrevented) return; e.preventDefault(); if (!project) return; const list = [...e.dataTransfer.files]; ui.write({}); requestAnimationFrame(() => dispatchEvent(new CustomEvent("bridge:files", { detail: list }))); };
+  const drop = (e: DragEvent) => { if (!files(e) || e.defaultPrevented) return; e.preventDefault(); if (!project) return; const list = [...e.dataTransfer.files]; ui.write({}); requestAnimationFrame(() => dispatchEvent(new CustomEvent("drah:files", { detail: list }))); };
 
   return (
     <TooltipProvider delayDuration={450}>
       <div className="flex h-dvh overflow-hidden" onContextMenu={(e) => contextMenu(e, itemsFor)} onDragOver={(e) => files(e) && e.preventDefault()} onDrop={drop}>
         {wide && rail && !stale && <aside aria-label="Étages et équipe" className="w-[236px] shrink-0"><Rail /></aside>}
         <main className="flex min-w-0 flex-1 flex-col">
-          {ready && late && <p role="status" className="shrink-0 bg-signal px-4 py-1.5 text-center text-[13.5px] font-medium text-signal-key">Agent Bridge est arrêté. Lance <code className="font-mono">bridge</code> dans un terminal : tout reprendra ici.</p>}
+          {ready && late && <p role="status" className="shrink-0 bg-signal px-4 py-1.5 text-center text-[13.5px] font-medium text-signal-key">Drah Work est arrêté. Lance <code className="font-mono">drah</code> dans un terminal : tout reprendra ici.</p>}
           {!ready ? <Offline late={late} /> : <>
             {!alone && project && <Guard close={() => ui.floor(0)}><Floor /></Guard>}
             <div className="flex min-h-0 flex-1">

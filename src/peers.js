@@ -10,11 +10,11 @@ import * as store from "./store.js";
 import { shownName } from "./files.js";
 
 const FILE = path.join(store.DIR, "peers.json"); // écrit par la CLI (offer, join, remove)
-const STATE = path.join(store.DIR, "peers-state.json"); // écrit par le démon seul (curseurs)
+const STATE = path.join(store.DIR, "peers-state.json"); // écrit par le moteur seul (curseurs)
 const MACHINE = path.join(store.DIR, "machine.json");
 const MAX_BODY = 4 * 1024 * 1024;
 const SKEW_MS = 120_000;
-const TICK_MS = Number(process.env.BRIDGE_PEER_TICK) || 1500;
+const TICK_MS = Number(process.env.DRAH_PEER_TICK) || 1500;
 const MAX_FILES = 2.5 * 1024 * 1024; // fichiers joints par échange, une fois en base64 l'ensemble reste sous MAX_BODY
 const TYPES = new Set(["request", "question", "answer", "done", "info", "bug", "help", "react", "vote", "ballot", "verdict"]);
 
@@ -26,17 +26,17 @@ const saveConfig = (c) => writeJ(FILE, c);
 
 export function machine() {
   const m = readJ(MACHINE, null);
-  if (m?.id && (!process.env.BRIDGE_MACHINE || m.name === process.env.BRIDGE_MACHINE)) return m;
-  const next = { id: crypto.randomUUID(), name: store.slug(process.env.BRIDGE_MACHINE || os.hostname()) };
+  if (m?.id && (!process.env.DRAH_MACHINE || m.name === process.env.DRAH_MACHINE)) return m;
+  const next = { id: crypto.randomUUID(), name: store.slug(process.env.DRAH_MACHINE || os.hostname()) };
   writeJ(MACHINE, next);
   return next;
 }
 
 // ---------- Appairage ----------
 
-const encode = (o) => `bridge1.${Buffer.from(JSON.stringify(o)).toString("base64url")}`;
+const encode = (o) => `drah1.${Buffer.from(JSON.stringify(o)).toString("base64url")}`;
 const decode = (code) => {
-  const m = /^bridge1\.([A-Za-z0-9_-]+)$/.exec(String(code).trim());
+  const m = /^(?:drah|bridge)1\.([A-Za-z0-9_-]+)$/.exec(String(code).trim());
   if (!m) throw new Error("Code d'appairage invalide.");
   return JSON.parse(Buffer.from(m[1], "base64url").toString("utf8"));
 };

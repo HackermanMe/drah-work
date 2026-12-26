@@ -4,7 +4,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
-// L'interface est servie par le démon Agent Bridge (http://localhost:7777) ; `npm run dev` relaie l'API vers lui.
+// L'interface est servie par le moteur Drah Work (http://localhost:7777) ; `npm run dev` relaie l'API vers lui.
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },

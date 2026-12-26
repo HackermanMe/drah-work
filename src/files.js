@@ -1,9 +1,9 @@
-// Fichiers de la discussion (captures, vocaux, documents), rangés dans ~/.agent-bridge/attachments.
+// Fichiers de la discussion (captures, vocaux, documents), rangés dans ~/.drah-work/attachments.
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { DIR } from "./home.js";
 
-export const ATTACHMENTS = path.join(process.env.BRIDGE_DIR || path.join(os.homedir(), ".agent-bridge"), "attachments");
+export const ATTACHMENTS = path.join(DIR, "attachments");
 export const MAX_ATTACHMENT = 15 * 1024 * 1024; // envoyé par le navigateur
 const MAX_SHARED = 50 * 1024 * 1024; // copié depuis le disque par un agent (limite d'un bot Telegram)
 

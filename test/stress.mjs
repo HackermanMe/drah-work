@@ -2,7 +2,7 @@
 import { fork } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
-process.env.BRIDGE_NO_SCOPE = "1"; // ne pas toucher au ~/.claude.json réel
+process.env.DRAH_NO_SCOPE = "1"; // ne pas toucher au ~/.claude.json réel
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -21,11 +21,11 @@ if (process.argv[2] === "child") {
   }
   process.send(errs);
 } else {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-stress-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "drah-stress-"));
   const self = fileURLToPath(import.meta.url);
   const names = ["a", "b", "c", "d"];
   const results = await Promise.all(names.map((n) => new Promise((res) => {
-    const c = fork(self, ["child", n], { env: { ...process.env, BRIDGE_DIR: dir } });
+    const c = fork(self, ["child", n], { env: { ...process.env, DRAH_DIR: dir } });
     c.on("message", res);
   })));
   const errors = results.flat();

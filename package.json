@@ -1,10 +1,31 @@
 {
-  "name": "agent-bridge",
-  "version": "4.0.0",
-  "description": "Un bureau partagé pour tes agents de code : Claude, ChatGPT et Gemini travaillent ensemble dans tes dossiers, se mettent d'accord et se relisent.",
+  "name": "drah-work",
+  "version": "5.0.0",
+  "description": "A shared office for your coding agents: Claude Code, Codex and Antigravity work in your folders, agree on contracts across repos and review each other's code.",
+  "keywords": [
+    "claude-code",
+    "codex",
+    "antigravity",
+    "ai-agents",
+    "coding-agents",
+    "multi-agent",
+    "agent-orchestration",
+    "mcp",
+    "developer-tools",
+    "pixel-art"
+  ],
+  "homepage": "https://hackermanme.github.io/drah-work/",
+  "bugs": "https://github.com/HackermanMe/drah-work/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HackermanMe/drah-work.git"
+  },
+  "license": "MIT",
+  "author": "Giles Junior",
   "type": "module",
   "bin": {
-    "bridge": "bin/bridge.js"
+    "drah": "bin/drah.js",
+    "drah-work": "bin/drah.js"
   },
   "files": [
     "bin",
@@ -14,11 +35,10 @@
   "scripts": {
     "build": "cd ui && npm install && npm run build",
     "test": "node test/all.mjs",
-    "test:live": "node test/live.mjs",
-    "prepare": "node bin/bridge.js setup --postinstall || true"
+    "test:live": "node test/live.mjs"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",

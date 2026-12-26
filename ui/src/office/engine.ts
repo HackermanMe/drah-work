@@ -1,4 +1,4 @@
-// Un étage vivant : les personnages suivent l'état réel des agents. Le moteur dort dès que rien ne bouge.
+// Un étage vivant : les personnages suivent l'état réel des agents. L'outil dort dès que rien ne bouge.
 import { person, type Look, type Person, type Pose, type Role } from "./people";
 import { BACK, FRONT, H, MOODS, WALL, furniture, hourOf, objects, paintRoom, paintView, type Hour, type MoodId, type Room, type Slot } from "./rooms";
 import { css, dark, mix, oklch, rgb, seeded, sheet, type RGB, type Sprite } from "./pixels";

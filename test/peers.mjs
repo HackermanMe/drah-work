@@ -1,4 +1,4 @@
-// Relais entre machines : deux démons réels (stockages et ports distincts) partagent le projet « shop ».
+// Relais entre machines : deux moteurs réels (stockages et ports distincts) partagent le projet « shop ».
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -9,10 +9,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const STORE = pathToFileURL(path.join(ROOT, "src", "store.js")).href;
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-peers-"));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "drah-peers-"));
 const PEER_PORT = 17821;
-const env = (m, port) => ({ ...process.env, BRIDGE_DIR: path.join(tmp, m), BRIDGE_PORT: String(port), BRIDGE_MACHINE: m,
-  BRIDGE_NO_TELEGRAM: "1", BRIDGE_NO_SCOPE: "1", BRIDGE_PEER_TICK: "250", BRIDGE_AGENT: "" });
+const env = (m, port) => ({ ...process.env, DRAH_DIR: path.join(tmp, m), DRAH_PORT: String(port), DRAH_MACHINE: m,
+  DRAH_NO_TELEGRAM: "1", DRAH_NO_SCOPE: "1", DRAH_PEER_TICK: "250", DRAH_AGENT: "" });
 const A = env("bureau", 17811), B = env("portable", 17812);
 
 // Exécute du code avec l'API du stockage d'une « machine » et renvoie son résultat JSON.
@@ -21,7 +21,7 @@ function run(e, body) {
   if (r.status !== 0) throw new Error(r.stderr);
   return JSON.parse(r.stdout.trim().split("\n").at(-1));
 }
-const cli = (e, ...args) => { const r = spawnSync(process.execPath, [path.join(ROOT, "bin", "bridge.js"), ...args], { env: e, encoding: "utf8" }); if (r.status !== 0) throw new Error(r.stderr + r.stdout); return r.stdout; };
+const cli = (e, ...args) => { const r = spawnSync(process.execPath, [path.join(ROOT, "bin", "drah.js"), ...args], { env: e, encoding: "utf8" }); if (r.status !== 0) throw new Error(r.stderr + r.stdout); return r.stdout; };
 const daemons = [], logs = [];
 const startDaemon = (e) => { const p = spawn(process.execPath, [path.join(ROOT, "src", "daemon.js")], { env: e }); p.stdout.on("data", (d) => logs.push(String(d))); p.stderr.on("data", (d) => logs.push(String(d))); daemons.push(p); };
 const stopAll = () => { for (const p of daemons) p.kill(); };
@@ -36,7 +36,7 @@ try {
   // Appairage : l'hôte ouvre le projet, l'invité colle le code.
   run(A, `store.registerFolder(${JSON.stringify(dir("bureau", "back"))}); store.joinProject("shop", ${JSON.stringify(dir("bureau", "back"))}); store.createProject("prive");`);
   const out = cli(A, "link", "offer", "shop", "--url", `http://127.0.0.1:${PEER_PORT}`, "--bind", "127.0.0.1", "--port", String(PEER_PORT));
-  const code = /bridge link join (\S+)/.exec(out)[1];
+  const code = /drah link join (\S+)/.exec(out)[1];
   assert.match(cli(B, "link", "join", code), /Relié à « bureau »/);
   assert.throws(() => cli(B, "link", "join", code), /déjà utilisé/);
   run(B, `store.registerFolder(${JSON.stringify(dir("portable", "front"))}); store.joinProject("shop", ${JSON.stringify(dir("portable", "front"))});`);

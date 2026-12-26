@@ -1,4 +1,4 @@
-// Consignes de projet partagées entre moteurs : les consignes vivent dans AGENTS.md (Codex, Gemini),
+// Consignes de projet partagées entre outils : les consignes vivent dans AGENTS.md (Codex, Gemini),
 // et CLAUDE.md se contente de l'importer (Claude Code ne lit que CLAUDE.md).
 import fs from "node:fs";
 import path from "node:path";

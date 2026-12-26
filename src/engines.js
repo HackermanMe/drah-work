@@ -1,4 +1,4 @@
-// Moteurs non-Claude (Codex, Antigravity, Gemini CLI) : un processus par tour, dont les événements sont
+// Outils non-Claude (Codex, Antigravity, Gemini CLI) : un processus par tour, dont les événements sont
 // ramenés au format de Claude Code pour que le runtime les traite comme ceux d'un agent Claude.
 import fs from "node:fs";
 import os from "node:os";
@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 
 const WIN = process.platform === "win32";
 
-// Chaque moteur utilise l'abonnement déjà connecté dans son outil : le bridge ne voit ni clé ni mot de passe.
+// Chaque outil utilise l'abonnement déjà connecté dans son outil : Drah Work ne voit ni clé ni mot de passe.
 // name : l'abonnement, comme on l'appelle ; label : l'outil qui s'en sert ; plan : le compte qu'il faut ; install et login : à taper dans un terminal.
 export const ENGINES = [
   { id: "claude", name: "Claude", bin: "claude", label: "Claude Code", plan: "un abonnement Claude Pro ou Max", login: "claude",
@@ -34,14 +34,14 @@ const inPath = (test) => (process.env.PATH || "").split(path.delimiter).find((d)
 
 // Sous Windows, les CLI npm sont des .cmd : on lance leur script avec node, ce qui évite le shell et ses guillemets.
 export function resolveBin(engine) {
-  const { bin } = engineOf(engine), override = process.env[`BRIDGE_${engine.toUpperCase()}_BIN`];
+  const { bin } = engineOf(engine), override = process.env[`DRAH_${engine.toUpperCase()}_BIN`];
   if (override) return { cmd: process.execPath, pre: [override], found: true };
   if (SCRIPTS[engine] && WIN) {
     const dir = inPath((d) => fs.existsSync(path.join(d, `${bin}.cmd`)) && fs.existsSync(path.join(d, SCRIPTS[engine])));
     if (dir) return { cmd: process.execPath, pre: [path.join(dir, SCRIPTS[engine])], found: true };
     return { cmd: `${bin}.cmd`, pre: [], shell: true, found: !!inPath((d) => fs.existsSync(path.join(d, `${bin}.cmd`))) };
   }
-  // Dossiers d'installation habituels : l'outil peut avoir été installé après le démarrage du démon, donc absent de son PATH.
+  // Dossiers d'installation habituels : l'outil peut avoir été installé après le démarrage du moteur, donc absent de son PATH.
   const exe = WIN ? `${bin}.exe` : bin, home = path.join(os.homedir(), ".local", "bin"), usual = engine === "antigravity" && WIN ? path.join(process.env.LOCALAPPDATA || "", "agy", "bin") : home;
   const dir = inPath((d) => fs.existsSync(path.join(d, exe))) || [usual].find((d) => fs.existsSync(path.join(d, exe)));
   return { cmd: dir ? path.join(dir, exe) : bin, pre: [], found: !!dir || (engine === "claude" && WIN && !!inPath((d) => fs.existsSync(path.join(d, `${bin}.cmd`)))) };
@@ -64,7 +64,7 @@ export function checkAgy({ cmd, pre }) {
 
 const toml = (o) => `{${Object.entries(o).map(([k, v]) => `${k}=${JSON.stringify(String(v))}`).join(",")}}`;
 
-// Fichiers de consignes lus par les moteurs : Codex lit AGENTS.md puis, à défaut, CLAUDE.md ; Gemini lit les trois.
+// Fichiers de consignes lus par les outils : Codex lit AGENTS.md puis, à défaut, CLAUDE.md ; Gemini lit les trois.
 const CONTEXT_FILES = ["GEMINI.md", "AGENTS.md", "CLAUDE.md"];
 
 // Réglages du projet que ces outils lisent dans le dossier : on n'y touche que notre entrée. Leurs fichiers acceptent les commentaires, JSON.parse non.
@@ -86,7 +86,17 @@ function patchConfig(cwd, rel, change) {
   if (!raw) hide(cwd, rel);
 }
 
-// Un fichier créé par le bridge ne vaut que sur cette machine : il ne doit ni être proposé au commit, ni apparaître dans une relecture.
+// Les serveurs MCP de l'utilisateur, sans le nôtre (« bridge » avant la version 5).
+const others = ({ mcpServers: { drah, bridge, ...rest } = {} }) => rest;
+
+// Désinstallation : retire notre serveur des réglages de projet de Gemini et d'Antigravity.
+export function unlink(cwd) {
+  for (const rel of [path.join(".gemini", "settings.json"), path.join(".agents", "mcp_config.json")]) {
+    try { if (fs.existsSync(path.join(cwd, rel))) patchConfig(cwd, rel, (c) => (c.mcpServers?.drah || c.mcpServers?.bridge ? { ...c, mcpServers: others(c) } : c)); } catch { /* illisible : laissé tel quel */ }
+  }
+}
+
+// Un fichier créé ici ne vaut que sur cette machine : il ne doit ni être proposé au commit, ni apparaître dans une relecture.
 function hide(cwd, rel) {
   const r = spawnSync("git", ["rev-parse", "--git-path", "info/exclude", "--show-prefix"], { cwd, encoding: "utf8", timeout: 10_000, windowsHide: true });
   if (r.status !== 0) return; // hors dépôt
@@ -99,13 +109,13 @@ function hide(cwd, rel) {
   } catch { /* dépôt en lecture seule : sans conséquence */ }
 }
 
-// Les moteurs sans canal d'autorisation ne peuvent pas demander : le mode choisi fixe ce qu'ils ont le droit de faire.
+// Les outils sans canal d'autorisation ne peuvent pas demander : le mode choisi fixe ce qu'ils ont le droit de faire.
 const GEMINI_APPROVAL = { bypassPermissions: "yolo", auto: "yolo", plan: "plan", acceptEdits: "auto_edit", default: "default" };
 const CODEX_SANDBOX = { bypassPermissions: "danger-full-access", plan: "read-only", default: "read-only", acceptEdits: "workspace-write", auto: "workspace-write" };
 const AGY_MODE = { plan: "plan", acceptEdits: "accept-edits", auto: "auto", default: "" };
 
-// Outils du bridge donnés d'emblée à Antigravity ; il découvre les autres à la demande, ce qui allège chaque appel.
-const EAGER = ["bridge_send", "bridge_ask", "bridge_task", "bridge_note"];
+// Outils d'équipe donnés d'emblée à Antigravity ; il découvre les autres à la demande, ce qui allège chaque appel.
+const EAGER = ["drah_send", "drah_ask", "drah_task", "drah_note"];
 const agyInput = (prompt) => `${JSON.stringify({ event: "user", message: { content: prompt } })}\n`;
 
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
@@ -116,17 +126,17 @@ export function turnCommand(engine, { cwd, server, env, model, mode, resume, fil
   let input = prompt;
   if (engine === "gemini") {
     // « trust » évite les demandes d'autorisation pour les outils d'équipe.
-    patchConfig(cwd, path.join(".gemini", "settings.json"), (c) => ({ ...c, mcpServers: { ...c.mcpServers, bridge: { command, args: [server], env, trust: true } }, context: { ...c.context, fileName: CONTEXT_FILES } }));
+    patchConfig(cwd, path.join(".gemini", "settings.json"), (c) => ({ ...c, mcpServers: { ...others(c), drah: { command, args: [server], env, trust: true } }, context: { ...c.context, fileName: CONTEXT_FILES } }));
     args.push("-o", "stream-json", "--skip-trust", "--approval-mode", GEMINI_APPROVAL[mode] || "auto_edit",
       ...(model ? ["-m", model] : []), ...(resume ? ["--resume", "latest"] : []));
   } else if (engine === "antigravity") {
     checkAgy(bin);
-    patchConfig(cwd, path.join(".agents", "mcp_config.json"), (c) => ({ ...c, mcpServers: { ...c.mcpServers, bridge: { command, args: [server], cwd, env, tools: Object.fromEntries(EAGER.map((t) => [t, { eager: true }])) } } }));
+    patchConfig(cwd, path.join(".agents", "mcp_config.json"), (c) => ({ ...c, mcpServers: { ...others(c), drah: { command, args: [server], cwd, env, tools: Object.fromEntries(EAGER.map((t) => [t, { eager: true }])) } } }));
     // Réglages valables pour ce seul lancement : ceux de l'utilisateur ne changent pas. Les règles « deny » priment sur tout le reste.
-    const file = path.join(dir, `${env.BRIDGE_AGENT}.agy.json`);
+    const file = path.join(dir, `${env.DRAH_AGENT}.agy.json`);
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(file, JSON.stringify({ trustedWorkspaces: [cwd], artifactReviewPolicy: "always-proceed", notifications: false, agentMode: AGY_MODE[mode] ?? "",
-      permissions: { allow: ["mcp(bridge/*)", `read_file(${attachments})`], ...(mode === "plan" ? { deny: ["write_file(*)", "command(*)"] } : {}) } }, null, 2));
+      permissions: { allow: ["mcp(drah/*)", `read_file(${attachments})`], ...(mode === "plan" ? { deny: ["write_file(*)", "command(*)"] } : {}) } }, null, 2));
     args.push("--input-format", "stream-json", "--output-format", "stream-json", "--settings", file,
       ...(mode === "bypassPermissions" ? ["--dangerously-skip-permissions"] : AGY_MODE[mode] ? ["--mode", AGY_MODE[mode]] : []),
       ...(model ? ["--model", model] : []), ...(resume ? ["--conversation", resume] : []));
@@ -134,10 +144,10 @@ export function turnCommand(engine, { cwd, server, env, model, mode, resume, fil
   } else {
     const c = (k, v) => ["-c", `${k}=${v}`];
     args.push("exec", ...(resume ? ["resume", resume] : []), "--json", "--skip-git-repo-check",
-      ...c("mcp_servers.bridge.command", JSON.stringify(command)),
-      ...c("mcp_servers.bridge.args", JSON.stringify([server])),
-      ...c("mcp_servers.bridge.env", toml(env)),
-      ...c("mcp_servers.bridge.default_tools_approval_mode", '"approve"'),
+      ...c("mcp_servers.drah.command", JSON.stringify(command)),
+      ...c("mcp_servers.drah.args", JSON.stringify([server])),
+      ...c("mcp_servers.drah.env", toml(env)),
+      ...c("mcp_servers.drah.default_tools_approval_mode", '"approve"'),
       ...c("project_doc_fallback_filenames", JSON.stringify(["CLAUDE.md"])),
       ...c("sandbox_mode", JSON.stringify(CODEX_SANDBOX[mode] || "workspace-write")), ...c("approval_policy", '"never"'),
       ...(model ? ["-m", model] : []),
@@ -147,9 +157,9 @@ export function turnCommand(engine, { cwd, server, env, model, mode, resume, fil
   return { cmd, args, shell, input };
 }
 
-// Commande du relecteur : lecture seule, sans les outils d'équipe ni les hooks. `model` est un modèle Claude ou l'identifiant d'un autre moteur.
+// Commande du relecteur : lecture seule, sans les outils d'équipe ni les hooks. `model` est un modèle Claude ou l'identifiant d'un autre outil.
 export function reviewCommand(model, { dirs = [], schema }) {
-  const fake = process.env.BRIDGE_REVIEW_BIN; // tests : faux relecteur
+  const fake = process.env.DRAH_REVIEW_BIN; // tests : faux relecteur
   if (model === "antigravity") {
     const bin = resolveBin("antigravity");
     checkAgy(bin);
@@ -167,14 +177,14 @@ const GOOGLE_TOOLS = { read_file: "Read", read_many_files: "Read", view_file: "R
   run_shell_command: "Bash", run_command: "Bash", search_file_content: "Grep", grep_search: "Grep", codebase_search: "Grep", glob: "Glob", find_by_name: "Glob", list_directory: "Glob", list_dir: "Glob",
   web_fetch: "WebFetch", read_url_content: "WebFetch", google_web_search: "WebSearch", search_web: "WebSearch", write_todos: "TodoWrite" };
 
-// Nom d'outil MCP du bridge, quelle que soit la façon dont le moteur le préfixe.
-const toolName = (n) => GOOGLE_TOOLS[n] || String(n).replace(/^mcp_{1,2}bridge_{1,2}/, "mcp__bridge__");
+// Nom de nos outils MCP, quelle que soit la façon dont chacun les préfixe.
+const toolName = (n) => GOOGLE_TOOLS[n] || String(n).replace(/^mcp_{1,2}drah_{1,2}(?=drah_)/, "mcp__drah__");
 const text = (t, usage) => ({ type: "assistant", message: { content: [{ type: "text", text: t }], ...(usage ? { usage } : {}) } });
 const partial = (t) => ({ type: "partial", text: t }); // morceau de réponse, pour la montrer pendant qu'elle s'écrit
 const use = (id, name, input) => ({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } });
 const done = (id, content, bad) => ({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content, is_error: !!bad }] } });
 
-// Un parseur par tour : chaque ligne JSON du moteur devient zéro, un ou plusieurs événements au format Claude Code.
+// Un parseur par tour : chaque ligne JSON de l'outil devient zéro, un ou plusieurs événements au format Claude Code.
 export function createParser(engine) {
   const st = { buf: "", seen: new Set(), last: "" };
   const flush = (out) => { if (st.buf.trim()) { out.push(text(st.buf)); st.last = st.buf; } st.buf = ""; };

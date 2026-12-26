@@ -1,7 +1,7 @@
 // Détection automatique du profil d'un projet : stack technique et skills disponibles.
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { CLAUDE_DIR } from "./home.js";
 
 const exists = (...p) => fs.existsSync(path.join(...p));
 const read = (...p) => { try { return fs.readFileSync(path.join(...p), "utf8"); } catch { return ""; } };
@@ -68,7 +68,7 @@ export const projectSkills = (cwd) => scanSkillsDir(path.join(cwd, ".claude", "s
 
 // Skills communs à la machine : utilisateur + plugins activés (dernière version en cache).
 export function globalSkills() {
-  const home = path.join(os.homedir(), ".claude");
+  const home = CLAUDE_DIR;
   const out = scanSkillsDir(path.join(home, "skills"));
   const enabled = Object.entries(readJson(home, "settings.json")?.enabledPlugins || {}).filter(([, v]) => v).map(([k]) => k);
   for (const id of enabled) {

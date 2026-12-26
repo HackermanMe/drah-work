@@ -9,22 +9,22 @@ import * as votes from "./votes.js";
 import * as later from "./later.js";
 import { capture, localUrl } from "./show.js";
 import { detectStack, detectRole, projectSkills, globalSkills } from "./detect.js";
-import { ensureDaemon, call as hub, HUB_URL } from "./client.js";
+import { ensureDaemon, call as hub, HUB_URL, VERSION } from "./client.js";
 import { watch, changes } from "./watch.js";
 
 // Le relecteur travaille dans le dossier d'un agent et peut lire sa configuration : il ne doit jamais parler à sa place.
-if (process.env.BRIDGE_REVIEWER === "1") process.exit(0);
+if (process.env.DRAH_REVIEWER === "1") process.exit(0);
 
 const CWD = process.cwd();
-// Le lanceur `bridge` pose cette variable : la session accepte les events channel. Sinon les hooks réveillent l'agent.
-const CHANNELS = process.env.BRIDGE_CHANNELS === "1";
-// Agent hébergé par le démon : il reçoit ses messages sur stdin, le démon gère son état.
-const HOSTED = process.env.BRIDGE_HOSTED === "1";
+// Le lanceur `drah` pose cette variable : la session accepte les events channel. Sinon les hooks réveillent l'agent.
+const CHANNELS = process.env.DRAH_CHANNELS === "1";
+// Agent hébergé par le moteur : il reçoit ses messages sur stdin, le moteur gère son état.
+const HOSTED = process.env.DRAH_HOSTED === "1";
 // Copie de session pour répondre à une question « /btw » : ne réclame rien, ne signale rien.
-const FORK = process.env.BRIDGE_FORK === "1";
+const FORK = process.env.DRAH_FORK === "1";
 
 // Un seul agent par dossier : la session la plus récente prend la main, les autres restent passives.
-const ME = HOSTED && process.env.BRIDGE_AGENT ? process.env.BRIDGE_AGENT : store.resolveName(CWD);
+const ME = HOSTED && process.env.DRAH_AGENT ? process.env.DRAH_AGENT : store.resolveName(CWD);
 if (!FORK) store.dedupe(CWD, ME);
 const prev = store.agent(ME);
 const claim = () => FORK ? null : store.upsertAgent(ME, {
@@ -64,7 +64,7 @@ function rosterText() {
   if (!p) {
     const others = store.agents().filter((a) => a.name !== ME && a.status !== "offline");
     return `Tu n'es dans aucun projet. Agents actifs sur cette machine :\n${others.map(describe).join("\n") || "(aucun)"}\n` +
-      `Si l'utilisateur te dit avec qui tu travailles, rejoins le projet avec bridge_profile(project=...).`;
+      `Si l'utilisateur te dit avec qui tu travailles, rejoins le projet avec drah_profile(project=...).`;
   }
   return `Projet « ${p} ». Tes coéquipiers :\n${store.teammates(ME).map(describe).join("\n") || "(aucun pour l'instant)"}`;
 }
@@ -77,50 +77,50 @@ function myTasksText() {
 }
 
 const HOW = HOSTED
-  ? `Messages arrive as user turns starting with "[Agent Bridge]", even while you work.`
+  ? `Messages arrive as user turns starting with "[Drah Work]", even while you work.`
   : CHANNELS
-    ? `Messages arrive as <channel source="bridge"> events.`
-    : `Messages arrive as an "[Agent Bridge]" reminder or attached to the user's prompt.`;
+    ? `Messages arrive as <channel source="drah"> events.`
+    : `Messages arrive as an "[Drah Work]" reminder or attached to the user's prompt.`;
 
-// Instructions courtes : elles sont injectées dans chaque session. Les règles détaillées sont dans bridge_help.
+// Instructions courtes : elles sont injectées dans chaque session. Les règles détaillées sont dans drah_help.
 const INSTRUCTIONS = project()
-  ? `You are agent "${ME}" (folder ${CWD}) in project "${project()}" of Agent Bridge.
+  ? `You are agent "${ME}" (folder ${CWD}) in project "${project()}" of Drah Work.
 ${rosterText()}${myTasksText()}
 ${HOW} Handle them like a user prompt. from="user" = the human.
-Rules: edit only your folder; ask owners (bridge_ask) instead of guessing other services; contract-first: a cross-service change starts with its contract in bridge_note (producer writes it before coding), cards reference it (contract=key); code against the contract, ask only what it doesn't say, then get the answer written into it; finish requests with type="done" + how to verify; never reply to done/info/thanks; be terse, no greetings; format messages in markdown, one idea per line: lists for steps, a table for endpoints, \`code\` for paths and fields; keep your cards updated (bridge_task). Reversible technical choice affecting teammates: bridge_vote; product, money, security, data deletion: the human. Human decision needed: bridge_send(to="user", type="help", options=[...]), one question in 1-2 sentences, 2-4 short answers, the one you'd pick recommended.
-Details: bridge_help. Web UI: ${HUB_URL}`
-  : `You are agent "${ME}" of Agent Bridge, in no project yet: ignore the bridge tools unless the user asks to join a team (bridge_profile(project=...)).`;
+Rules: edit only your folder; ask owners (drah_ask) instead of guessing other services; contract-first: a cross-service change starts with its contract in drah_note (producer writes it before coding), cards reference it (contract=key); code against the contract, ask only what it doesn't say, then get the answer written into it; finish requests with type="done" + how to verify; never reply to done/info/thanks; be terse, no greetings; format messages in markdown, one idea per line: lists for steps, a table for endpoints, \`code\` for paths and fields; keep your cards updated (drah_task). Reversible technical choice affecting teammates: drah_vote; product, money, security, data deletion: the human. Human decision needed: drah_send(to="user", type="help", options=[...]), one question in 1-2 sentences, 2-4 short answers, the one you'd pick recommended.
+Details: drah_help. Web UI: ${HUB_URL}`
+  : `You are agent "${ME}" of Drah Work, in no project yet: ignore the drah tools unless the user asks to join a team (drah_profile(project=...)).`;
 
-const HELP = `AGENT BRIDGE — DETAILED RULES
+const HELP = `DRAH WORK — DETAILED RULES
 - Address with to=... or @name; @all = team; @user = the human.
-- Missing context about an earlier exchange: bridge_history before answering.
-- Questions about another service (endpoints, schemas, env, ports): bridge_ask — returns the answer even if the owner is busy. A "/btw" question addressed to you: answer at once with bridge_send(type="answer", reply_to=<id>), then resume.
-- When your change affects someone: one self-contained message (method, path, payloads, status codes, errors, how to test), contract in bridge_note (markdown, tables), mention the note key.
+- Missing context about an earlier exchange: drah_history before answering.
+- Questions about another service (endpoints, schemas, env, ports): drah_ask — returns the answer even if the owner is busy. A "/btw" question addressed to you: answer at once with drah_send(type="answer", reply_to=<id>), then resume.
+- When your change affects someone: one self-contained message (method, path, payloads, status codes, errors, how to test), contract in drah_note (markdown, tables), mention the note key.
 - Message format (rendered as markdown in the web UI and on Telegram): a short first line saying what it is, then a list or a table; never several numbered points run together in one paragraph.
 - Attached files are absolute paths: open with Read. Share files via "files" (screenshots, reports, exports: shown to the human in the chat). Messages may carry "skills": invoke them first.
-- Instead of "ok"/"thanks": bridge_send(type="react", text="👍", reply_to=<id>). It wakes no one.
-- Reviewing or reusing a teammate's work: bridge_task action="diff" shows what a card changed, without waking them.
-- Votes: only the teammates the choice affects; your option first. The result reaches you as a message and is applied at once; the human may change it later. Past decisions: bridge_note get "decisions".
-- Waiting for CI, a deploy, a long job: bridge_later, then end your turn.
-- Busy and new work arrives: bridge_task add (assignee you), reply "ajouté (#id)", finish current task first. Urgent blocker for a teammate: handle first.
+- Instead of "ok"/"thanks": drah_send(type="react", text="👍", reply_to=<id>). It wakes no one.
+- Reviewing or reusing a teammate's work: drah_task action="diff" shows what a card changed, without waking them.
+- Votes: only the teammates the choice affects; your option first. The result reaches you as a message and is applied at once; the human may change it later. Past decisions: drah_note get "decisions".
+- Waiting for CI, a deploy, a long job: drah_later, then end your turn.
+- Busy and new work arrives: drah_task add (assignee you), reply "ajouté (#id)", finish current task first. Urgent blocker for a teammate: handle first.
 - Asking the human (type="help"): one decision per message; options are one-click replies, so each label must make sense alone ("Garder Apple Pay", not "Option A"; "Oui"/"Non" for a yes/no question). Mark recommended the one you would choose. options=[] only when the answer cannot be guessed (a key, a name).
-- Contract-first: the contract note is the single source of truth between services. Changing it (bridge_note set) bumps its version and automatically notifies owners of open cards that reference it: don't send a separate message.
+- Contract-first: the contract note is the single source of truth between services. Changing it (drah_note set) bumps its version and automatically notifies owners of open cards that reference it: don't send a separate message.
 - Moving a card to done automatically notifies cards that depended on it: no need to relay.
 - Messages of type done/info don't wake you; they come with your next delivery.
 - Terminal: at most one short line after handling a teammate's message. Talk to the user in French.`;
 
 const server = new McpServer(
-  { name: "agent-bridge", version: "2.0.0" },
+  { name: "drah-work", version: VERSION },
   { capabilities: { experimental: { "claude/channel": {} } }, instructions: INSTRUCTIONS },
 );
 
 const waiting = new Set(); // ids de messages dont la réponse est attendue de façon synchrone
-const asking = new Set(); // agents interrogés par bridge_ask dont la réponse est en attente
+const asking = new Set(); // agents interrogés par drah_ask dont la réponse est en attente
 
 const text = (t) => ({ content: [{ type: "text", text: t }] });
 const fail = (t) => ({ content: [{ type: "text", text: t }], isError: true });
 
-server.registerTool("bridge_send", {
+server.registerTool("drah_send", {
   description: `Send a message in the group chat to one or more agents (or "user"). to="all" = every teammate. @mentions in the text also deliver. Optionally block until the reply arrives with wait_seconds.`,
   inputSchema: {
     to: z.union([z.string(), z.array(z.string())]).describe('Agent name(s), "all" for the whole team, or "user"'),
@@ -146,7 +146,7 @@ server.registerTool("bridge_send", {
   const known = all.map((a) => a.name);
   let targets = [].concat(to).flatMap((t) => (["all", "team", "tous"].includes(t) ? store.teammates(ME).map((a) => a.name) : [t]));
   targets = [...new Set(targets)].filter((t) => t !== ME);
-  if (!targets.length && !store.mentionsIn(body, p).length) return fail(p ? "Aucun destinataire (équipe vide ?)." : 'to="all" nécessite un projet : rejoins-en un avec bridge_profile.');
+  if (!targets.length && !store.mentionsIn(body, p).length) return fail(p ? "Aucun destinataire (équipe vide ?)." : 'to="all" nécessite un projet : rejoins-en un avec drah_profile.');
   const unknown = targets.filter((t) => t !== "user" && !known.includes(t));
   if (unknown.length) return fail(`Agent(s) inconnu(s) : ${unknown.join(", ")}. Agents connus : ${known.join(", ")}`);
   if (p && type !== "help" && store.loopGuard(p))
@@ -187,7 +187,7 @@ server.registerTool("bridge_send", {
   return text(`Envoyé #${msg.id}.${note}\nPas de réponse en ${wait_seconds}s : elle t'arrivera automatiquement.`);
 });
 
-server.registerTool("bridge_ask", {
+server.registerTool("drah_ask", {
   description: "Ask a teammate a question and get the answer back right here, even if they are busy (like /btw: the question reaches them mid-task and they answer first). Use it instead of guessing anything about another service.",
   inputSchema: {
     to: z.string().describe("Agent name"),
@@ -204,7 +204,7 @@ server.registerTool("bridge_ask", {
   } catch (e) { return fail(`Question non transmise : ${e.message}`); } finally { asking.delete(to); }
 });
 
-server.registerTool("bridge_vote", {
+server.registerTool("drah_vote", {
   description: "Settle a reversible technical choice with the teammates it affects (library, format, naming, who does what). Never product, money, security, data deletion or anything hard to undo: ask the human. Open: question + options (2-4, yours first) + voters; go on with what doesn't depend on it or end your turn, the result wakes you. Vote: id + choice + why.",
   inputSchema: {
     question: z.string().max(400).optional().describe("Self-contained question"),
@@ -216,7 +216,7 @@ server.registerTool("bridge_vote", {
   },
 }, async ({ question, options, voters, id, choice, why }) => {
   const p = project();
-  if (!p) return fail("Rejoins d'abord un projet (bridge_profile project=...).");
+  if (!p) return fail("Rejoins d'abord un projet (drah_profile project=...).");
   try {
     if (id) { votes.cast({ from: ME, id, choice, why }); return text("Voix enregistrée. Reprends ton travail : le résultat t'arrivera avec ton prochain message."); }
     if (store.loopGuard(p)) return fail("Garde-fou : trop de messages entre agents depuis la dernière intervention de l'utilisateur. Tranche toi-même ou demande-lui.");
@@ -225,7 +225,7 @@ server.registerTool("bridge_vote", {
   } catch (e) { return fail(e.message); }
 });
 
-server.registerTool("bridge_show", {
+server.registerTool("drah_show", {
   description: "Take a screenshot of a page you are building (local URL, or an HTML/image file of your folder), post it in the chat for the user, and see it yourself. Use it to show UI work or check it visually.",
   inputSchema: {
     page: z.string().describe("http://localhost:5173/login, or a path in your folder"),
@@ -242,7 +242,7 @@ server.registerTool("bridge_show", {
   } catch (e) { return fail(e.message); }
 });
 
-server.registerTool("bridge_later", {
+server.registerTool("drah_later", {
   description: "Get woken up later with a reminder (CI, deploy, long job) instead of waiting or polling. Then end your turn.",
   inputSchema: { minutes: z.number().min(1).max(1440), text: z.string().max(1000).describe("What to check then, self-contained") },
 }, async ({ minutes, text: body }) => {
@@ -254,11 +254,11 @@ server.registerTool("bridge_later", {
 
 if (HOSTED && !FORK) {
   // Appelé par Claude Code (--permission-prompt-tool) : l'utilisateur décide dans l'interface ou sur Telegram.
-  server.registerTool("bridge_permission", {
-    description: "Internal: permission prompt handled by Agent Bridge. Do not call it yourself.",
+  server.registerTool("drah_permission", {
+    description: "Internal: permission prompt handled by Drah Work. Do not call it yourself.",
     inputSchema: { tool_name: z.string(), input: z.any(), tool_use_id: z.string().optional() },
   }, async ({ tool_name, input }) => {
-    let decision = { behavior: "deny", message: "Agent Bridge injoignable : action refusée par sécurité." };
+    let decision = { behavior: "deny", message: "Drah Work injoignable : action refusée par sécurité." };
     try {
       const r = await hub("/internal/approval", { agent: ME, tool_name, input }, 31 * 60_000);
       decision = r.allow ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: r.message || "Refusé par l'utilisateur." };
@@ -267,12 +267,12 @@ if (HOSTED && !FORK) {
   });
 }
 
-server.registerTool("bridge_help", {
-  description: "Detailed collaboration rules of Agent Bridge. Call only when unsure how to behave.",
+server.registerTool("drah_help", {
+  description: "Detailed collaboration rules of Drah Work. Call only when unsure how to behave.",
   inputSchema: {},
 }, async () => text(HELP));
 
-server.registerTool("bridge_inbox", {
+server.registerTool("drah_inbox", {
   description: "Read (and mark as read) your unread messages. Normally not needed: messages wake you up automatically.",
   inputSchema: {},
 }, async () => {
@@ -282,16 +282,16 @@ server.registerTool("bridge_inbox", {
   return text(store.formatDelivery(ME, msgs));
 });
 
-server.registerTool("bridge_team", {
+server.registerTool("drah_team", {
   description: "Who you work with: your project, teammates (name, status busy/idle/offline, stack, role, folder), and your open tasks.",
   inputSchema: {},
 }, async () => {
   const m = me();
-  return text(`Toi : ${m.name} — ${[m.stack, m.role].filter(Boolean).join(" — ") || "profil vide (définis-le avec bridge_profile)"}\n${rosterText()}${myTasksText()}`);
+  return text(`Toi : ${m.name} — ${[m.stack, m.role].filter(Boolean).join(" — ") || "profil vide (définis-le avec drah_profile)"}\n${rosterText()}${myTasksText()}`);
 });
 
-server.registerTool("bridge_agent", {
-  description: "Details on one agent: folder, status, stack, role, project-specific skills (to suggest in bridge_send.skills), plus skills shared by every agent on this machine.",
+server.registerTool("drah_agent", {
+  description: "Details on one agent: folder, status, stack, role, project-specific skills (to suggest in drah_send.skills), plus skills shared by every agent on this machine.",
   inputSchema: { name: z.string() },
 }, async ({ name }) => {
   const a = store.agent(name);
@@ -301,7 +301,7 @@ server.registerTool("bridge_agent", {
     `Skills propres à son projet :\n${own}\n\nSkills communs à tous les agents : ${globalSkills().map((s) => s.name).join(", ")}`);
 });
 
-server.registerTool("bridge_profile", {
+server.registerTool("drah_profile", {
   description: 'Update your own profile: role (one line on what your service does; set it once you know the codebase) and/or project (join a team; "" to leave).',
   inputSchema: {
     role: z.string().max(200).optional(),
@@ -317,7 +317,7 @@ server.registerTool("bridge_profile", {
   return text(`Profil mis à jour.\n${rosterText()}`);
 });
 
-server.registerTool("bridge_history", {
+server.registerTool("drah_history", {
   description: "Recent group conversation of your project (optionally only with one agent, or containing a word). Use it whenever a message refers to an earlier discussion.",
   inputSchema: {
     limit: z.number().default(30),
@@ -332,8 +332,8 @@ server.registerTool("bridge_history", {
   return text(msgs.slice(-limit).map(store.fmt).join("\n\n") || "Aucun message.");
 });
 
-server.registerTool("bridge_task", {
-  description: "Kanban board of your project, watched live by the user. add: new card (assignee defaults to you; assigning a teammate notifies them; depends_on = ids of cards that must be done first: the card is delivered to its assignee only once they are). list: open cards (all=true to include done). update: status (todo|doing|review|blocked|done), title, details, assignee. Moving a card to done automatically notifies the owners of cards it was blocking. diff: what a card changed in the code (id; path = only that file). comment = short answer to a review, sent with status review. contract = key of the bridge_note the card implements: it is sent with the card, and its owner is notified automatically when it changes.",
+server.registerTool("drah_task", {
+  description: "Kanban board of your project, watched live by the user. add: new card (assignee defaults to you; assigning a teammate notifies them; depends_on = ids of cards that must be done first: the card is delivered to its assignee only once they are). list: open cards (all=true to include done). update: status (todo|doing|review|blocked|done), title, details, assignee. Moving a card to done automatically notifies the owners of cards it was blocking. diff: what a card changed in the code (id; path = only that file). comment = short answer to a review, sent with status review. contract = key of the drah_note the card implements: it is sent with the card, and its owner is notified automatically when it changes.",
   inputSchema: {
     action: z.enum(["add", "list", "update", "diff"]),
     id: z.number().optional(),
@@ -349,7 +349,7 @@ server.registerTool("bridge_task", {
   },
 }, async ({ action, id, path: only, title, details, assignee, status, depends_on, contract, comment, all }) => {
   const p = project();
-  if (!p) return fail("Rejoins d'abord un projet (bridge_profile project=...).");
+  if (!p) return fail("Rejoins d'abord un projet (drah_profile project=...).");
   if (action === "list") {
     const list = store.tasks(p).filter((t) => all || t.status !== "done");
     return text(list.length ? list.map((t) => `#${t.id} [${t.status}] ${t.title} — ${t.assignee} (par ${t.created_by})${t.depends_on?.length ? ` · attend ${t.depends_on.map((d) => `#${d}`).join(", ")}` : ""}${t.contract ? ` · contrat ${t.contract}` : ""}${t.details ? `\n  ${t.details}` : ""}`).join("\n") : "Aucune tâche ouverte.");
@@ -374,7 +374,7 @@ server.registerTool("bridge_task", {
   if (r.reviewing) return text(`Tâche #${id} en relecture automatique. N'attends pas : les corrections éventuelles t'arriveront comme un message, et elle passera seule en « done » si tout va bien.`);
   const extra = unblocked.length ? ` Débloquées et annoncées : ${unblocked.map((u) => `#${u.id} (${u.assignee})`).join(", ")}.` : "";
   if (t.status === "done" && status === "done" && t.created_by && t.created_by !== ME && t.created_by !== "user" && !store.agent(t.created_by)?.lead)
-    return text(`Tâche #${id} terminée.${extra} Préviens ${t.created_by} (bridge_send type done) avec ce qui a été fait et comment le vérifier.`);
+    return text(`Tâche #${id} terminée.${extra} Préviens ${t.created_by} (drah_send type done) avec ce qui a été fait et comment le vérifier.`);
   return text(`Tâche #${id} mise à jour.${extra}`);
 });
 
@@ -388,7 +388,7 @@ function diffText(d, only) {
   return `${files.map((f) => `${f.path} (+${f.add} -${f.del})`).join("\n")}\n\n${body.join("\n\n")}`;
 }
 
-server.registerTool("bridge_note", {
+server.registerTool("drah_note", {
   description: "Shared notes of your project (source of truth: API contracts, ports, env vars), rendered as markdown in the web UI. Note decisions: what the team voted and the human decided (automatic, read-only). action: list | get | set (set replaces the whole note; write clean markdown with a # title).",
   inputSchema: {
     action: z.enum(["list", "get", "set"]),
@@ -413,7 +413,7 @@ server.registerTool("bridge_note", {
   return text(`Note « ${k} » v${store.noteVersion(p, k)} enregistrée.${told.length ? ` Prévenus automatiquement : ${told.join(", ")}.` : ""}`);
 });
 
-// ---------- Push par channel (sessions lancées avec `bridge`) ----------
+// ---------- Push par channel (sessions lancées avec `drah`) ----------
 
 const push = (content, meta) =>
   server.server.notification({ method: "notifications/claude/channel", params: { content, meta } });
@@ -446,7 +446,7 @@ async function watchTeam() {
   if (!isOwner()) return; // une session passive garde la mise à jour pour quand elle reprendra la main
   const sig = teamSignature();
   if (teamSig !== null && sig !== teamSig && CHANNELS) {
-    try { await push(`Mise à jour de l'équipe.\n${rosterText()}`, { from: "bridge", type: "team" }); } catch { return; }
+    try { await push(`Mise à jour de l'équipe.\n${rosterText()}`, { from: store.SYSTEM, type: "team" }); } catch { return; }
   }
   teamSig = sig;
 }
@@ -484,5 +484,5 @@ server.server.oninitialized = () => {
 };
 
 await server.connect(new StdioServerTransport());
-// L'interface et le superviseur vivent dans un démon séparé : on le démarre s'il est absent.
-if (!FORK && !HOSTED && !process.env.BRIDGE_NO_DAEMON) ensureDaemon({ wait: false }).catch((e) => logError("daemon", e));
+// L'interface et le superviseur vivent dans un moteur séparé : on le démarre s'il est absent.
+if (!FORK && !HOSTED && !process.env.DRAH_NO_DAEMON) ensureDaemon({ wait: false }).catch((e) => logError("daemon", e));
