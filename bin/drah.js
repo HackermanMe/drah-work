@@ -70,7 +70,7 @@ function setup() {
   try { startup.renew(); } catch (e) { console.error(`✗ ${e.message}`); }
   fs.writeFileSync(MARK, HOOK);
   const from = old && /^(?:\S+ )?"?(.*)\/src\/hook\.js/.exec(line(old))?.[1], name = from && path.basename(from);
-  if (from && name !== path.basename(ROOT) && fs.existsSync(path.join(from, "src", "hook.js"))) console.log(tr("\n! The old version is still installed. Remove it so it doesn't take over again:  npm uninstall -g {0}", name));
+  if (from && name !== "drah-work" && fs.existsSync(path.join(from, "src", "hook.js"))) console.log(tr("\n! The old version is still installed. Remove it so it doesn't take over again:  npm uninstall -g {0}", name));
 }
 
 // Rien à faire pour qui n'utilise pas Claude Code, ni pendant un simple essai avec npx.
