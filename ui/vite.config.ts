@@ -9,6 +9,6 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   define: { __VERSION__: JSON.stringify(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version) },
-  build: { outDir: "dist", emptyOutDir: true, chunkSizeWarningLimit: 900 },
+  build: { outDir: "dist", emptyOutDir: true, chunkSizeWarningLimit: 900, license: { fileName: "licenses.md" } },
   server: { proxy: { "/api": "http://localhost:7777" } },
 });

@@ -57,7 +57,7 @@ export function Gauge() {
   return Object.entries(plans ?? {}).map(([id, all]) => {
     const l = all.filter((q) => !q.group), most = top(l), stop = limits?.find((x) => x.engine === id && !x.scope), name = engineName(id);
     if (!most || !(stop || working.split(",").includes(id))) return null;
-    const tip = stop ? tr("Limit reached, starts again {0}", when(stop.until)) : l.map((q) => `${tr("{0}: {1}", span(q), percent(q.used))}${q.until ? tr(", starts again {0}", when(q.until)) : ""}`).join(". ");
+    const tip = stop ? tr("Limit reached, resets {0}", when(stop.until)) : l.map((q) => `${tr("{0}: {1}", span(q), percent(q.used))}${q.until ? tr(", resets {0}", when(q.until)) : ""}`).join(". ");
     return (
       <Tip key={id} label={tip} side="top"><button onClick={() => ui.open("settings", "plans")} className="flex w-full items-center gap-2 rounded-[10px] px-2 py-1 text-[12px] text-rail-muted hover:bg-rail-on/70 hover:text-rail-foreground">
         <span className="min-w-13 shrink-0 text-left">{name}</span><Meter q={stop ? { ...most, used: 1 } : most} label={tr("Share of the {0} plan used", name)} className="bg-rail-on [&>span]:bg-rail-foreground/70" /><span className="min-w-8 shrink-0 text-right">{stop ? when(stop.until) : percent(most.used)}</span>
@@ -67,7 +67,7 @@ export function Gauge() {
 }
 
 const Meters = ({ of, list }: { of: string; list: Quota[] }) => <dl className="grid gap-2 text-[13px]">{list.map((q) => (
-  <div key={q.id} className="flex flex-wrap items-center gap-x-3"><dt className="w-16 text-muted-foreground">{span(q)}</dt><dd className="flex min-w-32 flex-1 items-center gap-3"><Meter q={q} label={`${of}, ${span(q).toLowerCase()}`} /><span className="w-11 text-right font-medium">{percent(q.used)}</span></dd><dd className="w-52 text-muted-foreground max-sm:w-full max-sm:pl-19">{q.until ? tr("starts again {0}", when(q.until)) : ""}</dd></div>
+  <div key={q.id} className="flex flex-wrap items-center gap-x-3"><dt className="w-16 text-muted-foreground">{span(q)}</dt><dd className="flex min-w-32 flex-1 items-center gap-3"><Meter q={q} label={`${of}, ${span(q).toLowerCase()}`} /><span className="w-11 text-right font-medium">{percent(q.used)}</span></dd><dd className="w-52 text-muted-foreground max-sm:w-full max-sm:pl-19">{q.until ? tr("resets {0}", when(q.until)) : ""}</dd></div>
 ))}</dl>;
 
 function Plan({ e, reading }: { e: Engine; reading: boolean }) {

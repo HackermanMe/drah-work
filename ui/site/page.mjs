@@ -107,7 +107,7 @@ const fr = {
   contracts: {
     title: "Ils s'accordent d'un dépôt à l'autre",
     text: "Deux dépôts, un format de données, écrit une seule fois. S'il change, les agents qui s'en servent reçoivent les lignes modifiées et adaptent leur côté.",
-    more: "« Vérifier le code » demande ensuite à un autre modèle de comparer l'accord avec les deux dépôts et de lister chaque écart.",
+    more: "« Vérifier dans le code » demande ensuite à un autre modèle de comparer l'accord avec les deux dépôts et de lister chaque écart.",
     hint: "Renomme ce champ", ok: "Le code respecte cet accord", told: "web est prévenu, il s'adapte", back: "Recommencer",
     rows: [["id", "texte"], ["title", "texte"], ["startsAt", "date, en UTC"]],
   },

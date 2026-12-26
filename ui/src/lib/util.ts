@@ -86,7 +86,7 @@ export const crewIn = (project: string | null) => crewOf(getStore().hub, project
 // ---------- Dates, montants ----------
 const format = (o: Intl.DateTimeFormatOptions) => { const f = new Intl.DateTimeFormat(LOCALE, o); return (ts: string | number | Date) => { const d = new Date(ts); return Number.isNaN(d.getTime()) ? "" : f.format(d); }; }; // créer un format coûte cher : chacun sert à tous les messages
 export const timeOf = format({ hour: LANG === "fr" ? "2-digit" : "numeric", minute: "2-digit" });
-const longDay = format({ weekday: "long", day: "numeric", month: "long" }), nearDay = format({ weekday: "long", day: "numeric", month: "short" }), shortDay = format({ day: "numeric", month: "short" });
+const longDay = format({ weekday: "long", day: "numeric", month: "long" }), nearDay = format({ weekday: "short", day: "numeric", month: "short" }), shortDay = format({ day: "numeric", month: "short" });
 const daysFromNow = (d: Date) => { const a = new Date(d), b = new Date(); a.setHours(0, 0, 0, 0); b.setHours(0, 0, 0, 0); return Math.round((a.getTime() - b.getTime()) / 86_400_000); };
 export const dayOf = (ts: string) => {
   const d = new Date(ts), n = daysFromNow(d);
