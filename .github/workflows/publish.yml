@@ -1,0 +1,32 @@
+# Une version publiée sur GitHub part sur npm, une fois tous les tests passés.
+# Aucun jeton : npm reconnaît ce dépôt et le nom de ce fichier (« trusted publisher »).
+# Réglage à faire une fois, le premier envoi devant réussir dans les 2 jours :
+#   npm trust github drah-work --repo HackermanMe/drah-work --file publish.yml --allow-publish
+name: publish
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  npm:
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # prouve à npm que l'envoi vient bien d'ici
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      # Rien n'est installé ici : aucun code extérieur ne tourne avec le droit de publier.
+      - name: l'étiquette et package.json donnent la même version
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - run: npm publish
