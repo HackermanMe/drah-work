@@ -6,7 +6,8 @@ import path from "node:path";
 import * as store from "./store.js";
 
 // Session hébergée par le moteur (ou copie /btw) : c'est lui qui livre les messages, pas les hooks.
-if (process.env.DRAH_HOSTED === "1") process.exit(0);
+// BRIDGE_HOSTED : lancée par un moteur d'avant la version 5, encore en marche pendant la mise à jour.
+if (process.env.DRAH_HOSTED === "1" || process.env.BRIDGE_HOSTED === "1") process.exit(0);
 
 const mode = process.argv[2];
 let input = {};

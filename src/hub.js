@@ -254,7 +254,8 @@ function serveStatic(req, res, p) {
   const ext = path.extname(file);
   if (ext === ".html") {
     res.writeHead(200, { "content-type": MIME[".html"], "cache-control": "no-store" });
-    return res.end(fs.readFileSync(file, "utf8").replace("__DRAH_TOKEN__", TOKEN).replace('<html lang="en"', `<html lang="${lang()}"`));
+    // __BRIDGE_TOKEN__ : nom gardé, pour qu'un moteur d'avant la version 5 serve cette page et qu'elle propose la mise à jour.
+    return res.end(fs.readFileSync(file, "utf8").replace("__BRIDGE_TOKEN__", TOKEN).replace('<html lang="en"', `<html lang="${lang()}"`));
   }
   res.writeHead(200, { "content-type": MIME[ext] || "application/octet-stream", "cache-control": p.includes("/assets/") ? "public, max-age=31536000, immutable" : "no-cache" });
   fs.createReadStream(file).pipe(res);
