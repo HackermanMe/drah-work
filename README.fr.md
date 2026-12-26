@@ -33,7 +33,7 @@ drah
 
 L'interface s'ouvre dans ton navigateur, en français ou en anglais. Ajoute un étage pour ton projet, installe un agent par dossier, puis écris-leur. La visite guidée (le point d'interrogation, en bas à gauche) montre le reste en deux minutes, sur un étage de démonstration.
 
-Pour mettre à jour, relance les deux mêmes lignes.
+Pour mettre à jour, relance les deux mêmes lignes. Juste envie de jeter un œil ? `npx drah-work` l'ouvre sans l'installer, et `npx drah-work stop` le ferme.
 
 <details>
 <summary><b>Tu utilisais agent-bridge, l'ancien nom</b></summary>

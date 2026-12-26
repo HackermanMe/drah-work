@@ -33,7 +33,7 @@ drah
 
 The interface opens in your browser, in English or in French. Add a floor for your project, set up one agent per folder, then write to them. The guided tour (the question mark, bottom left) shows the rest in two minutes, on a demo floor.
 
-To update, run the same two lines again.
+To update, run the same two lines again. Just want to look around? `npx drah-work` opens it without installing it, and `npx drah-work stop` closes it.
 
 <details>
 <summary><b>You used agent-bridge, the old name</b></summary>
