@@ -38,8 +38,8 @@ function wallpaper(mood: MoodId) {
 }
 
 // ---------- Dernier message vu, par projet ----------
-interface Mark { id: number; at: number }
-const readMark = (p: string | null): Mark => { const [id, at] = (stored(`seen.${p ?? ""}`) ?? "").split("|").map(Number); return { id: id || 0, at: at || 0 }; };
+interface Mark { id: number; at: number; back: number } // `back` : quand on est revenu ; ce qui arrive ensuite arrive sous nos yeux
+const readMark = (p: string | null): Mark => { const [id, at] = (stored(`seen.${p ?? ""}`) ?? "").split("|").map(Number); return { id: id || 0, at: at || 0, back: Date.now() }; };
 
 // ---------- Recherche ----------
 type Filter = "all" | "you" | "pins" | "files" | "votes";
@@ -69,7 +69,7 @@ function ThreadOf({ project }: { project: string | null }) {
     return talk.list.filter((m) => KEEP[filter](m, talk) && (!needle || bare(m.text).includes(needle)));
   }, [talk, searching, q, filter]);
   const from = Math.max(0, list.length - count), shown = from ? list.slice(from) : list, lastMine = useMemo(() => talk.list.findLast((m) => isMine(m) && !m.about)?.id, [talk]);
-  const firstNew = searching || !mark.id ? undefined : shown.find((m) => m.id > mark.id && !isMine(m))?.id, lastId = talk.raw.at(-1)?.id ?? 0;
+  const firstNew = searching || !mark.id ? undefined : shown.find((m) => m.id > mark.id && !isMine(m) && Date.parse(m.ts) < mark.back)?.id, lastId = talk.raw.at(-1)?.id ?? 0;
 
   // Tout ce qui est à l'écran est vu ; en revenant sur la fenêtre, le repère montre où reprendre.
   useEffect(() => {
