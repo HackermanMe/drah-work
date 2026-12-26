@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { CLAUDE_DIR } from "../src/home.js";
+import { CLAUDE_DIR, samePath } from "../src/home.js";
 import * as store from "../src/store.js";
 import * as scope from "../src/scope.js";
 import * as startup from "../src/autostart.js";
@@ -14,7 +14,7 @@ import * as peers from "../src/peers.js";
 import { config as telegramConfig } from "../src/telegram.js";
 import { tr } from "../src/i18n.js";
 
-const { claude, quote, samePath } = scope;
+const { claude, quote } = scope;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const HOOK = path.join(ROOT, "src", "hook.js").replace(/\\/g, "/");
 const SETTINGS = path.join(CLAUDE_DIR, "settings.json");

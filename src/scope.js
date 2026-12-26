@@ -4,13 +4,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { CLAUDE_JSON } from "./home.js";
+import { CLAUDE_JSON, samePath } from "./home.js";
 
 export const SERVER = path.join(path.dirname(fileURLToPath(import.meta.url)), "server.js").replace(/\\/g, "/");
 const isWin = process.platform === "win32";
 export const quote = (a) => (isWin ? (/[\s"&|<>^]/.test(a) ? `"${a.replace(/"/g, '""')}"` : a) : `'${a.replace(/'/g, "'\\''")}'`);
 export const claude = (args, opts = {}) => spawnSync("claude", args.map(quote), { shell: true, encoding: "utf8", timeout: 20_000, windowsHide: true, ...opts });
-export const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 // Tests : ne jamais toucher à la vraie configuration de Claude Code.
 export const off = () => process.env.DRAH_NO_SCOPE === "1";
 

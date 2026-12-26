@@ -22,6 +22,7 @@ Object.assign(process.env, { DRAH_DIR: path.join(tmp, "data"), DRAH_NO_SCOPE: "1
   DRAH_CLAUDE_BIN: path.join(here, "fake", "claude-live.mjs"), FAKE_OUT: path.join(tmp, "recu.jsonl"), DRAH_REVIEW_BIN: path.join(here, "fake", "claude-review.mjs"), DRAH_REVIEW_OUT: OUT });
 delete process.env.DRAH_AGENT;
 const store = await import("../src/store.js");
+const { samePath } = await import("../src/home.js");
 const runtime = await import("../src/runtime.js");
 const review = await import("../src/review.js");
 const { startHub } = await import("../src/hub.js");
@@ -70,7 +71,7 @@ replies(bug(), { summary: "Corrigé.", contract: "respecte", previous: [{ id: 1,
 await call("/api/tasks/review", { project: P, id: t1.id });
 let rv = await reviewed(t1, 1);
 let q = asked().at(-1);
-assert.deepEqual([q.args[q.args.indexOf("--tools") + 1], q.agent, path.resolve(q.cwd)], ["Read,Grep,Glob", null, path.resolve(API)]);
+assert.deepEqual([q.args[q.args.indexOf("--tools") + 1], q.agent, samePath(q.cwd, API)], ["Read,Grep,Glob", null, true]);
 assert.ok(q.args.includes("--strict-mcp-config") && q.args.slice(q.args.indexOf("--add-dir")).includes(WEB), "l'autre côté du contrat n'est pas lisible");
 for (const s of ["Calcul du total", "GET /panier", "+    2 DEUX", "-      deux", "Page panier"]) assert.ok(q.prompt.includes(s), `absent du message au relecteur : ${s}`);
 assert.ok(!q.prompt.includes("secrete") && !q.prompt.includes("avant.js"), "secret ou travail d'avant envoyé au relecteur");

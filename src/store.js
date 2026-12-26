@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as scope from "./scope.js";
-import { DIR } from "./home.js";
+import { DIR, samePath } from "./home.js";
 import { diff, snapshot, tally } from "./git.js";
 import { quoted, tr } from "./i18n.js";
 
@@ -89,7 +89,6 @@ export const mutate = (file, fallback, fn, read = readJson) => withLock(file, ()
 
 export const slug = (s) => String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
   .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "agent";
-export const samePath = (a, b) => !!a && !!b && path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 
 export function isAlive(pid) {
   if (!pid) return false;

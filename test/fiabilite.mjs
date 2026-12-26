@@ -46,6 +46,10 @@ if (process.argv[2] === "child") { // écrit un seul champ de la fiche partagée
   store.markRead("vieux", old.map((m) => m.id));
   assert.equal(store.unread("vieux", old).length, 0);
 
+  // Le même dossier, atteint par un lien : c'est le même agent.
+  fs.symlinkSync(path.join(tmp, "vieux"), path.join(tmp, "raccourci"), "junction");
+  assert.equal(store.agentByCwd(path.join(tmp, "raccourci"))?.name, "vieux");
+
   // 4. Tâches : une tâche en attente ne réveille personne ; elle part complète, contrat à jour compris, au bon moment.
   const api = runtime.launch({ cwd: mk("api"), project: "shop", start: false });
   const web = runtime.launch({ cwd: mk("web"), project: "shop", start: false });
