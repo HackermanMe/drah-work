@@ -18,7 +18,6 @@ const TEXT = new Set(["txt", "log", "md", "mdx", "csv", "tsv", "json", "jsonl", 
 const SECRET = /^(\.env(?!\.(example|sample|template|dist)$).*|.*\.(pem|key|p12|pfx|ppk|kdbx|jks|keystore)|id_(rsa|dsa|ecdsa|ed25519).*|\.npmrc|\.netrc|\.pgpass|\.git-credentials|credentials(\.json)?)$/i;
 
 const accepted = (ext) => ext in SHOWN || SAVED.has(ext) || TEXT.has(ext);
-export const isImage = (f) => /\.(png|jpe?g|gif|webp)$/i.test(f);
 export const isAttachment = (p) => !!p && path.resolve(p).toLowerCase().startsWith(path.resolve(ATTACHMENTS).toLowerCase() + path.sep);
 
 function target(name, ext) {

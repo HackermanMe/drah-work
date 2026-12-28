@@ -6,7 +6,7 @@ import { quoted, tr, trn } from "./i18n.js";
 const VOTE_MS = Number(process.env.DRAH_VOTE_MS) || 10 * 60_000;
 export const MAX_VOTERS = 5;
 
-const find = (id) => { const m = store.allMessages().find((x) => x.id === Number(id)); return m?.type === "vote" ? m : null; };
+const find = (id) => { const m = store.messageAt(id); return m?.type === "vote" ? m : null; };
 const last = (id, type) => store.allMessages().findLast((m) => m.type === type && m.on === id) || null;
 export const verdictOf = (id) => last(id, "verdict");
 
@@ -30,17 +30,19 @@ export function open({ from, project, question, options, voters }) {
   if (unknown.length) throw new Error(`Not in your team: ${unknown.join(", ")}. Teammates: ${team.join(", ") || "none"}.`);
   if (who.length > MAX_VOTERS) throw new Error(`${MAX_VOTERS} voters at most: each voter costs a turn. Keep those this choice really affects.`);
   const mine = pending().find((v) => v.from === from);
-  if (mine) throw new Error(`Your vote #${mine.id} is still open: wait for its result.`);
+  if (mine) throw new Error(`Your vote #${store.refOf(mine.id)} is still open: wait for its result.`);
   return store.send({ from, to: who, type: "vote", text: q, project, options: labels.map((label) => ({ label })), until: new Date(Date.now() + VOTE_MS).toISOString() });
 }
 
 export function cast({ from, id, choice, why }) {
-  const v = find(id);
-  if (!v) throw new Error(`Vote #${id} not found.`);
+  // Sans numéro, ou avec un numéro abîmé : quand un seul vote l'attend, c'est forcément celui-là.
+  const mine = store.allMessages().filter((m) => m.type === "vote" && m.to.includes(from) && !verdictOf(m.id) && !ballotsOf(m).has(from));
+  const v = find(id) || (mine.length === 1 ? mine[0] : null);
+  if (!v) throw new Error(mine.length ? `Which vote? Waiting for you: ${mine.map((m) => `#${store.refOf(m.id)} “${m.text.slice(0, 80)}”`).join(", ")}.` : "No vote is waiting for you.");
   if (!v.to.includes(from) && v.from !== from) throw new Error("You are not one of the voters.");
   if (verdictOf(v.id)) throw new Error("This vote is already closed.");
-  const n = Number(choice) - 1;
-  if (!v.options[n]) throw new Error(`choice: a number from 1 to ${v.options.length}.`);
+  const n = v.options.findIndex((o, i) => String(i + 1) === String(choice).trim() || o.label.toLowerCase() === String(choice).trim().toLowerCase());
+  if (n < 0) throw new Error(`choice: a number from 1 to ${v.options.length}.`);
   // Le bulletin se lit sous la question ; l'auteur recevra le résultat, pas chaque voix.
   store.send({ from, to: [v.from], quiet: [v.from], type: "ballot", text: String(why || "").replace(/\s+/g, " ").trim().slice(0, 300), on: v.id, choice: n, project: v.project });
   return v;

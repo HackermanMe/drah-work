@@ -1,6 +1,6 @@
 // Relais entre machines : deux hubs partagent un projet (agents, messages, tâches, contrats).
 // L'hôte ouvre un port ; l'invité s'y connecte en sortant et échange dans les deux sens à chaque appel,
-// ce qui laisse l'invité derrière n'importe quel pare-feu. Corps signés HMAC : le secret ne circule jamais.
+// ce qui laisse l'invité derrière n'importe quel pare-feu. Corps chiffrés et signés avec le secret du code d'invitation, qui ne circule jamais.
 import fs from "node:fs";
 import os from "node:os";
 import http from "node:http";
@@ -13,10 +13,10 @@ import { tr } from "./i18n.js";
 const FILE = path.join(store.DIR, "peers.json"); // écrit par la CLI (offer, join, remove)
 const STATE = path.join(store.DIR, "peers-state.json"); // écrit par le moteur seul (curseurs)
 const MACHINE = path.join(store.DIR, "machine.json");
-const MAX_BODY = 4 * 1024 * 1024;
+const MAX_BODY = 8 * 1024 * 1024;
 const SKEW_MS = 120_000;
 const TICK_MS = Number(process.env.DRAH_PEER_TICK) || 1500;
-const MAX_FILES = 2.5 * 1024 * 1024; // fichiers joints par échange, une fois en base64 l'ensemble reste sous MAX_BODY
+const MAX_FILES = 2.5 * 1024 * 1024; // fichiers joints par échange, une fois en base64 l'ensemble chiffré compris, reste sous MAX_BODY
 const TYPES = new Set(["request", "question", "answer", "done", "info", "bug", "help", "react", "vote", "ballot", "verdict"]);
 
 const readJ = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
@@ -25,27 +25,30 @@ const writeJ = (f, v) => { const t = `${f}.${process.pid}.tmp`; fs.writeFileSync
 export const config = () => readJ(FILE, { listen: null, peers: [] });
 const saveConfig = (c) => writeJ(FILE, c);
 
+let mine = null; // lue une fois : elle ne change plus
 export function machine() {
-  const m = readJ(MACHINE, null);
+  const m = mine ??= readJ(MACHINE, null);
   if (m?.id && (!process.env.DRAH_MACHINE || m.name === process.env.DRAH_MACHINE)) return m;
   const next = { id: crypto.randomUUID(), name: store.slug(process.env.DRAH_MACHINE || os.hostname()) };
   writeJ(MACHINE, next);
-  return next;
+  return (mine = next);
 }
 
 // ---------- Appairage ----------
 
-const encode = (o) => `drah1.${Buffer.from(JSON.stringify(o)).toString("base64url")}`;
+// drah2 : échanges chiffrés. Un code drah1, créé par une version d'avant, continue de marcher, seulement signé.
+const encode = (o) => `drah2.${Buffer.from(JSON.stringify(o)).toString("base64url")}`;
 const decode = (code) => {
-  const m = /^(?:drah|bridge)1\.([A-Za-z0-9_-]+)$/.exec(String(code).trim());
-  if (!m) throw new Error(tr("Invalid pairing code."));
-  return JSON.parse(Buffer.from(m[1], "base64url").toString("utf8"));
+  const m = /^(drah2|drah1|bridge1)\.([A-Za-z0-9_-]+)$/.exec(String(code).trim());
+  try { return { ...JSON.parse(Buffer.from(m[2], "base64url").toString("utf8")), sealed: m[1] === "drah2" }; } catch { throw new Error(tr("Invalid pairing code.")); }
 };
 
-export function guessUrl(port) {
-  for (const list of Object.values(os.networkInterfaces())) for (const i of list || []) if (i.family === "IPv4" && !i.internal) return `http://${i.address}:${port}`;
-  return `http://127.0.0.1:${port}`;
+// Adresses de cet ordinateur, la plus probable d'abord : le réseau de la maison ou du bureau, puis Tailscale et les VPN. Les cartes des machines virtuelles ne mènent nulle part.
+export function addresses() {
+  const rank = (name, ip) => (/vethernet|wsl|hyper-v|virtualbox|vmware|docker|vbox|^br-|^veth/i.test(name) ? 3 : ip.startsWith("169.254.") ? 4 : /^(192\.168|10)\./.test(ip) ? 0 : 1);
+  return Object.entries(os.networkInterfaces()).flatMap(([name, list]) => (list || []).filter((i) => i.family === "IPv4" && !i.internal).map((i) => ({ name, address: i.address, rank: rank(name, i.address) }))).sort((a, b) => a.rank - b.rank).map(({ name, address }) => ({ name, address }));
 }
+export const guessUrl = (port) => `http://${addresses()[0]?.address || "127.0.0.1"}:${port}`;
 
 export function offer(project, { url, bind = "0.0.0.0", port = 7778 } = {}) {
   const p = store.slug(project);
@@ -53,7 +56,7 @@ export function offer(project, { url, bind = "0.0.0.0", port = 7778 } = {}) {
   const c = config();
   const secret = crypto.randomBytes(32).toString("base64url");
   c.listen = { host: bind, port: Number(port) };
-  c.peers.push({ role: "host", secret, projects: [p], id: null, name: null, created: new Date().toISOString() });
+  c.peers.push({ role: "host", secret, sealed: true, projects: [p], id: null, name: null, created: new Date().toISOString() });
   saveConfig(c);
   return encode({ u: url || guessUrl(port), s: secret, m: machine().name, p: [p] });
 }
@@ -65,7 +68,7 @@ export function join(code) {
   if (c.peers.some((x) => x.secret === d.s)) throw new Error(tr("This code is already used on this machine."));
   const projects = d.p.map((p) => store.slug(p));
   for (const p of projects) if (!store.projects()[p]) store.createProject(p);
-  const rec = { role: "guest", url: d.u.replace(/\/+$/, ""), secret: d.s, projects, id: null, name: store.slug(d.m || "hote"), created: new Date().toISOString() };
+  const rec = { role: "guest", url: d.u.replace(/\/+$/, ""), secret: d.s, sealed: d.sealed, projects, id: null, name: store.slug(d.m || "hote"), created: new Date().toISOString() };
   c.peers.push(rec);
   saveConfig(c);
   return rec;
@@ -84,6 +87,19 @@ export function remove(name) {
 
 const sign = (secret, ts, body) => crypto.createHmac("sha256", secret).update(`${ts}.${body}`).digest("base64url");
 const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+// AES-256-GCM, avec une clé tirée du secret : lisible seulement par les deux machines, même sur un réseau partagé.
+const keyOf = (rec) => Buffer.from(crypto.hkdfSync("sha256", rec.secret, "", "drah-link", 32));
+function seal(rec, text) {
+  if (!rec.sealed) return text;
+  const iv = crypto.randomBytes(12), c = crypto.createCipheriv("aes-256-gcm", keyOf(rec), iv);
+  return Buffer.concat([iv, c.update(text, "utf8"), c.final(), c.getAuthTag()]).toString("base64");
+}
+function unseal(rec, text) {
+  if (!rec.sealed) return text;
+  const b = Buffer.from(text, "base64"), d = crypto.createDecipheriv("aes-256-gcm", keyOf(rec), b.subarray(0, 12));
+  d.setAuthTag(b.subarray(-16));
+  return Buffer.concat([d.update(b.subarray(12, -16)), d.final()]).toString("utf8");
+}
 const fresh = (ts) => Math.abs(Date.now() - Number(ts)) < SKEW_MS;
 
 // ---------- Ce qu'une machine envoie à l'autre ----------
@@ -97,7 +113,7 @@ function seedIds() {
 }
 
 const clip = (s, n) => String(s ?? "").slice(0, n);
-const name = (s) => clip(s, 80);
+const name = (s) => clip(s, 80), num = (v) => Math.max(0, Number(v) || 0);
 // « user » d'une machine devient « user@machine » chez l'autre ; le sien redevient « user ».
 const outUser = (n, me) => (n === "user" ? `user@${me}` : n);
 const inUser = (n, me, peer) => (n === `user@${me}` ? "user" : n === "user" ? `user@${peer}` : n); // « user » nu = l'humain du pair, jamais le nôtre
@@ -106,7 +122,12 @@ const RESERVED = new Set(["user", "all", "tous", "moi", store.SYSTEM, store.REVI
 const cleanTask = (t) => ({
   id: t.id, title: clip(t.title, 500), details: clip(t.details, 20_000), assignee: name(t.assignee), created_by: name(t.created_by),
   status: store.TASK_STATUSES.includes(t.status) ? t.status : "todo", depends_on: [].concat(t.depends_on || []).filter(Number.isInteger).slice(0, 50),
-  contract: t.contract ? store.slug(t.contract) : null, created: clip(t.created, 40), updated: clip(t.updated, 40),
+  contract: t.contract ? store.slug(t.contract) : null, ...(Array.isArray(t.with) ? { with: t.with.slice(0, 8).map(name) } : {}), ...Object.fromEntries(["part_of", "plan", "plan_of", "check_of"].filter((k) => Number.isInteger(t[k])).map((k) => [k, t[k]])),
+  ...(Number.isInteger(t.check?.id) ? { check: { id: t.check.id, who: name(t.check.who), round: Number(t.check.round) || 1, at: clip(t.check.at, 40), on: !!t.check.on, ...(t.check.ok ? { ok: true } : {}), said: clip(t.check.said, 2000) } } : {}), created: clip(t.created, 40), updated: clip(t.updated, 40),
+  // Où en est la tâche, ce qu'elle a coûté et comment elle a été vérifiée : pour l'affichage. La commande qui vérifie, elle, se règle sur chaque machine.
+  ...(t.split === true ? { split: true } : {}), ...(Number.isInteger(t.round) ? { round: t.round } : {}), ...(t.comment ? { comment: clip(t.comment, 2000) } : {}),
+  ...(t.spent ? { spent: Object.fromEntries(["turns", "read", "cached", "out", "ms", "cost"].map((k) => [k, num(t.spent[k])])) } : {}),
+  ...(t.proof ? { proof: { cmd: clip(t.proof.cmd, 200), ok: t.proof.ok === true, ms: num(t.proof.ms), at: clip(t.proof.at, 40) } } : {}),
 });
 
 function outbound(projects, { offset, since }) {
@@ -136,7 +157,7 @@ function outbound(projects, { offset, since }) {
     ...(m.until ? { until: m.until } : {}), ...(m.wake ? { wake: m.wake.map((w) => outUser(w, me)) } : {}), ...(m.about ? { about: m.about } : {}), ...pack(m),
   }));
   const agents = store.agents().filter((a) => !a.remote && projects.includes(a.project)).map((a) => ({
-    name: a.name, project: a.project, role: a.role || "", stack: a.stack || "", status: a.status, now: a.now || "", engine: a.engine || "claude", lead: !!a.lead,
+    name: a.name, project: a.project, role: a.role || "", job: a.job || "", stack: a.stack || "", status: a.status, now: a.now || "", engine: a.engine || "claude", lead: !!a.lead,
     label: a.label || "", color: a.color || "", look: a.look || "",
   }));
   const tasks = [], notes = [];
@@ -165,7 +186,7 @@ function ingest(peer, projects, ev) {
     if (!ok(a.project) || RESERVED.has(n)) continue;
     const cur = store.agent(n);
     if (cur && !cur.remote) continue; // un agent local porte déjà ce nom
-    store.upsertAgent(n, { remote: peer, project: a.project, role: clip(a.role, 300), stack: clip(a.stack, 120), remoteStatus: clip(a.status, 20),
+    store.upsertAgent(n, { remote: peer, project: a.project, role: clip(a.role, 300), job: /^[a-z]{1,20}$/.test(a.job) ? a.job : "", stack: clip(a.stack, 120), remoteStatus: clip(a.status, 20),
       now: clip(a.now, 200), engine: clip(a.engine, 20), lead: !!a.lead, label: clip(a.label, 40), color: /^\d{1,3}$/.test(a.color) ? a.color : "", look: /^[a-z0-9-]{0,60}$/.test(a.look) ? a.look : "", hosted: false, remoteSeen: Date.now(), stateSince: Date.now() });
   }
   for (const m of (ev.msgs || []).slice(0, 2000)) {
@@ -181,7 +202,7 @@ function ingest(peer, projects, ev) {
       ...(m.btw ? { btw: true } : {}), ...(Array.isArray(m.quiet) ? { quiet: m.quiet.slice(0, 50).map((q) => inUser(name(q), me, peer)) } : {}),
       ...(m.on ? { on: ridToLocal.get(m.on) || m.on } : {}), ...(m.off ? { off: true } : {}), ...(m.advice ? { advice: true } : {}), ...(Number.isInteger(m.choice) ? { choice: m.choice } : {}),
       ...(m.until ? { until: clip(m.until, 40) } : {}), ...(Array.isArray(m.wake) ? { wake: m.wake.slice(0, 50).map((w) => inUser(name(w), me, peer)) } : {}), ...(files.length ? { files } : {}),
-      ...(Number(m.about?.task) ? { about: { task: Number(m.about.task), ...(Number(m.about.after) ? { after: Number(m.about.after) } : {}) } } : m.about?.note ? { about: { note: store.slug(clip(m.about.note, 80)), v: Number(m.about.v) || 1 } } : {}),
+      ...(Number(m.about?.task) ? { about: { task: Number(m.about.task), ...(Number(m.about.after) ? { after: Number(m.about.after) } : {}), ...(m.about.whole === true ? { whole: true } : {}), ...(m.about.nudge === true ? { nudge: true } : {}) } } : m.about?.note ? { about: { note: store.slug(clip(m.about.note, 80)), v: Number(m.about.v) || 1 } } : {}),
     });
     ridToLocal.set(m.rid, msg.id); localToRid.set(msg.id, m.rid);
   }
@@ -204,7 +225,8 @@ function ingest(peer, projects, ev) {
 // ---------- Côté hôte : le port ouvert ----------
 
 const live = new Map(); // secret → { ok, at, error }
-export const status = () => config().peers.map((p) => ({ name: p.name, role: p.role, projects: p.projects, url: p.url || null, ...live.get(p.secret) }));
+export const status = () => config().peers.map((p) => { const l = live.get(p.secret), late = p.role === "host" && l && Date.now() - l.at > 30_000; // l'invité vient à nous : sans nouvelles de lui, il est éteint ou hors réseau
+  return { id: p.secret.slice(0, 8), name: p.name, role: p.role, projects: p.projects, url: p.url || null, ...l, ...(late ? { ok: false } : {}), ...(p.role === "host" && down ? { ok: false, error: down } : {}) }; });
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -225,29 +247,30 @@ async function handle(req, res) {
   const c = config();
   const rec = c.peers.find((p) => p.role === "host" && same(sign(p.secret, ts, raw), sig));
   if (!rec) return deny(401, "signature");
-  const body = JSON.parse(raw);
+  const body = JSON.parse(unseal(rec, raw));
   if (!body.machine?.id) return deny(400, "machine");
   if (rec.id && rec.id !== body.machine.id) return deny(403, tr("this code belongs to another machine"));
   if (!rec.id) { rec.id = body.machine.id; rec.name = store.slug(body.machine.name || "invite"); saveConfig(c); }
   ingest(rec.name, rec.projects, body.events || {});
   const out = outbound(rec.projects, { offset: body.ack ?? null, since: body.since });
   live.set(rec.secret, { ok: true, at: Date.now() });
-  const reply = JSON.stringify({ machine: machine(), next: out.offset, since: out.since, events: out.events });
+  const reply = seal(rec, JSON.stringify({ machine: machine(), next: out.offset, since: out.since, events: out.events }));
   const rts = String(Date.now());
   res.writeHead(200, { "content-type": "application/json", "x-bridge-ts": rts, "x-bridge-sig": sign(rec.secret, rts, reply) });
   res.end(reply);
 }
 
-let server = null;
+let server = null, down = ""; // down : pourquoi le port n'est pas ouvert
 function ensureServer() {
   const l = config().listen;
   const key = l ? `${l.host}:${l.port}` : null;
   if ((server?.key ?? null) === key) return;
   if (server) { server.close(); server = null; }
+  down = "";
   if (!l) return;
   const srv = http.createServer((req, res) => handle(req, res).catch(() => { try { res.writeHead(400); res.end(); } catch { /* déjà répondu */ } }));
   srv.key = key;
-  srv.on("error", (e) => console.log(new Date().toISOString(), `[relay] port ${key} unavailable: ${e.message}`));
+  srv.on("error", (e) => { down = e.code === "EADDRINUSE" ? tr("port {0} is already used by another program", l.port) : e.message; console.log(new Date().toISOString(), `[relay] port ${key} unavailable: ${e.message}`); });
   srv.listen(l.port, l.host);
   server = srv;
 }
@@ -259,7 +282,7 @@ async function exchange(rec) {
   const st = readJ(STATE, {});
   const cur = st[rec.secret] || { out: store.readFrom(0).offset, ack: null, sent: {}, pulled: {} };
   const mine = outbound(rec.projects, { offset: cur.out, since: cur.sent });
-  const body = JSON.stringify({ machine: machine(), ack: cur.ack, since: cur.pulled, events: mine.events });
+  const body = seal(rec, JSON.stringify({ machine: machine(), ack: cur.ack, since: cur.pulled, events: mine.events }));
   const ts = String(Date.now());
   const r = await fetch(`${rec.url}/peer/sync`, { method: "POST", body, signal: AbortSignal.timeout(10_000),
     headers: { "content-type": "application/json", "x-bridge-ts": ts, "x-bridge-sig": sign(rec.secret, ts, body) } });
@@ -267,7 +290,7 @@ async function exchange(rec) {
   if (!r.ok) { let e = ""; try { e = JSON.parse(text).error; } catch { /* pas du JSON */ } throw new Error(`${r.status} ${e || ""}`.trim()); }
   const rts = r.headers.get("x-bridge-ts");
   if (!fresh(rts) || !same(sign(rec.secret, rts, text), r.headers.get("x-bridge-sig"))) throw new Error(tr("unsigned answer"));
-  const reply = JSON.parse(text);
+  const reply = JSON.parse(unseal(rec, text));
   const got = ingest(rec.name, rec.projects, reply.events || {});
   const max = (a, b) => ((a || "") > (b || "") ? a : b);
   st[rec.secret] = { out: mine.offset, ack: reply.next, sent: mine.since, pulled: { tasks: max(cur.pulled.tasks, got.tasks), notes: max(cur.pulled.notes, got.notes) } };

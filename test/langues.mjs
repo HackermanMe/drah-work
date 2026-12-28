@@ -19,7 +19,7 @@ if (fs.existsSync(TS)) {
   const marks = (s) => [...new Set(s.match(/\{\d\}/g))].sort().join();
   const FRENCH = /[éèêàùçôîâûœÉÈÀÇ«»]/;
   // Français voulu dans le code : la typographie, les commandes Telegram et les mots que d'anciennes versions ont enregistrés.
-  const WANTED = new Set(["« ", " »", "à", "arrêter", "tâches", "taches", "équipe", "Français"]);
+  const WANTED = new Set(["« ", " »", "à", "arrêter", "tâches", "taches", "équipe", "Français", "Ablodé !"]);
 
   for (const [name, dirs, file] of [["moteur", ["src", "bin"], "src/fr.js"], ["interface", ["ui/src"], "ui/src/lib/fr.ts"]]) {
     const FR = dict(file), keys = new Set(), strings = new Set(), left = [];

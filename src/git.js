@@ -3,37 +3,103 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { DIR as HOME } from "./home.js";
+import { DIR as HOME, isCopy } from "./home.js";
 
 const DIR = path.join(HOME, "snapshots");
 const OBJECTS = path.join(DIR, "objects");
 const EMPTY = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"; // arbre vide de git : dépôt sans aucun commit
 // Secrets : jamais copiés ni montrés à un relecteur, même s'ils ne sont pas ignorés par git.
-const SECRETS = [".env", ".env.local", ".env.*.local", "*.pem", "*.key", "id_rsa", "id_ed25519"].map((g) => `:(exclude,glob)**/${g}`);
+export const SECRETS = [".env", ".env.local", ".env.*.local", "*.pem", "*.key", "id_rsa", "id_ed25519",
+  ".agents/mcp_config.json", ".gemini/settings.json"].map((g) => `:(exclude,glob)**/${g}`); // et les réglages où Drah Work écrit le nom de l'agent
 
-const git = (cwd, args, env = {}) => {
-  const r = spawnSync("git", ["-c", "core.quotepath=off", "-c", "core.safecrlf=false", ...args], { cwd, env: { ...process.env, ...env }, encoding: "utf8", timeout: 15_000, maxBuffer: 64e6, windowsHide: true });
-  return r.status === 0 ? r.stdout : null;
+const run = (cwd, args, env = {}, more = {}) => spawnSync("git", ["-c", "core.quotepath=off", "-c", "core.safecrlf=false", ...args], { cwd, env: { ...process.env, ...env }, encoding: "utf8", timeout: 15_000, maxBuffer: 64e6, windowsHide: true, ...more });
+export const git = (cwd, args, env = {}, timeout = 15_000, input) => { const r = run(cwd, args, env, { timeout, input }); return r.status === 0 ? r.stdout : null; };
+export const treeOf = (cwd, commit = "HEAD") => git(cwd, ["rev-parse", "-q", "--verify", `${commit}^{tree}`])?.trim() || null;
+
+// Une fin de tâche prend plusieurs photos à la suite : où git range ses fichiers ne se redemande pas à chaque fois (deux processus de moins par photo).
+const repos = new Map(); // dossier → { at, r }, dix secondes. Un refus n'est jamais retenu : le dossier peut être suivi juste après.
+function repo(cwd) {
+  const k = repos.get(cwd);
+  if (k && Date.now() - k.at < 10_000) return k.r;
+  const r = locate(cwd);
+  if (r) repos.set(cwd, { at: Date.now(), r }); else repos.delete(cwd);
+  return r;
+}
+function locate(cwd) {
+  const out = git(cwd, ["rev-parse", "--show-toplevel", "--show-prefix", "--git-path", "index", "--git-path", "objects"]);
+  if (!out || git(cwd, ["check-ignore", "-q", "."]) !== null) return null; // hors dépôt, ou dossier ignoré par le dépôt parent
+  const [top, sub, index, objects] = out.split(/\r?\n/);
+  return { top: path.resolve(top), sub: sub.replace(/\/$/, ""), index: path.resolve(cwd, index), env: { GIT_OBJECT_DIRECTORY: OBJECTS, GIT_ALTERNATE_OBJECT_DIRECTORIES: path.resolve(cwd, objects) } };
+}
+// { top: la racine du dépôt, sub: ce dossier-ci dedans, vide si c'est la racine }, ou null.
+export const placeOf = (cwd) => { const r = repo(cwd); return r && { top: r.top, sub: r.sub }; };
+export const topOf = (cwd) => repo(cwd)?.top || null;
+// Index à part, le temps d'un calcul : celui de l'utilisateur ne bouge pas.
+const aside = (env, fn) => {
+  const index = path.join(DIR, `${process.pid}-${Math.random().toString(36).slice(2)}.index`);
+  try { return fn({ ...env, GIT_INDEX_FILE: index }, index); } finally { fs.rmSync(index, { force: true }); fs.rmSync(`${index}.lock`, { force: true }); }
 };
 
-function repo(cwd) {
-  const out = git(cwd, ["rev-parse", "--git-path", "index", "--git-path", "objects"]);
-  if (!out || git(cwd, ["check-ignore", "-q", "."]) !== null) return null; // hors dépôt, ou dossier ignoré par le dépôt parent
-  const [index, objects] = out.trim().split(/\r?\n/).map((p) => path.resolve(cwd, p));
-  return { index, env: { GIT_OBJECT_DIRECTORY: OBJECTS, GIT_ALTERNATE_OBJECT_DIRECTORIES: objects } };
-}
-
-// Identifiant de l'état actuel du dossier, ou null s'il n'est pas suivi par git.
+// Identifiant de l'état actuel du dossier, ou null s'il n'est pas suivi par git. Une copie est toute à son agent : elle est prise en entier.
 export function snapshot(cwd, r = cwd && fs.existsSync(cwd) ? repo(cwd) : null) {
   if (!r) return null;
   fs.mkdirSync(OBJECTS, { recursive: true });
-  const index = path.join(DIR, `${process.pid}-${Math.random().toString(36).slice(2)}.index`);
-  try {
+  return aside(r.env, (env, index) => {
     if (fs.existsSync(r.index)) fs.copyFileSync(r.index, index); // dates déjà connues : seuls les fichiers modifiés sont relus
-    const env = { ...r.env, GIT_INDEX_FILE: index };
-    if (git(cwd, ["add", "-A", "--", ".", ...SECRETS], env) === null) return null;
+    if (git(isCopy(r.top) ? r.top : cwd, ["add", "-A", "--", ".", ...SECRETS], env) === null) return null;
     return git(cwd, ["write-tree"], env)?.trim() || null;
-  } finally { fs.rmSync(index, { force: true }); fs.rmSync(`${index}.lock`, { force: true }); }
+  });
+}
+// Photo « from » où seul le dossier « sub » vient de « to » : ce qui a bougé ailleurs dans le même dépôt est à d'autres.
+export const graft = (cwd, from, to, sub) => aside({ ...repo(cwd)?.env, GIT_LITERAL_PATHSPECS: "1" }, (env) =>
+  git(cwd, ["read-tree", from], env) !== null && git(cwd, ["reset", "-q", to, "--", sub], env) !== null ? git(cwd, ["write-tree"], env)?.trim() || null : null);
+
+// Fusion de deux photos parties d'un état commun : { tree, clash } — clash : fichiers changés des deux côtés au même endroit, avec les marques de git dedans.
+export function merge(cwd, base, ours, theirs) {
+  const r = repo(cwd), who = { GIT_AUTHOR_NAME: "drah", GIT_AUTHOR_EMAIL: "drah@localhost", GIT_COMMITTER_NAME: "drah", GIT_COMMITTER_EMAIL: "drah@localhost" };
+  if (!r) return null;
+  const env = { ...r.env, ...who }, mix = (...args) => {
+    const m = run(cwd, ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ...args], env);
+    if (m.status !== 0 && m.status !== 1) return null;
+    const [tree, ...clash] = m.stdout.split("\0").filter(Boolean);
+    return tree ? { tree, clash: [...new Set(clash)] } : null;
+  };
+  const quick = mix(`--merge-base=${base}`, ours, theirs); // git 2.45 et plus : un seul appel, à même les photos
+  if (quick) return quick;
+  const start = known(cwd, env, base) ? base : treeOf(cwd);
+  const commit = (tree, ...parent) => git(cwd, ["commit-tree", tree, "-m", "drah", ...parent.flatMap((p) => ["-p", p])], env)?.trim(); // rangés avec les photos, hors du dépôt
+  const root = start && commit(start), a = root && commit(ours, root), b = root && commit(theirs, root);
+  return a && b ? mix(a, b) : null;
+}
+
+// Fait passer un dossier d'une photo à une autre : seuls les fichiers qui diffèrent sont écrits. Rend leur liste, ou null.
+export function put(cwd, from, to) {
+  const r = repo(cwd), out = r && git(cwd, ["diff-tree", "-r", "-z", "--no-renames", "--name-status", from, to], r.env);
+  if (typeof out !== "string") return null;
+  const cells = out.split("\0").filter(Boolean), gone = [], fresh = [];
+  for (let i = 0; i < cells.length; i += 2) (cells[i] === "D" ? gone : fresh).push(cells[i + 1]);
+  return aside(r.env, (env) => {
+    if (fresh.length && (git(cwd, ["read-tree", to], env) === null || run(cwd, ["-c", "core.longpaths=true", "checkout-index", "-f", "-z", "--stdin"], env, { input: `${fresh.join("\0")}\0`, timeout: 60_000 }).status !== 0)) return null;
+    for (const f of gone) fs.rmSync(path.join(cwd, f), { force: true });
+    return [...fresh, ...gone];
+  });
+}
+
+// Des photos deviennent des commits, au nom de l'utilisateur, posés les uns sur les autres à partir d'un des siens : [{ tree, message }]. Rien n'y mène
+// encore : une branche le fera. Tout est préparé à côté, puis rangé dans son dépôt d'un coup. Rend le dernier, ou null.
+const NOBODY = { GIT_AUTHOR_NAME: "Drah Work", GIT_AUTHOR_EMAIL: "drah@localhost", GIT_COMMITTER_NAME: "Drah Work", GIT_COMMITTER_EMAIL: "drah@localhost" }; // git ne connaît pas l'utilisateur
+export function commits(cwd, onto, list) {
+  const r = repo(cwd), make = (c, parent, who) => run(cwd, ["commit-tree", c.tree, "-p", parent, "-F", "-"], { ...r.env, ...who }, { input: c.message });
+  let tip = onto;
+  for (const c of r ? list : []) {
+    let out = make(c, tip);
+    if (out.status !== 0) out = make(c, tip, NOBODY);
+    if (out.status !== 0) return null;
+    tip = out.stdout.trim();
+  }
+  if (tip === onto) return r && tip;
+  const pack = run(cwd, ["pack-objects", "--revs", "--stdout", "-q"], r.env, { input: Buffer.from(`${tip}\n^${onto}\n`), encoding: "buffer", timeout: 60_000 });
+  return pack.status === 0 && run(cwd, ["unpack-objects", "-q"], {}, { input: pack.stdout, timeout: 60_000 }).status === 0 ? tip : null;
 }
 
 const known = (cwd, env, tree) => !!tree && git(cwd, ["cat-file", "-e", `${tree}^{tree}`], env) !== null;
@@ -48,7 +114,7 @@ export function diff(cwd, from, to) {
   if (!b) return null;
   const compare = (a) => git(cwd, ["-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--relative", "-M", a, b, "--", ".", ...SECRETS], r.env);
   let since = "task", out = from ? compare(from) : null; // null : pas de photo de départ, ou effacée depuis
-  if (out === null) { since = "commit"; out = compare(git(cwd, ["rev-parse", "-q", "--verify", "HEAD^{tree}"])?.trim() || EMPTY); }
+  if (out === null) { since = "commit"; out = compare(treeOf(cwd) || EMPTY); }
   if (out === null) return null;
   const files = out.split(/^(?=diff --git )/m).filter(Boolean).map((part) => {
     const at = part.indexOf("\n@@"), head = at < 0 ? part : part.slice(0, at), body = at < 0 ? "" : part.slice(at + 1);

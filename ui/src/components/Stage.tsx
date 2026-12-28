@@ -5,6 +5,7 @@ import { hooks, useStore, type Message, type Note, type Task } from "@/lib/api";
 import { displayName, plain } from "@/lib/util";
 import { useUi } from "@/lib/ui";
 import { Office, type Scene, type Zone } from "@/office/engine";
+import { FETES, feteNow } from "@/office/fetes";
 import { sceneOf } from "@/office/scene";
 import { Tip } from "./shared";
 import { tr } from "@/lib/i18n";
@@ -12,8 +13,8 @@ import { tr } from "@/lib/i18n";
 export interface Say { text: string; n: number }
 const ZONES: Record<Zone["id"], { label: string; keys?: string }> = { ascenseur: { label: tr("Take the elevator"), keys: "I" }, tableau: { label: tr("Task board"), keys: "Alt 2" }, contrat: { label: tr("Project contracts"), keys: "Alt 3" }, chef: { label: tr("Your desk: what's waiting for you") } };
 
-export function Stage({ scene, height, says, puffs, onActor, onZone, onDropOn, onReady, onEmpty, names = true, className }: {
-  scene: Scene; height: number; says?: Record<string, Say>; puffs?: { id: number; who: string; emoji: string }[]; names?: boolean; className?: string;
+export function Stage({ scene, height, says, puffs, onActor, onZone, onDropOn, onReady, onEmpty, names = true, label, className }: {
+  scene: Scene; height: number; says?: Record<string, Say>; puffs?: { id: number; who: string; emoji: string }[]; names?: boolean; label?: string; className?: string;
   onActor?: (id: string, el: HTMLElement) => void; onZone?: (id: Zone["id"]) => void; onDropOn?: (id: string, data: DataTransfer) => void; onReady?: (o: Office | null) => void; onEmpty?: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), layer = useRef<HTMLDivElement>(null);
@@ -100,6 +101,7 @@ export function Stage({ scene, height, says, puffs, onActor, onZone, onDropOn, o
           );
         })}
       </div>
+      {label && height > 120 && <p className="pointer-events-none absolute top-1.5 left-1.5 rounded-md bg-[#17121f]/85 px-2 py-0.5 text-[12px] font-semibold text-white">{label}</p>}
     </div>
   );
 }
@@ -107,7 +109,9 @@ export function Stage({ scene, height, says, puffs, onActor, onZone, onDropOn, o
 // Étage d'un projet réel : ce qui se passe dans la discussion se joue à l'écran.
 export function LiveStage({ project, tasks, notes, ...p }: { project: string | null; tasks: Task[]; notes: Note[] } & Omit<Parameters<typeof Stage>[0], "scene" | "says" | "puffs">) {
   const hub = useStore((s) => s.hub), talk = useStore((s) => (s.project === project ? s.talk : undefined));
-  const scene = useMemo(() => sceneOf(hub, project, tasks, notes, talk), [hub, project, tasks, notes, talk]);
+  const fete = useUi((u) => u.fete), scene = useMemo(() => ({ ...sceneOf(hub, project, tasks, notes, talk), fete }), [hub, project, tasks, notes, talk, fete]);
+  const named = () => { const id = feteNow(fete); return id && FETES[id].title(); }, [label, setLabel] = useState(named);
+  useEffect(() => { const look = () => setLabel(named()), t = setInterval(look, 1000); look(); return () => clearInterval(t); }, [fete]); // eslint-disable-line react-hooks/exhaustive-deps -- minuit peut passer pendant que la page est ouverte
   const office = useRef<Office | null>(null), n = useRef(0);
   const [says, setSays] = useState<Record<string, Say>>({}), [puffs, setPuffs] = useState<{ id: number; who: string; emoji: string }[]>([]);
   useEffect(() => {
@@ -137,6 +141,6 @@ export function LiveStage({ project, tasks, notes, ...p }: { project: string | n
   // Étage plus large que l'écran : on arrive là où il se passe quelque chose, puis on suit qui t'attend.
   const first = useRef(true), waiting = scene.actors.find((a) => a.waiting)?.id, star = waiting ?? scene.actors.find((a) => a.status === "travail")?.id;
   useEffect(() => { if (first.current && star) office.current?.look(star, true); else if (waiting) office.current?.follow(waiting); first.current = false; }, [waiting]); // eslint-disable-line react-hooks/exhaustive-deps -- à l'arrivée, puis à chaque nouvelle demande
-  return <Stage {...p} scene={scene} says={says} puffs={puffs} onReady={(o) => { office.current = o; p.onReady?.(o); }} />;
+  return <Stage {...p} label={label} scene={scene} says={says} puffs={puffs} onReady={(o) => { office.current = o; p.onReady?.(o); }} />;
 }
 

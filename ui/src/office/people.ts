@@ -62,6 +62,8 @@ const HEAD = {
   ],
 };
 type View = keyof typeof HEAD;
+// Tenue d'un jour de fête, posée par-dessus la coiffure.
+export interface Hat { front: Layer[]; side: Layer[]; back: Layer[]; pal?: Palette }
 
 /* Coiffures : cadre de 16 × 17 posé en (2, 3), la tête commence à la colonne 2 et à la ligne 5. */
 const NONE: string[] = [];
@@ -148,6 +150,8 @@ const ARMS = {
   clip: [{ x: 3, y: 20, rows: ["Cc", "Cc", "Cc", "CcSS"] }, { x: 7, y: 19, rows: ["..KK..", "WWWWWW", "WggggW", "WWWWWW", "WgggWW", "WWWWWW"] }, { x: 14, y: 20, rows: [".cC", ".cC", "cCC", "SSc"] }],
 };
 
+const BOTH_UP: Layer[] = [{ x: 2, y: 12, rows: ["SS.", "SS.", "cC.", "cC.", "cC.", "cCc", "cCc", ".Cc", ".Cc"] }, ...ARMS.up.slice(1)];
+
 /* Corps de profil, vers la droite. */
 const SIDE = {
   pull: ["..CCsCC.", ".CCCCCCC", ".CLCCCCC", ".CLCCCCC", ".CCCCCCC", ".CCCCCCC", "..cccccc"],
@@ -162,7 +166,7 @@ const WALK: { legs: string[]; arm: Layer; dy: number }[] = [
   { dy: -1, legs: ["...PPPPPP...", "...PPPPPP...", "...ppPPP....", "....PPPP....", "...BBPPP....", "....BBBBB..."], arm: { x: 9, y: 20, rows: ["cC", "cC", "cC", "cC", "SS"] } },
 ];
 
-export type Pose = "stand" | "blink" | "talk" | "type1" | "type2" | "wave" | "mug" | "sip" | "clip" | "sleep" | "back" | "write" | "side" | "sideTalk" | "walk0" | "walk1" | "walk2" | "walk3";
+export type Pose = "stand" | "blink" | "talk" | "type1" | "type2" | "wave" | "mug" | "sip" | "clip" | "sleep" | "back" | "write" | "side" | "sideTalk" | "cheer" | "hold" | "toast" | "scared" | "sideHold" | "wing1" | "wing2" | "walk0" | "walk1" | "walk2" | "walk3";
 
 function paint(look: Look, hue: number, role: Role): Palette {
   const skin = SKIN[look.skin], hair = TONE[look.tone];
@@ -173,18 +177,21 @@ function paint(look: Look, hue: number, role: Role): Palette {
     C: cloth, c: dark(cloth, 0.32), L: mix(cloth, [255, 255, 255], 0.35), A: role === "reviewer" ? oklch(0.62, 0.16, hue) : mix(cloth, [255, 255, 255], 0.2),
     W: rgb("#f7f4ee"), K: rgb("#2a2536"), w: mix(skin, [255, 255, 255], 0.72), P: role === "reviewer" ? rgb("#4a5068") : rgb("#3c4566"), p: rgb("#2c3350"), B: rgb("#2a2230"),
     n: rgb("#ffffff"),
+    // Chapeaux et costumes des fêtes
+    "0": rgb("#8a5c40"), "1": rgb("#d8383f"), "2": rgb("#a5262f"), "3": rgb("#fffdf6"), "4": rgb("#5a478f"), "5": rgb("#3b2d68"), "6": rgb("#f08a2c"), "7": rgb("#ffd45e"), "8": rgb("#c9d3ea"), G: rgb("#3d9b5c"), D: rgb("#2c7444"), q: rgb("#ff6f9c"),
   };
 }
 
 // Dessine un personnage dans une pose. Les images sont gardées : une pose n'est calculée qu'une fois.
-export function person(name: string, hue: number, set: Partial<Look> = {}, role?: Role) {
-  const l = look(name, set), pal = paint(l, hue, role), cache = new Map<Pose, Sprite>();
+export function person(name: string, hue: number, set: Partial<Look> = {}, role?: Role, hat?: Hat) {
+  const l = look(name, set), pal: Palette = { ...paint(l, hue, role), ...hat?.pal }, cache = new Map<Pose, Sprite>();
   const outfit = role === "reviewer" ? "veste" : l.outfit;
   const head = (view: View, dy = 0, dx = 0): Layer[] => [
     { rows: HEAD[view], x: 4 + dx, y: 8 + dy },
     ...(EXTRAS[l.extra][view].filter(() => l.extra === "moustache")).map((e) => ({ ...e, x: e.x + dx, y: e.y + dy })),
     { rows: STYLE[l.hair][view] || NONE, x: 2 + dx, y: 3 + dy },
     ...(EXTRAS[l.extra][view].filter(() => l.extra !== "moustache")).map((e) => ({ ...e, x: e.x + dx, y: e.y + dy })),
+    ...(hat?.[view] ?? []).map((e) => ({ ...e, x: e.x + dx, y: e.y + dy })),
   ];
   const lead: Layer[] = role === "lead" ? [{ x: 7, y: 19, rows: ["AAAAAA", ".AAAA.", "..AA..", "..A..."].map((r) => r.replace(/A/g, "Y")) }] : [];
   pal.Y = rgb("#ffcf4a");
@@ -201,6 +208,13 @@ export function person(name: string, hue: number, set: Partial<Look> = {}, role?
       case "type1": return front(ARMS.type1);
       case "type2": return front(ARMS.type2, 0);
       case "wave": return front(ARMS.up);
+      case "cheer": return front(BOTH_UP);
+      case "scared": return [...front(BOTH_UP), { x: 6, y: 13, rows: ["WW....WW", "WE....EW", "WW....WW"] }, { x: 8, y: 17, rows: ["mmmm", "mmmm"] }];
+      case "hold": return front([{ x: 3, y: 20, rows: ["Cc", "Cc", "Cc", "CcSS"] }, { x: 14, y: 20, rows: [".cC", ".cC", "cCC", "SSc"] }]);
+      case "toast": return [...front(ARMS.up), { x: 16, y: 7, rows: ["777", "777", ".8.", "888"] }];
+      case "wing1": return front([{ x: 0, y: 18, rows: [".CCc", "CCc.", "Cc..", ".SS."] }, { x: 16, y: 18, rows: ["cCC.", ".cCC", "..cC", ".SS."] }]);
+      case "wing2": return front([{ x: 1, y: 20, rows: [".Cc", "CCc", "Cc.", ".SS"] }, { x: 16, y: 20, rows: ["cC.", "cCC", ".cC", "SS."] }]);
+      case "sideHold": return [{ rows: ["...PPPPPP...", "...PPPPPP...", "....PPPP....", "....PPPP....", "....BBBB....", "....BBBBB..."], x: 4, y: 26 }, { rows: SIDE[outfit], x: 6, y: 19 }, { x: 9, y: 20, rows: ["cC....", "cCCc..", ".cCCSS"] }, ...head("side")];
       case "mug": return front(ARMS.mug);
       case "sip": return [...front([]), closed, ...ARMS.sip];
       case "clip": return front(ARMS.clip);

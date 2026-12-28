@@ -8,7 +8,7 @@ import { CLAUDE_DIR, samePath } from "../src/home.js";
 import * as store from "../src/store.js";
 import * as scope from "../src/scope.js";
 import * as startup from "../src/autostart.js";
-import { ENGINES, installed, unlink } from "../src/engines.js";
+import { allEngines, installed, unlink } from "../src/engines.js";
 import { shareRules } from "../src/rules.js";
 import * as peers from "../src/peers.js";
 import { config as telegramConfig } from "../src/telegram.js";
@@ -97,9 +97,9 @@ function openBrowser(url) {
 }
 
 async function running() {
-  const { ensureDaemon, HUB_URL } = await import("../src/client.js");
+  const { ensureDaemon, codeMark, HUB_URL } = await import("../src/client.js");
   prepare();
-  if (await ensureDaemon()) return HUB_URL;
+  if (await ensureDaemon({ code: codeMark() })) return HUB_URL;
   console.error(tr("✗ The engine isn't answering. See {0}", path.join(store.DIR, "logs", "hub.log")));
   process.exit(1);
 }
@@ -141,10 +141,10 @@ function launch(args) {
 const nameHere = () => store.agents().find((a) => a.cwd && samePath(a.cwd, process.cwd()))?.name;
 
 async function doctor() {
-  const { VERSION, ping } = await import("../src/client.js");
+  const { VERSION, ping, codeMark } = await import("../src/client.js");
   const ok = (b, msg, fix) => console.log(`${b ? "✓" : "✗"} ${msg}${!b && fix ? `\n    → ${fix}` : ""}`);
-  const here = ENGINES.filter((e) => installed(e.id)), v = installed("claude") ? claude(["--version"]) : {};
-  ok(here.length, tr("To put your agents to work: {0}", here.map((e) => (e.id === "claude" && v.stdout ? `Claude Code ${v.stdout.trim().split(" ")[0]}` : e.label)).join(", ") || tr("nothing installed")), tr("install Claude Code (https://claude.com/claude-code), Codex or Antigravity"));
+  const here = allEngines().filter((e) => installed(e.id)), v = installed("claude") ? claude(["--version"]) : {};
+  ok(here.length, tr("To put your agents to work: {0}", here.map((e) => (e.id === "claude" && v.stdout ? `Claude Code ${v.stdout.trim().split(" ")[0]}` : e.label)).join(", ") || tr("nothing installed")), tr("install one: Claude Code (https://claude.com/claude-code), Codex, Antigravity, GitHub Copilot, OpenCode… The interface gives the command for each"));
   ok(Number(process.versions.node.split(".")[0]) >= 20, `Node.js ${process.versions.node}`, tr("Node 20 or later is needed"));
   const config = scope.claudeConfig(), folders = members(), missing = folders.filter((d) => !scope.linked(d, config)), hooks = ourHooks();
   if (installed("claude")) {
@@ -154,7 +154,7 @@ async function doctor() {
   const tg = telegramConfig();
   console.log(`${tg.chatId ? "✓" : "·"} Telegram: ${tg.chatId ? tr("linked to @{0}", tg.bot) : tg.token ? tr("waiting for /start {0} on @{1}", tg.pairCode, tg.bot) : tr("not set up (drah telegram <token>)")}`);
   const d = await ping();
-  console.log(`${d ? "✓" : "·"} ${tr("Engine: {0}", d ? tr("running (v{0})", d.version) + (d.version === VERSION ? "" : tr(", instead of v{0}: run drah to restart it", VERSION)) : tr("stopped (“drah” starts it)"))}`);
+  console.log(`${d ? "✓" : "·"} ${tr("Engine: {0}", d ? tr("running (v{0})", d.version) + (d.version !== VERSION ? tr(", instead of v{0}: run drah to restart it", VERSION) : d.code !== codeMark() ? tr(", with the code from before the update: run drah to restart it") : "") : tr("stopped (“drah” starts it)"))}`);
   const agents = store.agents();
   console.log(tr("  {0} agent(s), {1} online, {2} project(s). Data: {3}", agents.length, agents.filter((a) => a.online).length, Object.keys(store.projects()).length, store.DIR));
   const logs = path.join(store.DIR, "logs");
@@ -193,7 +193,7 @@ async function telegram(args) {
   }
 }
 
-const HELP = tr("Drah Work: a shared office for your coding agents.\n\n  drah                      Open the web interface: launch and steer your agents without a terminal\n  drah start                Start the engine without opening the interface\n  drah stop                 Stop the engine (its agents are paused)\n  drah autostart [on|off]   Start the engine with Windows\n  drah claude [args…]       Run Claude Code in this folder, connected to the team (terminal session)\n  drah join <project>       Put this folder's agent in a project (created if needed)\n  drah leave                Take this folder's agent out of its project\n  drah send <agent|all> <message…>   Send a message in your name\n  drah log [n]              Latest messages\n  drah agents               List agents and projects\n  drah forget <agent>       Forget an agent (deleted folder, test…)\n  drah delete-project <project>      Delete a project (tasks, contracts, team lead); its agents stay\n  drah agents-md [--write]  Share CLAUDE.md and AGENTS.md between tools (preview without --write)\n  drah link offer <project> | join <code> | list | remove <machine>   Share a project with another machine\n  drah telegram [token|invite|remove <name>|mirror|off]   Hear from your agents and answer them on Telegram\n  drah doctor               Check the installation\n  drah setup                Redo the installation (done on its own the first time)\n  drah uninstall            Unlink Drah Work from Claude Code and your folders, before npm uninstall\n\nIn VS Code there is nothing to do: just open Claude Code in the folder.");
+const HELP = tr("Drah Work: a shared office for your coding agents.\n\n  drah                      Open the web interface: launch and steer your agents without a terminal\n  drah start                Start the engine without opening the interface\n  drah stop                 Stop the engine (its agents are paused)\n  drah autostart [on|off]   Start the engine with Windows\n  drah claude [args…]       Run Claude Code in this folder, connected to the team (terminal session)\n  drah join <project>       Put this folder's agent in a project (created if needed)\n  drah leave                Take this folder's agent out of its project\n  drah send <agent|all> <message…>   Send a message in your name\n  drah log [n]              Latest messages\n  drah agents               List agents and projects\n  drah forget <agent>       Forget an agent (deleted folder, test…)\n  drah delete-project <project>      Delete a project (tasks, contracts, team lead); its agents stay\n  drah agents-md [--write]  Share CLAUDE.md and AGENTS.md between tools (preview without --write)\n  drah link offer <project> | join <code> | list | remove <machine>   Share a project with another machine\n  drah telegram [token|invite|remove <name>|mirror|off]   Hear from your agents and answer them on Telegram\n  drah doctor               Check the installation\n  drah setup                Redo the installation (done on its own the first time)\n  drah uninstall            Unlink Drah Work from Claude Code and your folders, before npm uninstall\n\nIn VS Code with Claude Code there is nothing to do: just open it in the folder.");
 
 const [cmd, ...rest] = process.argv.slice(2);
 switch (cmd) {
@@ -226,7 +226,7 @@ switch (cmd) {
     const unknown = targets.filter((t) => !store.agent(t));
     if (!targets.length || unknown.length) { console.error(tr("Unknown agent: {0}. See “drah agents”.", unknown.join(", ") || to)); process.exit(1); }
     const m = store.send({ from: "user", to: targets, text: words.join(" "), project: proj });
-    console.log(tr("✓ Sent #{0} → {1}", m.id, targets.join(", ")));
+    console.log(tr("✓ Sent #{0} → {1}", store.refOf(m.id), targets.join(", ")));
     break;
   }
   case "log":
@@ -238,7 +238,7 @@ switch (cmd) {
       const m = all.filter((a) => a.project === p);
       if (!m.length && p === null) continue;
       console.log(p ? `\n▸ ${p}` : tr("\n▸ no project"));
-      for (const a of m) console.log(`  ${{ idle: "●", busy: "◐", disconnected: "✗", offline: "○" }[a.status]} ${a.name.padEnd(24)} ${store.statusText(a).slice(0, 30).padEnd(30)} ${a.cwd}`);
+      for (const a of m) console.log(`  ${{ idle: "●", busy: "◐", starting: "◐", paused: "◌", disconnected: "✗" }[a.status] || "○"} ${a.name.padEnd(24)} ${store.statusText(a).slice(0, 30).padEnd(30)} ${a.cwd}`);
     }
     break;
   }

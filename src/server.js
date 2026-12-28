@@ -1,6 +1,7 @@
 // Serveur MCP lancé par chaque session Claude Code : identité, messagerie, équipe, tâches, notes, push par channel.
 import fs from "node:fs";
 import path from "node:path";
+import { spawn } from "node:child_process";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -11,7 +12,9 @@ import { capture, localUrl } from "./show.js";
 import { detectStack, detectRole, projectSkills, globalSkills } from "./detect.js";
 import { ensureDaemon, call as hub, HUB_URL, VERSION } from "./client.js";
 import { watch, changes } from "./watch.js";
-import { language, tr, when } from "./i18n.js";
+import { tr, when } from "./i18n.js";
+import { rules } from "./teamwork.js";
+import { killTree } from "./home.js";
 
 // Le relecteur travaille dans le dossier d'un agent et peut lire sa configuration : il ne doit jamais parler à sa place.
 if (process.env.DRAH_REVIEWER === "1") process.exit(0);
@@ -58,7 +61,9 @@ const every = (ms, where, fn) => setInterval(async () => { try { await fn(); } c
 const me = () => store.agent(ME);
 const project = () => me()?.project || null;
 
-const describe = (a) => `- ${a.name} (${store.statusText(a)}): ${[a.stack, a.role].filter(Boolean).join(" — ") || "unknown profile"}\n  ${a.remote ? `machine: ${a.remote}` : `folder: ${a.cwd}`}`;
+// Le métier d'abord : c'est lui qui dit à qui confier un contrat ou une vérification.
+const profile = (a) => [a.job && `[${a.job === "tests" ? "tester" : a.job}]`, [a.stack, a.role].filter(Boolean).join(" — ") || "unknown profile"].filter(Boolean).join(" ");
+const describe = (a) => `- ${a.name} (${store.statusText(a)}): ${profile(a)}\n  ${a.remote ? `machine: ${a.remote}` : `folder: ${a.cwd}`}`;
 
 function rosterText() {
   const p = project();
@@ -82,38 +87,35 @@ Your open tasks:
 ${open.map((t) => `- #${t.id} [${t.status}] ${t.title}`).join("\n")}` : "";
 }
 
-const HOW = HOSTED
-  ? `Messages arrive as user turns starting with "[Drah Work]", even while you work.`
-  : CHANNELS
-    ? `Messages arrive as <channel source="drah"> events.`
-    : `Messages arrive as an "[Drah Work]" reminder or attached to the user's prompt.`;
+const HOW = CHANNELS ? `Messages arrive as <channel source="drah"> events.` : `Messages arrive as an "[Drah Work]" reminder or attached to the user's prompt.`;
 
-// Instructions courtes : elles sont injectées dans chaque session. Les règles détaillées sont dans drah_help.
+// Injecté dans chaque session, donc court. Un agent lancé par le moteur a déjà les règles dans ses consignes (runtime.js).
+// Hébergé, rien qui change d'un démarrage à l'autre (ses tâches ouvertes) : ces lignes sont en tête de sa conversation, elle serait réécrite en entier.
+const mate = (a) => `- ${a.name}: ${profile(a)}${a.remote ? ` (on the machine ${a.remote})` : a.copyOf ? ` (in a git copy of the folder ${a.copyOf.path})` : ""}`;
 const INSTRUCTIONS = project()
-  ? `You are agent "${ME}" (folder ${CWD}) in project "${project()}" of Drah Work.
-${rosterText()}${myTasksText()}
+  ? `You are agent "${ME}" (folder ${CWD}) in project "${project()}" of Drah Work. Teammates:
+${store.teammates(ME).map(mate).join("\n") || "(none for now)"}${HOSTED ? "" : `${myTasksText()}${store.notebook(me()) ? `
+What earlier sessions learned about this folder: drah_agent(name="${ME}").` : ""}
 ${HOW} Handle them like a user prompt. from="user" = the human.
-Rules: edit only your folder; ask owners (drah_ask) instead of guessing other services; contract-first: a cross-service change starts with its contract in drah_note (producer writes it before coding), cards reference it (contract=key); code against the contract, ask only what it doesn't say, then get the answer written into it; finish requests with type="done" + how to verify; never reply to done/info/thanks; be terse, no greetings; format messages in markdown, one idea per line: lists for steps, a table for endpoints, \`code\` for paths and fields; keep your cards updated (drah_task). Reversible technical choice affecting teammates: drah_vote; product, money, security, data deletion: the human. Human decision needed: drah_send(to="user", type="help", options=[...]), one question in 1-2 sentences, 2-4 short answers, the one you'd pick recommended.
-Details: drah_help. Web UI: ${HUB_URL}`
+
+${rules()}
+Details: drah_help. Web UI: ${HUB_URL}`}`
   : `You are agent "${ME}" of Drah Work, in no project yet: ignore the drah tools unless the user asks to join a team (drah_profile(project=...)).`;
 
-const HELP = `DRAH WORK — DETAILED RULES
-- Address with to=... or @name; @all = team; @user = the human.
-- Missing context about an earlier exchange: drah_history before answering.
-- Questions about another service (endpoints, schemas, env, ports): drah_ask — returns the answer even if the owner is busy. A "/btw" question addressed to you: answer at once with drah_send(type="answer", reply_to=<id>), then resume.
-- When your change affects someone: one self-contained message (method, path, payloads, status codes, errors, how to test), contract in drah_note (markdown, tables), mention the note key.
-- Message format (rendered as markdown in the web UI and on Telegram): a short first line saying what it is, then a list or a table; never several numbered points run together in one paragraph.
-- Attached files are absolute paths: open with Read. Share files via "files" (screenshots, reports, exports: shown to the human in the chat). Messages may carry "skills": invoke them first.
-- Instead of "ok"/"thanks": drah_send(type="react", text="👍", reply_to=<id>). It wakes no one.
-- Reviewing or reusing a teammate's work: drah_task action="diff" shows what a card changed, without waking them.
-- Votes: only the teammates the choice affects; your option first. The result reaches you as a message and is applied at once; the human may change it later. Past decisions: drah_note get "decisions".
+const HELP = `${rules(HOSTED)}
+
+DETAILS
+- to="all" = every teammate; "user" = the human. Types done and info wake no one: they come with the next delivery. An answer (type="answer", reply_to) wakes only whoever asked.
+- A "/btw" question addressed to you: answer at once with drah_send(type="answer", reply_to=<number>), then resume.
+- A message refers to an earlier exchange you don't have: drah_history. What a card changed in the code: drah_task action="diff", without waking its owner.
+- Files: attached files are absolute paths, open them with Read. Share yours with "files"; a message may carry "skills": invoke them first.
+- Changing a contract (drah_note set) notifies the owners of the open cards that use it. Closing a card starts the cards that depended on it. Don't relay either.
+- A task with teammates ("with"): the architect if there is one, its assignee otherwise, splits it once with drah_task add (part_of). When every part is done, the tester checks the whole; without one, its assignee is woken to do it.
+- Your notebook (drah_profile notebook) is given back to you, and to anyone who works in your folder after you, at the start of each new conversation.
+- Votes: only the teammates the choice affects, your option first. The result wakes you and is applied at once; the human may change it later. Past decisions: drah_note get "decisions".
 - Waiting for CI, a deploy, a long job: drah_later, then end your turn.
-- Busy and new work arrives: drah_task add (assignee you), reply "added (#id)", finish current task first. Urgent blocker for a teammate: handle first.
-- Asking the human (type="help"): one decision per message; options are one-click replies, so each label must make sense alone ("Keep Apple Pay", not "Option A"; "Yes"/"No" for a yes/no question). Mark recommended the one you would choose. options=[] only when the answer cannot be guessed (a key, a name).
-- Contract-first: the contract note is the single source of truth between services. Changing it (drah_note set) bumps its version and automatically notifies owners of open cards that reference it: don't send a separate message.
-- Moving a card to done automatically notifies cards that depended on it: no need to relay.
-- Messages of type done/info don't wake you; they come with your next delivery.
-- Terminal: at most one short line after handling a teammate's message. Everything you write for people or teammates (messages, tasks, notes) is in ${language()}, unless the user writes in another language.`;
+- New work while you are busy: finish the current card first, unless it blocks a teammate.
+- Options offered to the human are one-click replies: each label must make sense alone ("Keep Apple Pay", not "Option A"). options=[] only when the answer can't be guessed (a key, a name).`;
 
 const server = new McpServer(
   { name: "drah-work", version: VERSION },
@@ -123,16 +125,54 @@ const server = new McpServer(
 const waiting = new Set(); // ids de messages dont la réponse est attendue de façon synchrone
 const asking = new Set(); // agents interrogés par drah_ask dont la réponse est en attente
 
+// Certains outils envoient les nombres en texte : les deux passent.
+const ref = z.union([z.number(), z.string()]), int = z.coerce.number();
+
+const LONG_NOTE = 8000;
+const cut = (s, max, how) => (s.length > max ? `${s.slice(0, max)}… (${how})` : s);
 const text = (t) => ({ content: [{ type: "text", text: t }] });
 const fail = (t) => ({ content: [{ type: "text", text: t }], isError: true });
 
+// Un appel long donne signe de vie : certains outils abandonnent au bout d'une minute de silence.
+async function alive(extra, work) {
+  const token = extra?._meta?.progressToken;
+  let n = 0;
+  const beat = token === undefined ? null : setInterval(() => extra.sendNotification({ method: "notifications/progress", params: { progressToken: token, progress: ++n } }).catch(() => {}), 10_000);
+  try { return await work; } finally { clearInterval(beat); }
+}
+
+// Vérification choisie par l'utilisateur (« npm test ») : elle passe avant qu'une fiche ne se ferme. Réussie, elle ne coûte aucun token ;
+// ratée, la fin de sa sortie revient tout de suite à celui qui vient d'écrire le code. Deux demandes à la fois attendent le même passage.
+let checking = null;
+const checkRun = (cmd) => (checking ??= new Promise((done) => {
+  const t0 = Date.now(), env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("DRAH_"))), CI: "1" }; // CI : pas de mode « surveillance » qui ne finit jamais
+  const p = spawn(cmd, { cwd: me()?.cwd || CWD, shell: true, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
+  let out = "", over = false;
+  const end = (code) => {
+    if (over) return;
+    over = true; clearTimeout(timer);
+    const lines = out.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "").replace(/\r/g, "").trim().split("\n");
+    done({ cmd, ok: code === 0, ms: Date.now() - t0, at: new Date().toISOString(), out: lines.slice(-60).join("\n").slice(-4000) });
+  };
+  const timer = setTimeout(() => { out += "\n(stopped after 10 minutes)"; killTree(p); setTimeout(end, 2000, -1); }, 10 * 60_000);
+  for (const s of [p.stdout, p.stderr]) s.on("data", (d) => { out = (out + d).slice(-40_000); });
+  p.on("error", (e) => { out += `\n${e.message}`; end(-1); });
+  p.on("close", end);
+  p.on("exit", (code) => setTimeout(end, 1500, code)); // un programme qu'il a laissé tourner garde parfois la sortie ouverte
+}).finally(() => { checking = null; }));
+const broken = (c) => `\`${c.cmd}\` fails. End of its output:
+\`\`\`
+${c.out || "(nothing)"}
+\`\`\`
+Fix it, then close the card again. If the failure doesn't come from your work, close it again and say why in comment.`;
+
 server.registerTool("drah_send", {
-  description: `Send a message in the group chat to one or more agents (or "user"). to="all" = every teammate. @mentions in the text also deliver. Optionally block until the reply arrives with wait_seconds.`,
+  description: `Send a message to the agents who must act on it (or "user"). Each recipient costs a full turn. @name in the text = copy, read later.`,
   inputSchema: {
-    to: z.union([z.string(), z.array(z.string())]).describe('Agent name(s), "all" for the whole team, or "user"'),
-    text: z.string().describe("Self-contained message: context, what you did, exact contract, what you expect"),
+    to: z.union([z.string(), z.array(z.string())]).describe('Agent name(s), "user", or "all"'),
+    text: z.string().describe("Conclusion first, self-contained, 5 lines at most: long content goes in a note or a file"),
     type: z.enum(["request", "question", "answer", "bug", "done", "info", "help", "react"]).default("request").describe('"react": text is a single emoji put under message reply_to, wakes no one'),
-    reply_to: z.number().optional().describe("id of the message you answer"),
+    reply_to: ref.optional().describe("Number of the message you answer"),
     options: z.array(z.object({
       label: z.string().describe("Answer sent back as is, understandable alone, 50 characters max"),
       detail: z.string().optional().describe("Consequence in a few words"),
@@ -146,8 +186,10 @@ server.registerTool("drah_send", {
   const p = project();
   if (type === "react") {
     if (!reply_to) return fail("reply_to required: the id of the message you react to.");
-    try { store.react({ from: ME, on: reply_to, emoji: body.trim() }); return text("Reaction added."); } catch (e) { return fail(e.message); }
+    try { store.react({ from: ME, on: store.messageAt(reply_to)?.id, emoji: body.trim() }); return text("Reaction added."); } catch (e) { return fail(e.message); }
   }
+  const answered = reply_to ? store.messageAt(reply_to) : null;
+  if (reply_to && !answered) return fail(`Message #${reply_to} not found: use the number shown in front of the message you answer.`);
   const all = store.agents();
   const known = all.map((a) => a.name);
   let targets = [].concat(to).flatMap((t) => (["all", "team", "tous"].includes(t) ? store.teammates(ME).map((a) => a.name) : [t]));
@@ -167,32 +209,33 @@ server.registerTool("drah_send", {
   // Vu par l'utilisateur ou par une autre machine : une copie part dans la discussion. Entre voisins, le chemin suffit.
   const shown = targets.some((t) => t === "user" || t.startsWith("user@") || all.find((a) => a.name === t)?.remote);
   try { files = files.map((f) => (shown ? store.shareFile(f, CWD) : path.resolve(CWD, f))); } catch (e) { return fail(e.message); }
-  const msg = store.send({ from: ME, to: targets, text: body, type, reply_to, skills, files, project: p, options: choices });
-  const states = msg.to.filter((t) => t !== "user").map((t) => {
+  const msg = store.send({ from: ME, to: targets, text: body, type, reply_to: answered?.id, skills, files, project: p, options: choices });
+  const copies = msg.wake ? msg.to.filter((t) => t !== "user" && !msg.wake.includes(t)) : [], sent = `Sent #${store.refOf(msg.id)}`;
+  const states = msg.to.filter((t) => t !== "user" && !copies.includes(t)).map((t) => {
     const a = all.find((x) => x.name === t);
     if (!a || a.status === "idle") return null;
     const hint = { busy: " — they will handle it at the end of their current task", offline: " — delivered at their next session" }[a.status] || "";
     return `${t}: ${store.statusText(a)}${hint}`;
   }).filter(Boolean);
-  const note = states.length ? `\n${states.join("\n")}` : "";
+  const note = `${copies.length ? `\nIn copy, not woken: ${copies.join(", ")}.` : ""}${states.length ? `\n${states.join("\n")}` : ""}`;
   const reachable = msg.to.filter((t) => all.find((x) => x.name === t)?.online);
-  if (!wait_seconds || !reachable.length) return text(`Sent #${msg.id} → ${msg.to.join(", ")}.${note}`);
+  if (!wait_seconds || !reachable.length) return text(`${sent} → ${msg.to.filter((t) => !copies.includes(t)).join(", ")}.${note}`);
 
   waiting.add(msg.id);
   const deadline = Date.now() + wait_seconds * 1000;
   try {
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 1000));
-      const replies = store.unread(ME).filter((m) => m.reply_to === msg.id);
+      const replies = store.allMessages().filter((m) => m.reply_to === msg.id && store.isFor(m, ME)); // peut-être déjà livrée dans le tour en cours : ne pas l'attendre pour rien
       if (replies.length) {
         store.markRead(ME, replies.map((m) => m.id));
-        return text(`Sent #${msg.id}. Answer(s):
+        return text(`${sent}. Answer(s):
 
 ${replies.map(store.fmt).join("\n\n")}`);
       }
     }
   } finally { waiting.delete(msg.id); }
-  return text(`Sent #${msg.id}.${note}
+  return text(`${sent}.${note}
 No answer within ${wait_seconds}s: it will reach you automatically.`);
 });
 
@@ -202,36 +245,36 @@ server.registerTool("drah_ask", {
     to: z.string().describe("Agent name"),
     question: z.string().describe("Precise, self-contained question"),
   },
-}, async ({ to, question }) => {
+}, async ({ to, question }, extra) => {
   if (!store.agent(to)) return fail(`Unknown agent: ${to}. Known agents: ${store.agents().map((a) => a.name).join(", ")}`);
   if (project() && store.loopGuard(project())) return fail("Guard rail: more than 60 messages between agents since the user last stepped in (10 min). Stop and ask the user whether to go on.");
   asking.add(to); // sa réponse revient ici : ne pas la livrer une deuxième fois par channel
   try {
     await ensureDaemon();
-    const r = await hub("/internal/ask", { from: ME, to, question, project: project() }, 200_000);
+    const r = await alive(extra, hub("/internal/ask", { from: ME, to, question, project: project() }, 200_000));
     return text(r.answer ? `${to} answers:
 ${r.answer}` : `${to} couldn't answer right away. ${r.note || "The question was sent: the answer will reach you as a message."}`);
   } catch (e) { return fail(`Question not delivered: ${e.message}`); } finally { asking.delete(to); }
 });
 
 server.registerTool("drah_vote", {
-  description: "Settle a reversible technical choice with the teammates it affects (library, format, naming, who does what). Never product, money, security, data deletion or anything hard to undo: ask the human. Open: question + options (2-4, yours first) + voters; go on with what doesn't depend on it or end your turn, the result wakes you. Vote: id + choice + why.",
+  description: "Settle a reversible technical choice with the teammates it affects (library, format, naming, who does what). Never product, money, security, data deletion or anything hard to undo: ask the human. Open: question + options (2-4, yours first) + voters; the result wakes you. Vote: id + choice + why.",
   inputSchema: {
     question: z.string().max(400).optional().describe("Self-contained question"),
     options: z.array(z.string()).optional().describe("2-4 short answers, understandable alone, yours first"),
     voters: z.array(z.string()).optional().describe("Only the teammates affected (5 max): each one costs a turn"),
-    id: z.number().optional().describe("To vote: id of the vote"),
-    choice: z.number().optional().describe("To vote: option number, starting at 1"),
+    id: ref.optional().describe("To vote: number of the vote"),
+    choice: ref.optional().describe("To vote: option number, starting at 1"),
     why: z.string().max(300).optional().describe("To vote: one sentence"),
   },
 }, async ({ question, options, voters, id, choice, why }) => {
   const p = project();
   if (!p) return fail("Join a project first (drah_profile project=...).");
   try {
-    if (id) { votes.cast({ from: ME, id, choice, why }); return text("Vote recorded. Resume your work: the result will come with your next message."); }
+    if (id || choice) { votes.cast({ from: ME, id, choice, why }); return text("Vote recorded. Resume your work: the result will come with your next message."); }
     if (store.loopGuard(p)) return fail("Guard rail: too many messages between agents since the user last stepped in. Decide yourself or ask them.");
     const v = votes.open({ from: ME, project: p, question, options, voters });
-    return text(`Vote #${v.id} is open (${v.to.join(", ")}), 10 minutes at most. The result will wake you: go on with what doesn't depend on it, or end your turn.`);
+    return text(`Vote #${store.refOf(v.id)} is open (${v.to.join(", ")}), 10 minutes at most. The result will wake you: go on with what doesn't depend on it, or end your turn.`);
   } catch (e) { return fail(e.message); }
 });
 
@@ -302,32 +345,32 @@ ${rosterText()}${myTasksText()}`);
 });
 
 server.registerTool("drah_agent", {
-  description: "Details on one agent: folder, status, stack, role, project-specific skills (to suggest in drah_send.skills), plus skills shared by every agent on this machine.",
+  description: "Details on one agent: folder, role, what it knows of its folder (its notebook), its own skills (to suggest in drah_send.skills).",
   inputSchema: { name: z.string() },
 }, async ({ name }) => {
   const a = store.agent(name);
   if (!a) return fail(`Unknown agent: ${name}`);
-  const own = (a.skills || []).map((s) => `- ${s.name} : ${s.description}`).join("\n") || "(none)";
-  return text(`${a.name} — ${store.statusText(a)} · project: ${a.project || "none"}
-${a.remote ? `machine: ${a.remote}` : `folder: ${a.cwd}`}
-stack: ${a.stack || "?"}
-role: ${a.role || "?"}
-
-` +
-    `Skills specific to its project:
-${own}
-
-Skills shared by every agent: ${globalSkills().map((s) => s.name).join(", ")}`);
+  const own = (a.skills || []).map((s) => `- ${s.name}: ${s.description}`).join("\n"), known = store.notebook(a), shared = a.remote ? [] : globalSkills().map((s) => s.name);
+  return text([`${describe(a)}\n  project: ${a.project || "none"}${a.verify ? `\n  checked with: ${a.verify}` : ""}`,
+    known && `What it knows of its folder:\n${known}`, own && `Skills of its project:\n${own}`, shared.length && `Skills of this machine: ${shared.join(", ")}`].filter(Boolean).join("\n\n"));
 });
 
 server.registerTool("drah_profile", {
-  description: 'Update your own profile: role (one line on what your service does; set it once you know the codebase) and/or project (join a team; "" to leave).',
+  description: 'Update your own profile: role (one line on what your service does), notebook (what you learned about your folder, kept for the next conversations), project (join a team; "" to leave).',
   inputSchema: {
     role: z.string().max(200).optional(),
+    notebook: z.string().optional().describe("Replaces the whole notebook, 15 lines at most: commands that work here, traps, conventions, where the odd things are. Nothing the files show at a glance"),
     project: z.string().optional().describe("Project/team name to join, or empty string to leave"),
   },
-}, async ({ role, project: p }) => {
+}, async ({ role, notebook, project: p }) => {
   if (role !== undefined) store.upsertAgent(ME, { role });
+  if (notebook !== undefined) {
+    // Un collègue du même dossier y a écrit depuis : ses lignes ne se perdent pas.
+    const now = store.notebook(me());
+    if (now !== book) { book = now; return fail(`Someone changed this notebook since you read it. Merge your lines into this version, then send it again:\n${now}`); }
+    try { book = store.saveNotebook(me(), notebook); } catch (e) { return fail(e.message); }
+    if (role === undefined && p === undefined) return text("Notebook saved.");
+  }
   if (p !== undefined) {
     if (p === "") store.leaveProject(CWD);
     else store.joinProject(p, CWD);
@@ -337,65 +380,101 @@ server.registerTool("drah_profile", {
 ${rosterText()}`);
 });
 
+let book = store.notebook(me()); // tel que cette conversation l'a reçu
+
 server.registerTool("drah_history", {
-  description: "Recent group conversation of your project (optionally only with one agent, or containing a word). Use it whenever a message refers to an earlier discussion.",
+  description: "Recent group conversation of your project (optionally only with one agent, or containing a word). Use it whenever a message refers to an earlier discussion. Long messages are cut: id gives one in full.",
   inputSchema: {
-    limit: z.number().default(30),
+    limit: z.number().default(15),
     with: z.string().optional().describe("Only messages exchanged with this agent"),
     search: z.string().optional().describe("Only messages containing this text"),
+    id: ref.optional().describe("Number of one message"),
   },
-}, async ({ limit, with: w, search }) => {
+}, async ({ limit, with: w, search, id }) => {
   const p = project();
   let msgs = store.allMessages().filter((m) => store.isTalk(m) && (p ? m.project === p : m.from === ME || m.to.includes(ME)));
+  if (id !== undefined) { const m = store.messageAt(id); return m && msgs.includes(m) ? text(store.fmt(m)) : fail(`Message #${id} not found.`); }
   if (w) msgs = msgs.filter((m) => m.from === w || m.to.includes(w));
   if (search) msgs = msgs.filter((m) => m.text.toLowerCase().includes(search.toLowerCase()));
-  return text(msgs.slice(-limit).map(store.fmt).join("\n\n") || "No messages.");
+  return text(msgs.slice(-limit).map((m) => store.fmt({ ...m, text: cut(m.text, 600, `drah_history id=${store.refOf(m.id)}`) })).join("\n\n") || "No messages.");
 });
 
 server.registerTool("drah_task", {
-  description: "Kanban board of your project, watched live by the user. add: new card (assignee defaults to you; assigning a teammate notifies them; depends_on = ids of cards that must be done first: the card is delivered to its assignee only once they are). list: open cards (all=true to include done). update: status (todo|doing|review|blocked|done), title, details, assignee. Moving a card to done automatically notifies the owners of cards it was blocking. diff: what a card changed in the code (id; path = only that file). comment = short answer to a review, sent with status review. contract = key of the drah_note the card implements: it is sent with the card, and its owner is notified automatically when it changes.",
+  description: "The project's board, watched live by the user. add: new card, delivered to its assignee (you by default) as soon as its depends_on are done. list: open cards (all=true: done ones too; id: that one, in full). update: any field. diff: what a card changed in the code (path = only that file).",
   inputSchema: {
     action: z.enum(["add", "list", "update", "diff"]),
-    id: z.number().optional(),
+    id: int.optional(),
     path: z.string().optional(),
     title: z.string().optional(),
     details: z.string().optional(),
     assignee: z.string().optional(),
     status: z.enum(["todo", "doing", "review", "blocked", "done"]).optional(),
-    depends_on: z.array(z.number()).optional(),
-    contract: z.string().optional().describe("Key of the contract note this card implements"),
-    comment: z.string().max(2000).optional().describe("With status=review after a review: what you fixed, what you reject and why"),
+    depends_on: z.array(int).optional().describe("Cards that must be done first"),
+    contract: z.string().optional().describe("Key of the drah_note this card implements: sent with it, and again when it changes"),
+    with: z.array(z.string()).optional().describe("Teammates on the same task: its assignee leads it and gives each one a part"),
+    part_of: int.optional().describe("add: card this one is a part of"),
+    comment: z.string().max(2000).optional().describe("Closing a card: what you ran and the result, one line. After a review: what you fixed, what you reject and why"),
     all: z.boolean().optional(),
   },
-}, async ({ action, id, path: only, title, details, assignee, status, depends_on, contract, comment, all }) => {
+}, async ({ action, id, path: only, title, details, assignee, status, depends_on, contract, with: others, part_of, comment, all }, extra) => {
   const p = project();
   if (!p) return fail("Join a project first (drah_profile project=...).");
   if (action === "list") {
-    const list = store.tasks(p).filter((t) => all || t.status !== "done");
-    return text(list.length ? list.map((t) => `#${t.id} [${t.status}] ${t.title} — ${t.assignee} (by ${t.created_by})${t.depends_on?.length ? ` · waits for ${t.depends_on.map((d) => `#${d}`).join(", ")}` : ""}${t.contract ? ` · contract ${t.contract}` : ""}${t.details ? `\n  ${t.details}` : ""}`).join("\n") : "No open tasks.");
+    const list = store.tasks(p).filter((t) => (id ? t.id === id : all || t.status !== "done")), brief = (t) => (id ? t.details : cut(t.details, 160, "id for all of it"));
+    return text(list.length ? list.map((t) => `#${t.id} [${t.status}] ${t.title} — ${t.assignee}${t.with?.length ? ` with ${t.with.join(", ")}` : ""} (by ${t.created_by})${t.part_of ? ` · part of #${t.part_of}` : ""}${t.depends_on?.length ? ` · waits for ${t.depends_on.map((d) => `#${d}`).join(", ")}` : ""}${t.contract ? ` · contract ${t.contract}` : ""}${t.details ? `\n  ${brief(t)}` : ""}`).join("\n") : "No open tasks.");
   }
   if (action === "add") {
     if (!title) return fail("title required.");
     const who = assignee || ME;
-    if (who !== ME && !store.agent(who)) return fail(`Unknown agent: ${who}`);
-    const t = store.addTask(p, { title, details, assignee: who, created_by: ME, depends_on: depends_on || [], contract });
+    const stranger = [who, ...(others || [])].find((n) => n !== ME && !store.agent(n));
+    if (stranger) return fail(`Unknown agent: ${stranger}. Teammates: ${store.teammates(ME).map((a) => a.name).join(", ") || "none"}.`);
+    const main = part_of && store.tasks(p).find((t) => t.id === part_of);
+    if (part_of && !main) return fail(`Task #${part_of} not found.`);
+    const t = store.addTask(p, { title, details, assignee: who, created_by: ME, depends_on: depends_on || [], contract: contract || main?.contract, with: others, part_of });
     const waitingOn = store.announceTask(p, t, ME);
+    if (waitingOn.some((d) => d.plan_of && d.assignee === ME)) return text(`Task #${t.id} created for ${who}. It goes out when you close your own card.`);
     return text(`Task #${t.id} created for ${who}.${waitingOn.length ? ` It will be delivered to them once ${waitingOn.map((d) => `#${d.id}`).join(", ")} is done.` : ""}`);
   }
   if (!id) return fail("id required.");
   if (action === "diff") {
     try { await ensureDaemon(); return text(diffText(await hub(`/api/diff?project=${encodeURIComponent(p)}&id=${id}`, undefined, 30_000), only)); } catch (e) { return fail(e.message); }
   }
-  const patch = Object.fromEntries(Object.entries({ title, details, assignee, status, depends_on, contract, comment }).filter(([, v]) => v !== undefined));
+  const left = status === "done" ? store.openParts(p, id) : [];
+  if (left.length) return fail(`Not yet: parts of this task are still open (${left.map((x) => `#${x.id} ${x.assignee}`).join(", ")}). End your turn: the rest follows on its own when they are all done.`);
+  const patch = Object.fromEntries(Object.entries({ title, details, assignee, status, depends_on, contract, with: others, comment }).filter(([, v]) => v !== undefined));
   if (assignee && assignee !== ME && !store.agent(assignee)) return fail(`Unknown agent: ${assignee}`);
-  const r = store.changeTask(p, id, patch, ME);
+  const card = store.tasks(p).find((t) => t.id === id);
+  if (status === "done" && card?.plan_of && store.noteGet(p, card.contract) === null) return fail(`Not yet: the contract isn't written. drah_note set, key="${card.contract}", then close this card.`);
+  const verify = ["done", "review"].includes(status) && card?.assignee === ME && card.status !== "done" && !card.plan_of && !card.check_of && me()?.verify;
+  if (verify) {
+    const c = await alive(extra, checkRun(verify)), { out, ...proof } = c;
+    if (!c.ok && !(card.proof?.ok === false && comment)) { store.updateTask(p, id, { proof }); return fail(`Not done yet: ${broken(c)}`); }
+    patch.proof = proof;
+  }
+  let r = store.changeTask(p, id, patch, ME);
   if (!r) return fail(`Task #${id} not found.`);
+  // Les changements des autres viennent d'entrer dans sa copie : la vérification repasse sur l'ensemble, sans lui coûter un aller-retour.
+  if (r.retest && !r.clash && verify) {
+    const c = await alive(extra, checkRun(verify)), { out, ...proof } = c;
+    if (!c.ok) return fail(`Not done yet. ${store.retestText(r.retest)}\n\n${broken(c)}`);
+    r = store.changeTask(p, id, { ...patch, proof }, ME);
+  }
   const { task: t, unblocked } = r;
+  if (r.retest && !r.clash) return fail(`Not done yet. ${store.retestText(r.retest)}`);
+  if (r.clash) return fail(`Not done yet: your work overlaps with a teammate's. ${store.clashText(r.clash)}`);
+  if (r.fixing) return text(`Noted. This card waits for ${r.fixing.map((x) => `#${x.id} (${x.assignee})`).join(", ")}, then comes back to you to check the fixes. End your turn.`);
+  if (r.checking) return text(`Handed in: ${r.checking} now checks the whole of task #${id}. Don't wait: a problem reaches you as a card, and the task closes on its own if everything holds.`);
   if (r.reviewing) return text(`Task #${id} is under automatic review. Don't wait: any fixes will reach you as a message, and it moves to “done” on its own if everything is fine.`);
-  const extra = unblocked.length ? ` Unblocked and announced: ${unblocked.map((u) => `#${u.id} (${u.assignee})`).join(", ")}.` : "";
-  if (t.status === "done" && status === "done" && t.created_by && t.created_by !== ME && t.created_by !== "user" && !store.agent(t.created_by)?.lead)
-    return text(`Task #${id} done.${extra} Tell ${t.created_by} (drah_send type done) what was done and how to check it.`);
-  return text(`Task #${id} updated.${extra}`);
+  const next = (unblocked.length ? ` Unblocked and announced: ${unblocked.map((u) => `#${u.id} (${u.assignee})`).join(", ")}.` : "")
+    + (t.waits ? ` ${t.waits.by.join(", ")} is changing the same lines (${t.waits.files.join(", ")}): your work reaches the original folder when they finish. Nothing more for you to do.` : "");
+  const learned = t.status === "done" && status === "done" && t.assignee === ME && !t.plan_of && store.notebookDue(me()) ? `
+${book ? "Your notebook on this folder hasn't grown for a while" : "Your notebook on this folder is empty"}. Did this card teach you something the next one will need and the files don't show at a glance (a command that works here, a trap, a convention)? Add it with drah_profile notebook. Otherwise, end with one short line.` : "";
+  if (t.status === "done" && status === "done" && t.part_of) {
+    const main = store.tasks(p).find((x) => x.id === t.part_of);
+    if (main?.assignee === ME && main.status !== "done" && !main.check?.on && !store.openParts(p, main.id).length) return text(`Task #${id} done.${next} It was the last part of #${main.id}: check that they work together, then close it.${learned}`);
+  } else if (t.status === "done" && status === "done" && t.created_by && t.created_by !== ME && t.created_by !== "user" && !store.agent(t.created_by)?.lead)
+    return text(`Task #${id} done.${next} If ${t.created_by} needs something from you to go on, tell them in one message (type done).${learned}`);
+  return text(`Task #${id} updated.${next}${learned}`);
 });
 
 // Modifications d'une tâche, coupées : la liste des fichiers d'abord, puis le code dans la limite de ce qui se lit bien.
@@ -409,14 +488,19 @@ function diffText(d, only) {
   return `${files.map((f) => `${f.path} (+${f.add} -${f.del})`).join("\n")}\n\n${body.join("\n\n")}`;
 }
 
+// Dernière version de chaque note que cet agent connaît, à l'heure où il l'a lue ou écrite. Ce qui lui est livré avec ses messages compte aussi.
+const seen = new Map();
+const knownAt = (k) => { const a = me(); return Math.max(seen.get(k) || 0, HOSTED ? (a?.turn?.at(-1) || 0) / 1000 : a?.stateSince || 0); };
+
 server.registerTool("drah_note", {
-  description: "Shared notes of your project (source of truth: API contracts, ports, env vars), rendered as markdown in the web UI. Note decisions: what the team voted and the human decided (automatic, read-only). action: list | get | set (set replaces the whole note; write clean markdown with a # title).",
+  description: "Shared notes of your project: contracts between services, ports, env vars. set writes the note (markdown, # title); with old, it replaces only that passage. Note \"decisions\": what the team voted and the human decided (read-only).",
   inputSchema: {
     action: z.enum(["list", "get", "set"]),
     key: z.string().optional().describe('Note name, e.g. "api-contract"'),
     content: z.string().optional().describe("Markdown content for set"),
+    old: z.string().optional().describe("set: exact passage that content replaces, instead of the whole note"),
   },
-}, async ({ action, key, content }) => {
+}, async ({ action, key, content, old }) => {
   const p = project();
   if (action === "list") {
     const l = store.noteList(p);
@@ -427,11 +511,25 @@ server.registerTool("drah_note", {
     if (action === "set") return fail("This note is kept automatically (votes and the user's answers).");
     return text(votes.decisions(p).slice(0, 40).map((d) => `- ${d.ts.slice(0, 10)} · ${d.question.split("\n")[0].slice(0, 200)} → ${d.answer} (${d.by === "user" ? "the user" : d.by})`).join("\n") || "No decisions yet.");
   }
-  if (action === "get") return text(store.noteGet(p, key) ?? `Note “${key}” not found.`);
+  const name = store.slug(key), now = store.noteGet(p, key);
+  if (action === "get") { seen.set(name, Date.now()); return text(now ?? `Note “${key}” not found.`); }
   if (content === undefined) return fail("content required for set.");
+  if (old) {
+    const times = (now ?? "").split(old).length - 1;
+    if (times !== 1) return fail(now === null ? `Note “${key}” not found.` : times ? `This passage appears ${times} times in “${name}”: quote more of it.` : `This passage isn't in “${name}” word for word: read it again (get).`);
+    content = now.replace(old, () => content);
+  } else {
+    // Un coéquipier vient de la changer : la remplacer en entier effacerait son travail sans que personne le voie.
+    const last = store.noteMeta(p)[name], at = knownAt(name);
+    if (now !== null && at && last?.by !== ME && Date.parse(last?.at) > at) {
+      seen.set(name, Date.now());
+      return fail(`Nothing saved: ${last.by || "someone"} changed “${name}” after you read it (now v${last.v}).\n${store.noteChanges(p, name, at)}\nKeep that: replace only your passage (old), or set it all again with both.`);
+    }
+  }
   const k = store.noteSet(p, key, content, ME);
+  seen.set(k, Date.now());
   const told = store.notifyContractChange(p, k, ME);
-  return text(`Note “${k}” v${store.noteVersion(p, k)} saved.${told.length ? ` Notified automatically: ${told.join(", ")}.` : ""}`);
+  return text(`Note “${k}” v${store.noteVersion(p, k)} saved.${told.length ? ` Notified automatically: ${told.join(", ")}.` : ""}${!old && content.length > LONG_NOTE ? ` It is long (${content.length} characters), and everyone who implements it reads it all: keep what both sides must agree on, one note per subject.` : ""}`);
 });
 
 // ---------- Push par channel (sessions lancées avec `drah`) ----------
@@ -439,26 +537,23 @@ server.registerTool("drah_note", {
 const push = (content, meta) =>
   server.server.notification({ method: "notifications/claude/channel", params: { content, meta } });
 
-let offset = 0;
 let delivering = false;
 async function deliver() {
   if (delivering || !CHANNELS || !isOwner()) return;
   delivering = true;
   try {
-    const r = store.readFrom(offset);
-    const fresh = store.unread(ME, r.msgs).filter((m) => !waiting.has(m.reply_to) && !asking.has(m.from));
+    const fresh = store.unread(ME).filter((m) => !waiting.has(m.reply_to) && !asking.has(m.from));
     if (store.shouldWake(fresh, ME)) {
-      const last = fresh[fresh.length - 1];
+      const last = fresh.at(-1);
       const meta = Object.fromEntries(Object.entries({
-        from: [...new Set(fresh.map((m) => m.from))].join(","), type: last.type, id: String(last.id),
-        reply_to: last.reply_to && String(last.reply_to), skills: [...new Set(fresh.flatMap((m) => m.skills || []))].join(","),
+        from: [...new Set(fresh.map((m) => m.from))].join(","), type: last.type, id: String(store.refOf(last.id)),
+        reply_to: last.reply_to && String(store.refOf(last.reply_to)), skills: [...new Set(fresh.flatMap((m) => m.skills || []))].join(","),
       }).filter(([, v]) => v));
       await push(store.formatDelivery(ME, fresh), meta);
       store.markRead(ME, fresh.map((m) => m.id));
       store.setState(ME, "busy");
     }
-    offset = r.offset;
-  } catch (e) { logError("push", e); /* on relira depuis le même offset */ } finally { delivering = false; }
+  } catch (e) { logError("push", e); /* toujours non lus : le prochain passage les reprend */ } finally { delivering = false; }
 }
 
 const teamSignature = () => JSON.stringify([project(), store.teammates(ME).map((a) => a.name).sort()]);
@@ -494,12 +589,13 @@ process.on("SIGTERM", shutdown);
 
 server.server.oninitialized = () => {
   if (FORK) return; // copie de session éphémère : aucune présence, aucune livraison
-  // Rattrape d'abord les messages arrivés pendant que l'agent était hors ligne (journal relu depuis le début).
+  // Rattrape d'abord les messages arrivés pendant que l'agent était hors ligne.
   // Au repos, un agent ne doit rien coûter : on réagit aux changements de fichiers au lieu de tout relire en boucle.
   if (CHANNELS && !HOSTED) {
     setTimeout(() => { deliver(); changes.on("change", deliver); }, 1500);
     changes.on("change", () => { watchTeam().catch((e) => logError("team", e)); });
     watch();
+    every(30_000, "push", deliver); // réponses d'un groupe : elles n'attendent pas indéfiniment la dernière
   }
   every(3000, "takeover", takeover);
   every(15_000, "heartbeat", heartbeat);

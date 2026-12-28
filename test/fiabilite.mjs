@@ -137,12 +137,13 @@ if (process.argv[2] === "child") { // écrit un seul champ de la fiche partagée
   assert.equal(store.agent(x), null);
 
   // 10. Claude Code introuvable : l'agent n'est pas affiché actif.
-  const fake = process.env.DRAH_CLAUDE_BIN, PATH = process.env.PATH;
+  const fake = process.env.DRAH_CLAUDE_BIN, alone = { PATH: "", HOME: tmp, USERPROFILE: tmp, LOCALAPPDATA: tmp, APPDATA: tmp };
+  const saved = Object.keys(alone).map((k) => [k, process.env[k]]); // le vrai Claude Code de cette machine ne doit pas être trouvé
   delete process.env.DRAH_CLAUDE_BIN;
-  process.env.PATH = "";
-  const y = runtime.launch({ cwd: mk("y") });
+  Object.assign(process.env, alone);
+  const y = runtime.launch({ cwd: mk("y"), engine: "claude" });
   await until("échec du lancement", () => runtime.get(y).state === "stopped");
-  process.env.PATH = PATH;
+  for (const [k, v] of saved) if (v === undefined) delete process.env[k]; else process.env[k] = v;
   assert.ok(!runtime.get(y).proc && store.activity(y).some((e) => e.kind === "error"));
 
   // 11. Le chef d'équipe et les agents « profil léger » ne chargent pas la configuration personnelle.
@@ -152,10 +153,14 @@ if (process.argv[2] === "child") { // écrit un seul champ de la fiche partagée
   runtime.get(lead).start();
   const light = runtime.launch({ cwd: mk("leger"), light: true }), full = runtime.launch({ cwd: mk("complet") });
   await until("trois lancements", () => received().length === 3);
-  const args = (n) => received().find((r) => r.args[r.args.indexOf("--name") + 1] === n).args;
+  const seen = (n) => received().find((r) => r.args[r.args.indexOf("--name") + 1] === n), args = (n) => seen(n).args;
   assert.ok(args(lead).includes("--strict-mcp-config") && args(lead).includes("Read,Grep,Glob,ToolSearch"));
   assert.ok(args(light).includes("--strict-mcp-config") && !args(light).includes("--tools"));
   assert.ok(!args(full).includes("--strict-mcp-config"), "profil complet par défaut");
+  // Ce qui ne sert à rien ici n'est pas envoyé : tout ce qu'un agent reçoit est relu à chaque appel du modèle.
+  for (const n of [light, full]) assert.equal(args(n)[args(n).indexOf("--disallowedTools") + 1], "AskUserQuestion,ScheduleWakeup,ReportFindings,ListAgents");
+  assert.deepEqual([seen(light).bundled, seen(full).bundled, seen(full).shell], ["1", null, null], "le profil complet garde les réglages de l'utilisateur");
+  assert.ok(process.platform === "win32" || seen(light).shell === null, "PowerShell n'est retiré que là où Claude Code le propose en plus de Bash");
 
   // 12. Personnalisation : consignes du projet et de l'agent transmises ; nom, couleur et icône n'interrompent pas l'agent.
   process.env.DRAH_CLAUDE_BIN = fake;
@@ -168,12 +173,14 @@ if (process.argv[2] === "child") { // écrit un seul champ de la fiche partagée
   const a = store.agent(z);
   assert.deepEqual([a.label, a.color, a.icon, h.proc === avant && !h.stopping], ["Paiements", "140", "database", true]);
   h.setState("busy");
-  await call("/api/projects/update", { name: "ma-boutique", instructions: "Réponds en français." });
+  assert.doesNotMatch(prompt(), /own git branch/);
+  await call("/api/projects/update", { name: "ma-boutique", instructions: "Réponds en français.", branches: true });
   await call("/api/agents/control", { name: z, action: "settings", instructions: "Couvre chaque route par un test." });
   assert.ok(h.proc === avant && !h.stopping, "un tour en cours n'est pas coupé");
   h.setState("idle");
   await until("redémarrage avec les consignes", () => h.proc && h.proc !== avant && h.state === "idle");
-  assert.match(prompt(), /whole project:\nRéponds en français\.[\s\S]*for you:\nCouvre chaque route par un test\./);
+  assert.match(prompt(), /own git branch[\s\S]*whole project:\nRéponds en français\.[\s\S]*for you:\nCouvre chaque route par un test\./, "une branche par tâche : l'agent le sait, sinon il annonce que rien n'est commité");
+  await call("/api/projects/update", { name: "ma-boutique", branches: false });
   const st = await call("/api/state");
   assert.deepEqual([st.projectInfo["ma-boutique"].label, st.projectInfo["ma-boutique"].instructions], ["Ma Boutique", "Réponds en français."]);
 
@@ -209,6 +216,15 @@ if (process.argv[2] === "child") { // écrit un seul champ de la fiche partagée
     install("99.0.0");
     assert.equal(await post("/api/restart", {}), 200);
     await becomes("99.0.0");
+    // Même numéro, code changé : la commande et le bouton remplacent le moteur. Rien de changé : il reste en place.
+    const pid = () => fetch(`http://127.0.0.1:${port}/api/ping`, { headers: { connection: "close" } }).then((r) => r.json()).then((p) => p.pid, () => null), first = await pid();
+    start(next);
+    assert.equal(await pid(), first, "même code : le moteur n'est pas relancé pour rien");
+    fs.appendFileSync(path.join(next, "src", "client.js"), "\n// modifié\n");
+    assert.equal(await post("/api/restart", {}), 200);
+    for (let i = 0; i < 60 && [first, null].includes(await pid()); i++) await pause(150);
+    assert.ok(await pid(), "le moteur est revenu");
+    assert.notEqual(await pid(), first, "même numéro mais code plus récent : le moteur est remplacé");
   } finally { await post("/api/shutdown", { version: "99.0.0" }).catch(() => {}); }
   await becomes(null);
 

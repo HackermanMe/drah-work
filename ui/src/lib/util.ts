@@ -1,5 +1,5 @@
 // Petites fonctions partagées : identité des agents et des projets, états en clair, dates, montants.
-import { crewOf, getStore, type Agent, type Message, type Quota, type Task } from "./api";
+import { getStore, type Agent, type Engine, type Message, type Quota, type Task } from "./api";
 import { MOODS, type MoodId } from "@/office/rooms";
 import { EXTRA, HAIR, OUTFIT, SKIN, TONE, look as lookOf, type Look } from "@/office/people";
 import { seeded } from "@/office/pixels";
@@ -50,6 +50,8 @@ export const recipient = (name: string) => (name === "user" ? tr("you") : name =
 export const listOf = (names: string[]) => names.length < 2 ? names.join("") : tr("{0} and {1}", names.slice(0, -1).join(", "), names.at(-1));
 export const engineOf = (id?: string) => getStore().hub?.engines.find((e) => e.id === (id || "claude"));
 export const engineName = (id?: string) => engineOf(id)?.name ?? "Claude";
+// Ceux qu'on montre d'emblée : ce qui est installé, puis les trois plus répandus. Gemini CLI n'accepte plus que les comptes d'entreprise ; les autres agents se cherchent dans leur liste.
+export const upFront = (l: Engine[] = []) => l.filter((e) => e.installed || e.own || (!e.acp && e.id !== "gemini")).sort((a, b) => Number(b.installed) - Number(a.installed));
 
 // ---------- Part utilisée d'un abonnement ----------
 export const SPAN: Record<string, [string, string]> = { five_hour: [tr("5 hours"), tr("5 hours")], seven_day: [tr("Week"), tr("the week")], month: [tr("30 days"), tr("30 days")] }; // seul, puis dans une phrase
@@ -81,7 +83,6 @@ export function doing(a: Agent): { text: string; tone: Tone } {
   return { text: tr("free") + back, tone: "calm" };
 }
 export const DOT: Record<Tone, string> = { calm: "bg-ok", active: "bg-primary", you: "bg-signal", off: "bg-idle", bad: "bg-destructive" };
-export const crewIn = (project: string | null) => crewOf(getStore().hub, project);
 
 // ---------- Dates, montants ----------
 const format = (o: Intl.DateTimeFormatOptions) => { const f = new Intl.DateTimeFormat(LOCALE, o); return (ts: string | number | Date) => { const d = new Date(ts); return Number.isNaN(d.getTime()) ? "" : f.format(d); }; }; // créer un format coûte cher : chacun sert à tous les messages
@@ -106,7 +107,7 @@ export function ago(ts: string | number) {
 export const lasting = (ms: number) => (ms < 1000 ? tr("less than a second") : ms < 60_000 ? `${Math.round(ms / 1000)} s` : ms < 3_600_000 ? `${Math.floor(ms / 60_000)} min${ms % 60_000 >= 1000 && ms < 600_000 ? ` ${Math.round((ms % 60_000) / 1000)} s` : ""}` : `${Math.floor(ms / 3_600_000)} h ${Math.round((ms % 3_600_000) / 60_000)}`);
 export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 export const money = (n: number) => { const s = n < 0.01 ? "0.01" : n.toFixed(2), less = n < 0.01 ? "< " : ""; return LANG === "fr" ? `${less}${s.replace(".", ",")} $` : `${less}$${s}`; };
-export const tokens = (n: number) => (n < 1000 ? String(n) : `${Math.round(n / 1000)}${LANG === "fr" ? " k" : "k"}`);
+export const tokens = (n: number) => { const [v, u] = n < 1000 ? [n, ""] : n < 999_500 ? [Math.round(n / 1000), "k"] : [Math.round(n / 1e5) / 10, "M"]; return `${v.toLocaleString(LOCALE)}${u && LANG === "fr" ? ` ${u}` : u}`; };
 export const shortPath = (p: string) => p.split(/[\\/]/).slice(-2).join("/");
 export const fileName = (p: string) => (p.split(/[\\/]/).pop() || p).replace(/^\d{4}(-\d\d){5}-/, "").replace(/-[a-z0-9]{1,4}(\.\w+)$/, "$1");
 // « #2483889 » ne dit rien à personne : le titre de la tâche prend sa place ; s'il est déjà écrit derrière, il n'est pas répété.

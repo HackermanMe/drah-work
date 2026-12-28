@@ -1,13 +1,15 @@
 // Relecture d'une tâche : ce qui a changé, les problèmes trouvés et tes remarques au même endroit, puis accepter ou renvoyer.
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "cn";
-import { Check, ChevronRight, Loader2, Plus, RefreshCw, ScanSearch, Square, Undo2, X } from "lucide-react";
+import { Check, ChevronRight, GitCommitHorizontal, Loader2, Plus, RefreshCw, ScanSearch, Square, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { actions, useStore, type DiffFile, type Finding, type Task, type TaskDiff } from "@/lib/api";
 import { ago, displayName, money } from "@/lib/util";
-import { Field, run } from "./shared";
+import { acts } from "./acts";
+import { canLand } from "./Tasks";
+import { everyModel, Field, modelIn, run } from "./shared";
 import { tr, trn, trx } from "@/lib/i18n";
 
 export const isReviewing = (t: Task) => t.review?.state === "queued" || t.review?.state === "running";
@@ -118,7 +120,7 @@ function RemarkBox({ value, fresh, onSave, onCancel }: { value: string; fresh: b
 const CONTRACT = { respecte: [tr("respected"), "text-ok"], ecart: [tr("not respected"), "text-destructive"], incertain: [tr("can't be checked from here"), "text-muted-foreground"] } as const;
 export function useReviewerName(id?: string) {
   const hub = useStore((s) => s.hub), model = id ?? hub?.settings.reviewModel ?? "";
-  return hub?.models.find((m) => m.id === model)?.label ?? hub?.engines.find((e) => e.id === model)?.label ?? model;
+  return modelIn(everyModel(hub), model)?.label ?? model;
 }
 
 export function ReviewPane({ task: t, onClose }: { task: Task; onClose: () => void }) {
@@ -199,6 +201,7 @@ export function ReviewPane({ task: t, onClose }: { task: Task; onClose: () => vo
             : <Button variant="outline" className="flex-1 max-sm:disabled:hidden" disabled={busy || !files.length || (r?.state === "done" && !diff?.stale)} title={r?.state === "done" && !diff?.stale ? tr("Nothing has changed since the last review") : tr("Reviewer: {0}", next)} onClick={() => act(actions.review(t.id))}><ScanSearch />{again ? tr("Check the fixes") : r?.state === "done" ? tr("Review again") : tr("Review")}</Button>}
         </div>
         <Button variant={count ? "default" : "outline"} disabled={busy || reviewing || !count} title={count ? undefined : tr("Tick an issue or write a remark")} onClick={back}><Undo2 />{tr("Send back to the agent")}{count ? ` (${count})` : ""}</Button>
+        {canLand(t) && <Button variant={count ? "outline" : "default"} disabled={busy} title={tr("A commit with this task's changes alone. Your files don't move.")} onClick={async () => { setBusy(true); await acts.land(t); setBusy(false); }}><GitCommitHorizontal />{tr("Commit to my branch")}</Button>}
         {t.status !== "done" && <Button variant={count ? "outline" : "default"} disabled={busy || t.status === "todo"} onClick={() => act(actions.updateTask(t.id, { status: "done" }), tr("Task accepted."), true)}><Check />{tr("Accept")}</Button>}
       </DialogFooter>
     </>

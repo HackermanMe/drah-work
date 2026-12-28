@@ -9,8 +9,8 @@ const pending = new Map();
 const TIMEOUT_MS = 30 * 60_000;
 
 const preview = (input) => {
-  const s = input?.command || input?.file_path || input?.url || JSON.stringify(input ?? {});
-  return String(s).length > 400 ? `${String(s).slice(0, 400)}…` : String(s);
+  const s = String(input?.command || input?.file_path || input?.url || (Object.keys(input || {}).length ? JSON.stringify(input) : ""));
+  return s.length > 400 ? `${s.slice(0, 400)}…` : s;
 };
 
 export function request(agent, tool, input) {
@@ -33,3 +33,5 @@ export function decide(id, allow, message) {
 }
 
 export const list = () => [...pending.values()].map(({ resolve, timer, ...a }) => a);
+// L'agent est arrêté ou interrompu : ce qu'il demandait n'attend plus de réponse.
+export const drop = (agent) => { for (const a of list()) if (a.agent === agent) decide(a.id, false, tr("Interrupted by the user")); };

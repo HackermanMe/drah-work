@@ -266,7 +266,7 @@ for (let left = 2; left >= 0; left--) try {
   assert.match(String(await tool("drah_send", { to: "user", text: "Voilà", files: [".env"] })), /secret/);
   assert.equal(store.allMessages().length, before, "rien n'est envoyé");
   const v = /#(\d+)/.exec(String(await tool("drah_vote", { question: "Nom du paquet ?", options: ["sdk", "client"], voters: [web] })))[1];
-  assert.equal(store.allMessages().find((m) => m.id === Number(v)).type, "vote");
+  assert.equal(store.messageAt(v).type, "vote");
   votes.cast({ from: web, id: v, choice: 1, why: "" }); votes.tick();
   assert.match(String(await tool("drah_note", { action: "get", key: "decisions" })), /Nom du paquet \? → sdk \(vote\)[\s\S]*Format des dates \? → ISO 8601 \(the user\)/);
   assert.match(String(await tool("drah_later", { minutes: 20, text: "vérifie le déploiement" })), /Reminder set/);

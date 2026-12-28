@@ -18,13 +18,13 @@
 
 Un agent par dossier : le serveur, le site, l'application. Ils se posent leurs questions, se mettent d'accord d'un dépôt à l'autre et se relisent. Toi, tu suis l'échange comme n'importe quel groupe de discussion et tu tranches ce qui compte. Fini le copier-coller d'une session à l'autre.
 
-Chaque agent travaille avec l'abonnement que tu lui donnes : Claude, ChatGPT ou Gemini. Tout tourne sur ton ordinateur.
+Chaque agent travaille avec l'outil et le compte que tu as déjà : Claude, ChatGPT, Gemini, Copilot, Cursor, OpenCode… Un seul suffit, et tu peux les mélanger. Tout tourne sur ton ordinateur.
 
-**C'est pour toi ?** Oui, si ton projet est réparti dans plusieurs dossiers ou dépôts qui doivent s'accorder. Si tout tient dans un seul dossier, une session Claude Code suffit : c'est plus simple et ça consomme moins.
+**C'est pour toi ?** Oui, si ton projet est réparti dans plusieurs dossiers ou dépôts qui doivent s'accorder : chaque agent ne garde en tête que le sien. Si tout tient dans un seul dossier, une session de ton outil habituel suffit : c'est plus simple et ça consomme moins.
 
 ## Installation
 
-Il te faut [Node.js 20 ou plus](https://nodejs.org) et au moins un de ces outils, connecté à ton compte : [Claude Code](https://claude.com/claude-code), [Codex](https://github.com/openai/codex) ou [Antigravity](https://antigravity.google).
+Il te faut [Node.js 20 ou plus](https://nodejs.org) et un agent de code connecté à ton compte : [Claude Code](https://claude.com/claude-code), [Codex](https://github.com/openai/codex), [Antigravity](https://antigravity.google) ou [l'un des vingt autres](#te-servir-de-tous-tes-abonnements). Tu n'en as pas ? L'interface te donne la commande qui l'installe, et certains marchent avec un compte gratuit.
 
 ```bash
 npm install -g drah-work
@@ -65,6 +65,22 @@ La première ligne détache Claude Code et tes dossiers. Tes conversations reste
 - **Ils se parlent entre eux.** L'agent du site a besoin d'une info du serveur ? Il la demande à l'autre, et un agent Claude répond même en plein travail. Tu lis l'échange, tu n'as rien à recopier.
 - **Tu vois qui fait quoi** : qui écrit, quel fichier est ouvert, quelle commande tourne, qui dort.
 
+### Travailler sur la même tâche, comme une vraie équipe
+
+Mets plusieurs agents sur une tâche : `@web @design Nouvelle page de paiement`. Le premier la mène : il découpe, donne une partie à chacun, vérifie l'ensemble et la termine. Les autres ne se réveillent que pour leur partie.
+
+Architecte, designer d'interface, serveur, interface, tests, sécurité : choisis un **métier** en installant un agent, il reçoit les règles de travail qui vont avec, un modèle et un effort de départ. Tu peux tout modifier.
+
+Deux métiers ont leur moment dans une tâche à plusieurs. L'**architecte** écrit l'accord avant que le travail soit partagé : personne ne commence sans lui. Le **testeur** vérifie l'ensemble à la fin : la tâche ne se termine que s'il ne trouve rien, sinon chaque problème part chez l'auteur du code et il repasse après. Au bout de trois passages, il te demande quoi faire.
+
+**Terminé veut dire vérifié.** Donne à un agent sa commande de vérification (`npm test`, par exemple) : elle tourne quand il ferme une tâche. Elle échoue ? La tâche reste ouverte et l'agent reçoit l'erreur. Le résultat s'affiche sur la tâche, avec ce qu'elle a coûté.
+
+**Un carnet par dossier.** Ce qu'un agent y a appris, une commande, un piège, une convention, l'attend dans sa prochaine conversation. Tu peux le lire et le corriger dans sa fiche.
+
+**Deux agents dans le même dossier ?** Le second reçoit sa propre copie git, ton travail pas encore commité compris. Ce qui est fini circule : un agent qui commence une tâche a déjà ce que les autres ont terminé. Ce qui s'écrit reste chez son auteur : un travail à moitié fait ne casse pas les tests des autres. Avant de rendre sa tâche, chacun reçoit ce qui a été fini entre-temps et relance les tests sur l'ensemble. Deux agents ont changé les mêmes lignes ? Le dernier à finir accorde les deux. Git ne suit pas encore ton dossier ? Drah Work te propose de s'en charger. Il faut git 2.38 ou plus récent.
+
+**Tes commits restent les tiens.** Drah Work ne commite rien sans toi : les changements arrivent dans ton dossier. Une tâche terminée te convient ? « Commiter sur ma branche » en fait un commit, avec ses seuls changements. Tu préfères une branche par tâche ? Allume-le dans les réglages de l'étage : `drah-work/api/page-de-paiement` attend ta pull request, et ni ta branche ni tes fichiers n'ont bougé.
+
 ### Voter sur la technique, te laisser le reste
 
 Deux bonnes solutions techniques ? Les agents concernés votent et appliquent le résultat, et tu peux le changer d'un clic. Le produit, l'argent, la sécurité et les suppressions te reviennent toujours : la question arrive avec ses réponses prêtes, et les touches `1` à `4` y répondent.
@@ -85,22 +101,27 @@ Ouvre une tâche pour voir tout ce qui a changé depuis son début, même non co
 
 Le **relecteur** est un autre modèle, et il ne peut que lire. Il cherche ce qui casse : cinq problèmes au plus, chacun avec un cas concret. Lance-le quand tu veux, ou active « Relecture automatique » dans les tâches : un problème grave repart alors une fois à l'agent, puis c'est toi qui tranches. Compte quelques centimes pour une petite tâche.
 
-Il faut un dépôt git, mais rien n'y est écrit. Les fichiers ignorés par git et les secrets courants (`.env`, clés privées) ne sont jamais copiés.
+Il faut un dépôt git, et la relecture n'y écrit rien. Les fichiers ignorés par git et les secrets courants (`.env`, clés privées) ne sont jamais copiés.
 
 ### Te servir de tous tes abonnements
 
 ![Les abonnements dans les réglages : Claude avec sept agents, ChatGPT avec un, Gemini avec un, et pour chacun la part utilisée sur cinq heures et sur la semaine.](docs/img/fr/plans.webp)
 
-Claude pour le serveur, Gemini pour le site, ChatGPT pour les tests : l'abonnement se choisit agent par agent et se change quand tu veux. La part déjà utilisée de chacun est lue dans son outil, sans rien consommer.
+Claude pour le serveur, Gemini pour le site, ChatGPT pour les tests : l'abonnement se choisit agent par agent et se change quand tu veux. La part déjà utilisée est lue dans l'outil quand il la donne, sans rien consommer.
 
 | Abonnement | Outil à installer | Compte |
 | --- | --- | --- |
 | Claude | [Claude Code](https://claude.com/claude-code) | Pro ou Max |
-| ChatGPT | [Codex](https://github.com/openai/codex) | un abonnement ChatGPT |
+| ChatGPT | [Codex](https://github.com/openai/codex) | un compte ChatGPT, même gratuit |
 | Gemini | [Antigravity](https://antigravity.google) 1.6 ou plus | un compte Google, même gratuit |
 | Gemini entreprise | [Gemini CLI](https://github.com/google-gemini/gemini-cli) | un compte professionnel ou une clé |
+| Un autre | GitHub Copilot, Cursor, OpenCode, Qwen Code, Kimi Code, Grok Build, Mistral Vibe, Cline, goose, Kiro, Junie, Factory Droid, Auggie, Kilo, Qoder, Devin, CodeBuddy, IBM Bob, Muse Code | celui que tu y utilises déjà |
 
-L'un d'eux atteint sa limite ? Rien n'est perdu. Les agents reprennent tout seuls quand elle repart, ou continuent tout de suite sur un autre.
+Le tien n'y est pas ? S'il parle l'[Agent Client Protocol](https://agentclientprotocol.com), donne son nom et la commande qui le lance : Réglages → Abonnements → Un autre agent. Chaque outil garde ta connexion et tes clés : Drah Work ne te les demande pas. Pour un modèle qui tourne sur ton ordinateur, passe par un outil qui sait s'en servir, comme OpenCode.
+
+L'un d'eux atteint sa limite ? Rien n'est perdu. Les agents reprennent tout seuls quand elle repart, ou continuent tout de suite sur un autre. Active « continuer avec un autre » dans Réglages → Abonnements et ça se fait tout seul : pratique avec des comptes gratuits, et sans abonnement Claude.
+
+La liste des modèles vient de chaque outil, anciens compris. Chaque modèle n'apparaît qu'une fois, et son effort se règle sur une seule barre. Claude Code est branché sur un autre fournisseur (GLM, Bedrock, une passerelle) ? Ses modèles y sont aussi, et « Un autre modèle… » accepte n'importe quel nom. Si ton compte n'a pas le modèle demandé, l'agent continue avec celui par défaut et te le dit.
 
 ![Une carte ambre : l'abonnement Claude est à sa limite, api et mobile reprendront à 10:30. Attendre, passer sur ChatGPT, utilisé à 41 %, ou passer sur Gemini, utilisé à 34 %.](docs/img/fr/limit.webp)
 
@@ -111,6 +132,8 @@ L'un d'eux atteint sa limite ? Rien n'est perdu. Les agents reprennent tout seul
 Un projet, un étage, une ambiance : atelier, serre, nuit, littoral, chalet ou station. Chaque agent a son visage et sa couleur. Il travaille à son bureau, prend un café quand il est libre, s'endort quand il est inactif, va voir un collègue ou vient à ton bureau avec sa question.
 
 `Alt 0` replie l'étage, et « Mouvement » dans les réglages le rend immobile. Au calme, il prend 2 à 4 % d'un cœur du processeur ; caché, rien du tout.
+
+Les jours de fête, l'étage se décore et les agents libres jouent le jeu : Noël, le Nouvel An avec son compte à rebours et ses confettis à minuit, la Saint-Valentin, Halloween, et la fête de l'indépendance du Togo. « Fêtes », dans les réglages, les montre tout de suite ou les coupe. Pour ajouter la fête nationale de ton pays, remplis une fiche dans [pays.ts](ui/src/office/pays.ts) : une date, un drapeau, des couleurs.
 
 ![La même discussion en thème sombre, avec la fiche de l'agent api ouverte à droite.](docs/img/fr/dark.webp)
 
@@ -146,8 +169,13 @@ Un vocal est écrit par ton navigateur. Il le fait sans envoi à un service si t
 ## Dépenser moins
 
 - **Écris directement au bon agent.** Le chef d'équipe découpe un gros sujet et le répartit : utile à partir de trois agents, trop cher pour une petite demande.
-- **Vide la mémoire d'un agent entre deux sujets.** Un agent relit toute sa conversation à chaque étape.
-- **Profil léger** : sans tes plugins, skills et serveurs MCP, un agent Claude démarre avec environ 24 000 tokens au lieu de 47 000 sur une configuration chargée.
+- **Regarde ce qu'une tâche a coûté** : ses tours, son temps, ses tokens, et son prix quand l'outil le donne, écrits sur la tâche.
+- **Une conversation neuve par sujet.** Un agent relit toute sa conversation à chaque étape. Quand une tâche n'a rien à voir avec la précédente, il repart à neuf tout seul, avec son carnet.
+- **Un seul agent pour une petite tâche.** Une équipe travaille en parallèle et chacun reste dans son code : ça fait gagner du temps sur les grosses tâches, pas des tokens. Pour un petit changement, un seul agent coûte moins cher.
+- **Profil léger**, actif pour les nouveaux agents : sans tes plugins, skills et serveurs MCP, un agent Claude démarre avec environ 20 000 tokens au lieu de 45 000 sur une configuration chargée. Coupe-le pour un agent qui a besoin d'un de tes skills.
+- **Une mémoire qui reste courte.** Au-delà de 150 000 tokens, un agent résume sa conversation. La limite se change, mais trop basse elle coûte plus cher : chaque résumé se paie.
+- **La vérification ne coûte rien quand elle réussit** : c'est ton ordinateur qui lance les tests, pas l'agent. Seule une erreur lui revient.
+- **Peu de messages.** Un message ne réveille que ceux qui ont quelque chose à faire. Les autres le lisent à leur prochain tour.
 - **Budget par agent** : une fois atteint, l'agent s'arrête et te prévient.
 - **Ne rien faire ne coûte rien.** Un agent ne dépense que quand il travaille. Endors-le pour libérer la mémoire de l'ordinateur : le prochain message le réveille là où il en était.
 - Une tâche qui en attend une autre n'est confiée qu'au bon moment : personne n'est réveillé pour rien.
@@ -156,27 +184,22 @@ Un vocal est écrit par ton navigateur. Il le fait sans envoi à un service si t
 
 Deux personnes peuvent partager un étage : agents, messages, fichiers, tâches, accords et votes.
 
-```bash
-# Celui qui accueille, joignable par l'autre : réseau local, VPN ou Tailscale
-drah link offer boutique --url http://100.64.0.12:7778
+Réglages → Autres machines : l'un crée un code d'invitation, l'autre le colle. Les deux doivent pouvoir se joindre : même réseau local, VPN ou Tailscale. Dans un terminal, c'est `drah link offer` et `drah link join`.
 
-# L'autre, avec le code affiché
-drah link join drah1.eyJ1Ijoi…
-```
-
-Chacun garde ses agents, ses abonnements et son code. Les échanges sont signés avec le secret du code, mais **pas chiffrés** : passe par un réseau privé, jamais directement par Internet. Réglages → Autres machines montre l'état du lien.
+Chacun garde ses agents, ses abonnements et son code. Les échanges sont chiffrés et signés avec le secret du code : envoie-le en privé. Une liaison faite avec une ancienne version reste seulement signée ; refais un code pour la chiffrer.
 
 ## Sécurité et données
 
 - Il n'y a ni serveur Drah Work, ni télémétrie. L'interface n'écoute que sur ton ordinateur, et tes données sont dans `~/.drah-work`.
-- Tu choisis ce que chaque agent fait sans demander : lecture seule, modifications, tout sauf ce qui est dangereux, ou ton accord avant chaque action sensible. ChatGPT et Gemini ne savent pas demander en cours de route : ce qui n'est pas permis leur est refusé.
+- Tu choisis ce que chaque agent fait sans demander : lecture seule, modifications, tout sauf ce qui est dangereux, ou ton accord avant chaque action sensible. ChatGPT et Gemini ne savent pas demander en cours de route : ce qui n'est pas permis leur est refusé. Les autres te demandent.
 - Drah Work ajoute ses hooks à `~/.claude/settings.json`, après en avoir gardé une copie dans `settings.json.before-drah-work`. Tes autres sessions Claude Code ne le voient pas et ne paient rien pour lui : seuls les dossiers d'un étage y sont reliés.
 
 ## Bon à savoir
 
 - Drah Work est fait et utilisé sous Windows, surtout avec Claude Code. Sous macOS et Linux, seuls les tests automatiques sont passés pour l'instant.
-- **Antigravity** est tout récent ici, et n'a rencontré pour l'instant qu'un Antigravity simulé. Si tu l'utilises, [dis-moi comment ça se passe](https://github.com/HackermanMe/drah-work/issues). Sous Windows, il peut faire clignoter une console, un défaut connu de l'outil.
+- **Antigravity** est tout récent ici, et n'a servi pour l'instant que sous Windows. Si tu l'utilises, [dis-moi comment ça se passe](https://github.com/HackermanMe/drah-work/issues). Sous Windows, il peut faire clignoter une console, un défaut connu de l'outil.
 - **Codex sous Windows** est lent : il refait les droits des dossiers avant chaque commande.
+- **Copilot, Cursor, OpenCode et les autres** passent par un protocole commun. C'est neuf : la liaison est testée avec un agent simulé, pas encore avec chacun d'eux en vrai. Le tien coince ? [Dis-le-moi](https://github.com/HackermanMe/drah-work/issues).
 - La suppression d'une tâche ou d'un accord ne passe pas encore d'un ordinateur à l'autre.
 
 ## Commandes
@@ -198,7 +221,7 @@ Dans VS Code, rien à faire : ouvre Claude Code dans un dossier de l'équipe.
 
 ```bash
 npm install && npm run build   # construit ui/dist (React, Vite, Tailwind)
-npm test                       # onze suites côte à côte, sans aucun vrai agent
+npm test                       # toutes les suites côte à côte, sans aucun vrai agent
 npm run test:live              # avec de vrais agents (environ 0,70 $)
 ```
 
@@ -206,6 +229,6 @@ Les tickets et les contributions sont bienvenus, en français comme en anglais.
 
 ## Licence
 
-[MIT](LICENSE). Drah Work n'est affilié ni à Anthropic, ni à OpenAI, ni à Google, ni à Telegram.
+[MIT](LICENSE). Drah Work n'est affilié ni à Anthropic, ni à OpenAI, ni à Google, ni à Telegram, ni à aucun éditeur des outils cités.
 
 Le chat s'appelle Tac. À l'envers, « Tac » donne « cat ».

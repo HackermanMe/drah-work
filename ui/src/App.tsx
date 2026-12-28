@@ -78,7 +78,7 @@ function Offline({ late }: { late: boolean }) {
     <div className="m-auto flex max-w-sm flex-col items-center px-6 text-center" role="status">
       <PixelObject name="chat2" scale={5} className="mb-4" /><h2 className="text-[18px] font-semibold">{stale ? tr("Drah Work {0} is installed", VERSION) : tr("Drah Work isn't answering")}</h2>
       {stale && step !== "hand" ? <>
-        <p className="mt-1.5 text-pretty text-muted-foreground">{tr("Version {0} is still running. The team stops during the restart and keeps its memory.", stale)}</p>
+        <p className="mt-1.5 text-pretty text-muted-foreground">{stale === VERSION ? tr("The one before the update is still running. The team stops during the restart and keeps its memory.") : tr("Version {0} is still running. The team stops during the restart and keeps its memory.", stale)}</p>
         <Button className="mt-4" disabled={step === "wait"} onClick={restart}>{step === "wait" ? tr("Restarting…") : tr("Restart")}</Button>
       </> : <p className="mt-1.5 text-pretty text-muted-foreground">{trx(stale ? "Run {0} in a terminal. This page will follow on its own." : "Run {0} in a terminal. This page reconnects on its own.", <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[13px]">drah</code>)}</p>}
     </div>

@@ -18,13 +18,13 @@
 
 One agent per folder: the server, the website, the app. They ask each other questions, agree on contracts across repos and review each other's code. You follow along like in any group chat and decide what matters. No more carrying answers from one session to the next.
 
-Each agent works with the plan you give it: Claude, ChatGPT or Gemini. Everything runs on your computer.
+Each agent works with the tool and account you already have: Claude, ChatGPT, Gemini, Copilot, Cursor, OpenCode… One is enough, and you can mix them. Everything runs on your computer.
 
-**Is it for you?** Yes, if your project is spread over several folders or repos that have to fit together. If everything lives in one folder, a single Claude Code session is simpler and uses less.
+**Is it for you?** Yes, if your project is spread over several folders or repos that have to fit together: each agent only keeps its own in mind. If everything lives in one folder, a single session of your usual tool is simpler and uses less.
 
 ## Install
 
-You need [Node.js 20 or later](https://nodejs.org) and at least one of these tools, signed in to your account: [Claude Code](https://claude.com/claude-code), [Codex](https://github.com/openai/codex) or [Antigravity](https://antigravity.google).
+You need [Node.js 20 or later](https://nodejs.org) and one coding agent, signed in to your account: [Claude Code](https://claude.com/claude-code), [Codex](https://github.com/openai/codex), [Antigravity](https://antigravity.google) or [one of twenty others](#use-every-plan-you-already-pay-for). Don't have one? The interface gives you the command to install it, and some of them work with a free account.
 
 ```bash
 npm install -g drah-work
@@ -65,6 +65,22 @@ The first line unlinks Claude Code and your folders. Your conversations stay in 
 - **They ask each other.** The website's agent needs something from the server? It asks the other agent, and a Claude agent answers even in the middle of its work. You read the exchange and copy nothing.
 - **You see who does what**: who is writing, which file is open, which command is running, who is asleep.
 
+### Work on the same task, like a real team
+
+Put several agents on one task: `@web @design New checkout page`. The first one leads: it splits the work, gives each one a part, checks the whole and closes it. The others only wake up for their part.
+
+Architect, interface designer, server, interface, tests, security: pick a **job** when you set up an agent and it gets the working rules that go with it, plus a model and an effort to start from. Change any of it.
+
+Two jobs have their own moment in a shared task. The **architect** writes the contract before the work is split: nobody starts without it. The **tester** checks the whole at the end: the task only closes if nothing turns up, otherwise each problem goes to whoever wrote that code and the tester comes back afterwards. After three rounds, it asks you what to do.
+
+**Done means checked.** Give an agent its check command (`npm test`, for example): it runs when the agent closes a task. It fails? The task stays open and the agent gets the error. The result shows on the task, next to what the task cost.
+
+**A notebook per folder.** What an agent learned there, a command, a trap, a convention, is waiting for it in its next conversation. You can read it and correct it in the agent's profile.
+
+**Two agents in the same folder?** The second one gets its own git copy, your uncommitted work included. Finished work travels: an agent starting a task already has what the others completed. Work in progress stays with its author: something half-written doesn't break a teammate's tests. Before closing a task, each one receives what was finished in the meantime and runs the tests again on the whole. Two agents changed the same lines? The last one to finish settles both. Git doesn't track your folder yet? Drah Work offers to set it up. This needs git 2.38 or later.
+
+**Your commits stay yours.** Drah Work commits nothing without you: the changes land in your folder. Happy with a finished task? “Commit to my branch” turns it into one commit, with its changes alone. Prefer a branch per task? Turn it on in the floor's settings: `drah-work/api/checkout-page` is ready for your pull request, and neither your branch nor your files moved.
+
 ### Vote on technical choices, leave you the rest
 
 Two good technical options? The agents concerned vote and apply the result, and you can change it in one click. Product, money, security and deletions always come to you: the question arrives with its answers ready, and the keys `1` to `4` pick one.
@@ -85,22 +101,27 @@ Open a task to see everything that changed since it started, committed or not. C
 
 The **reviewer** is another model, and it can only read. It looks for what breaks: five issues at most, each with a concrete case. Run it when you like, or turn on “Automatic review” in the tasks: a serious issue then goes back to the agent once, and after that you decide. A small task costs a few cents.
 
-This needs a git repository, and writes nothing to it. Files ignored by git and common secrets (`.env`, private keys) are never copied.
+This needs a git repository, and a review writes nothing to it. Files ignored by git and common secrets (`.env`, private keys) are never copied.
 
 ### Use every plan you already pay for
 
 ![The plans in the settings: Claude with seven agents, ChatGPT with one, Gemini with one, and for each the share used over five hours and over the week.](docs/img/en/plans.webp)
 
-Claude for the server, Gemini for the website, ChatGPT for the tests: you choose the plan agent by agent and change it when you like. The share already used is read from each tool, and costs nothing to read.
+Claude for the server, Gemini for the website, ChatGPT for the tests: you choose the plan agent by agent and change it when you like. The share already used is read from the tool when it gives it, and costs nothing to read.
 
 | Plan | Tool to install | Account |
 | --- | --- | --- |
 | Claude | [Claude Code](https://claude.com/claude-code) | Pro or Max |
-| ChatGPT | [Codex](https://github.com/openai/codex) | a ChatGPT plan |
+| ChatGPT | [Codex](https://github.com/openai/codex) | a ChatGPT account, even a free one |
 | Gemini | [Antigravity](https://antigravity.google) 1.6 or later | a Google account, even a free one |
 | Gemini for business | [Gemini CLI](https://github.com/google-gemini/gemini-cli) | a business account or a key |
+| Another one | GitHub Copilot, Cursor, OpenCode, Qwen Code, Kimi Code, Grok Build, Mistral Vibe, Cline, goose, Kiro, Junie, Factory Droid, Auggie, Kilo, Qoder, Devin, CodeBuddy, IBM Bob, Muse Code | the one you already use there |
 
-One of them reaches its limit? Nothing is lost. The agents pick up on their own when it resets, or carry on right away with another plan.
+Yours isn't there? If it speaks the [Agent Client Protocol](https://agentclientprotocol.com), give its name and the command that starts it: Settings → Plans → Another agent. Each tool keeps your sign-in and your keys: Drah Work doesn't ask for them. For a model that runs on your computer, go through a tool that can use it, such as OpenCode.
+
+One of them reaches its limit? Nothing is lost. The agents pick up on their own when it resets, or carry on right away with another plan. Turn on “go on with another” in Settings → Plans and it happens by itself: handy with free accounts, and no Claude plan is needed.
+
+The list of models comes from each tool, older ones included. Each model appears once, and you set its effort on a single scale. Claude Code connected to another provider (GLM, Bedrock, a gateway)? Its models show up too, and “Another model…” takes any name. If your account doesn't have the model you asked for, the agent goes on with the default one and tells you.
 
 ![An amber card: the Claude plan has reached its limit, api and mobile pick up again at 10:30. Wait, switch to ChatGPT, 41% used, or switch to Gemini, 34% used.](docs/img/en/limit.webp)
 
@@ -111,6 +132,8 @@ One of them reaches its limit? Nothing is lost. The agents pick up on their own 
 One project, one floor, one mood: workshop, greenhouse, night, seaside, chalet or station. Every agent has its own face and color. It works at its desk, gets a coffee when it's free, falls asleep when idle, walks over to a colleague, or comes to your desk with a question.
 
 `Alt 0` folds the floor away, and “Motion” in the settings keeps it still. On a calm day it takes 2 to 4% of one processor core, and nothing at all when hidden.
+
+On holidays the floor dresses up and the free agents play along: Christmas, New Year with its countdown and midnight confetti, Valentine's Day, Halloween, and Togo's Independence Day. “Holidays” in the settings shows them right away or turns them off. To add your country's national day, fill in a card in [pays.ts](ui/src/office/pays.ts): a date, a flag, some colors.
 
 ![The same chat in the dark theme, with the profile of the api agent open on the right.](docs/img/en/dark.webp)
 
@@ -146,8 +169,13 @@ Your browser writes out your voice notes. It does it without sending them anywhe
 ## Spend less
 
 - **Write straight to the right agent.** The team lead splits a big topic and hands it out: useful from three agents up, too expensive for a small request.
-- **Clear an agent's memory between two topics.** An agent reads its whole conversation again at every step.
-- **Light profile**: without your plugins, skills and MCP servers, a Claude agent starts with about 24,000 tokens instead of 47,000 on a busy setup.
+- **See what a task cost**: its turns, time and tokens, and its price when the tool gives it, written on the task.
+- **A new conversation for each topic.** An agent reads its whole conversation again at every step. When a task has nothing to do with the last one, it starts afresh on its own, with its notebook.
+- **One agent for a small task.** A team works in parallel and keeps each agent in its own code: that saves time on big tasks, not tokens. For a small change, a single agent costs less.
+- **Light profile**, on for new agents: without your plugins, skills and MCP servers, a Claude agent starts with about 20,000 tokens instead of 45,000 on a busy setup. Turn it off for an agent that needs one of your skills.
+- **A memory that stays short.** Past 150,000 tokens, an agent sums up its conversation. You can change the limit, but set too low it costs more: every summary is paid for.
+- **A check that passes costs nothing**: your computer runs the tests, not the agent. Only an error goes back to it.
+- **Few messages.** A message only wakes up those who have something to do. The others read it on their next turn.
 - **A budget per agent**: once it's reached, the agent stops and tells you.
 - **Doing nothing costs nothing.** An agent only spends while it works. Put it to sleep to free your computer's memory: the next message wakes it up where it left off.
 - A task that waits for another one is only handed over at the right time, so nobody is woken up for nothing.
@@ -156,27 +184,22 @@ Your browser writes out your voice notes. It does it without sending them anywhe
 
 Two people can share a floor: agents, messages, files, tasks, contracts and votes.
 
-```bash
-# The host, reachable by the other one: local network, VPN or Tailscale
-drah link offer shop --url http://100.64.0.12:7778
+Settings → Other computers: one creates an invitation code, the other pastes it. Both must reach each other: same local network, VPN or Tailscale. In a terminal, it's `drah link offer` and `drah link join`.
 
-# The guest, with the code shown on the host
-drah link join drah1.eyJ1Ijoi…
-```
-
-Everyone keeps their own agents, plans and code. What goes through is signed with the code's secret but **not encrypted**: use a private network, never the open Internet. Settings → Other computers shows the state of the link.
+Everyone keeps their own agents, plans and code. What goes through is encrypted and signed with the code's secret: send the code privately. A link made with an older version stays signed only; make a new code to encrypt it.
 
 ## Security and data
 
 - There is no Drah Work server and no telemetry. The interface only listens on your computer, and your data is in `~/.drah-work`.
-- You choose what each agent may do without asking: read only, edit files, everything except what's dangerous, or ask you before each sensitive action. ChatGPT and Gemini can't ask along the way: what isn't allowed is refused.
+- You choose what each agent may do without asking: read only, edit files, everything except what's dangerous, or ask you before each sensitive action. ChatGPT and Gemini can't ask along the way: what isn't allowed is refused. The others ask you.
 - Drah Work adds its hooks to `~/.claude/settings.json`, after keeping a copy in `settings.json.before-drah-work`. Your other Claude Code sessions don't see it and pay nothing for it: only the folders you put on a floor are linked.
 
 ## Good to know
 
 - Drah Work is made and used on Windows, mostly with Claude Code. On macOS and Linux, only the automatic tests have run so far.
-- **Antigravity** support is new and has only met a simulated Antigravity so far. If you use it, [tell me how it goes](https://github.com/HackermanMe/drah-work/issues). On Windows it can make a console window blink, a known issue of the tool.
+- **Antigravity** support is new and has only been used on Windows so far. If you use it, [tell me how it goes](https://github.com/HackermanMe/drah-work/issues). On Windows it can make a console window blink, a known issue of the tool.
 - **Codex on Windows** is slow: it rebuilds folder permissions before every command.
+- **Copilot, Cursor, OpenCode and the others** go through a common protocol. This is new: the link is tested with a simulated agent, not yet with each of them for real. Yours gets stuck? [Tell me](https://github.com/HackermanMe/drah-work/issues).
 - Deleting a task or a contract doesn't carry over to the other computer yet.
 
 ## Commands
@@ -198,7 +221,7 @@ In VS Code there is nothing to do: open Claude Code in one of the team's folders
 
 ```bash
 npm install && npm run build   # builds ui/dist (React, Vite, Tailwind)
-npm test                       # eleven suites side by side, without any real agent
+npm test                       # all the suites side by side, without any real agent
 npm run test:live              # with real agents (about $0.70)
 ```
 
@@ -206,6 +229,6 @@ Issues and pull requests are welcome, in English or in French.
 
 ## License
 
-[MIT](LICENSE). Drah Work is not affiliated with Anthropic, OpenAI, Google or Telegram.
+[MIT](LICENSE). Drah Work is not affiliated with Anthropic, OpenAI, Google, Telegram or the maker of any tool named here.
 
 The cat is called Tac. Read it backwards too.

@@ -3,11 +3,14 @@
 import fs from "node:fs";
 import readline from "node:readline";
 const note = (o) => fs.appendFileSync(process.env.FAKE_OUT, JSON.stringify(o) + "\n"), out = (o) => console.log(JSON.stringify(o)), args = process.argv.slice(2);
-note({ args, prompt: "", teams: process.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS || null });
+if (!args.includes("--no-session-persistence")) note({ args, prompt: "", teams: process.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS || null, key: process.env.ANTHROPIC_BASE_URL || null, bundled: process.env.CLAUDE_CODE_DISABLE_BUNDLED_SKILLS || null, shell: process.env.CLAUDE_CODE_USE_POWERSHELL_TOOL || null });
 const id = args[Math.max(args.indexOf("--session-id"), args.indexOf("--resume")) + 1], limit = process.env.FAKE_LIMIT;
 const windows = (used, until) => ({ five_hour: { utilization: used, resetsAt: until, status: used < 1 ? "allowed" : "rejected" }, seven_day: { utilization: 0.22, resetsAt: until + 90_000, status: "allowed" } });
 readline.createInterface({ input: process.stdin }).on("line", (l) => {
   const e = JSON.parse(l);
+  // La vraie liste a plus de champs ; « opus » est ici remplacé par le modèle d'un autre fournisseur.
+  if (e.request?.subtype === "initialize") return out({ type: "control_response", response: { subtype: "success", request_id: e.request_id, response: { models: [{ value: "default", resolvedModel: "glm-5", displayName: "Default (recommended)" },
+    { value: "opus", resolvedModel: process.env.ANTHROPIC_DEFAULT_OPUS_MODEL || "claude-opus-5-6", displayName: process.env.ANTHROPIC_DEFAULT_OPUS_MODEL || "Opus 5.6", description: "For complex work" }, { value: "claude-opus-5-5", resolvedModel: "claude-opus-5-5", displayName: "Opus 5.5", overflow: true, supportsEffort: true, supportedEffortLevels: ["low", "high", "max"] }] } } });
   if (e.type !== "user") return;
   note({ bin: "claude", session: id, prompt: e.message.content[0].text });
   if (!limit) return;

@@ -9,7 +9,7 @@ import { ui, useMedia } from "@/lib/ui";
 import type { Actor, Office, Scene } from "@/office/engine";
 import { Stage, type Say } from "./Stage";
 import { Code, IconAction, Keys } from "./shared";
-import { NoClaude, Steps } from "./Welcome";
+import { NoTool, Steps } from "./Welcome";
 import { tr, trx } from "@/lib/i18n";
 
 const mate = (id: string, hue: number, look: string, status: Actor["status"] = "libre"): Actor => ({ id, name: id, hue, look: parseLook(look), status });
@@ -43,12 +43,12 @@ const TOUR: Chapter[] = [
 
 const SAVE: [string, string][] = [
   [tr("Write straight to the right person"), tr("The team lead reads everything and hands out the work: useful from three agents up, too expensive for a small request.")],
-  [tr("Clear the memory between two topics"), tr("An agent rereads its whole conversation at every step. Starting fresh cuts the bill.")],
-  [tr("A tweak in a single folder?"), tr("Your usual Claude Code session is enough.")],
+  [tr("One task per topic"), tr("An agent rereads its whole conversation at every step. Each new task starts a fresh one: a chat that jumps between topics costs more and more.")],
+  [tr("Give it a command that proves its work"), tr("With your tests in its settings, it only says “done” when they pass. A mistake caught there never comes back to you.")],
 ];
 
 export function Guide() {
-  const project = useStore((s) => s.project), look = useStore((s) => s.hub?.settings.me.look), [at, setAt] = useState({ i: 0, n: 0 }), done = useStore((s) => s.talk.list.some((m) => m.from === "user")), chapter = TOUR[at.i];
+  const claude = useStore((s) => !!s.hub?.engines.some((e) => e.id === "claude" && e.installed)), project = useStore((s) => s.project), look = useStore((s) => s.hub?.settings.me.look), [at, setAt] = useState({ i: 0, n: 0 }), done = useStore((s) => s.talk.list.some((m) => m.from === "user")), chapter = TOUR[at.i];
   const start = useCallback((): Scene => ({ mood: moodOf(project), actors: [...CAST, { id: "user", name: "user", hue: hueOf("user"), look: parseLook(look), role: "you", status: "libre" }], cards: FEW, contract: 1 }), [project, look]);
   const [scene, setScene] = useState<Scene>(start), [says, setSays] = useState<Record<string, Say>>({}), office = useRef<Office | null>(null);
   const steps = useRef<HTMLElement>(null);
@@ -87,13 +87,13 @@ export function Guide() {
         </section>
       </div>
       <div className="mx-auto grid max-w-[980px] gap-10 px-5 pb-14 md:px-8">
-        {!done && <section><NoClaude /><h2 className="mb-3 text-[18px] font-semibold">{tr("To get started")}</h2><Steps /></section>}
+        {!done && <section><NoTool /><h2 className="mb-3 text-[18px] font-semibold">{tr("To get started")}</h2><Steps /></section>}
         <section><h2 className="mb-4 text-[18px] font-semibold">{tr("Spend less")}</h2>
           <dl className="grid gap-x-10 gap-y-5 md:grid-cols-3">{SAVE.map(([t, d]) => <div key={t}><dt className="text-[15px] font-medium text-pretty">{t}</dt><dd className="mt-1 text-pretty text-muted-foreground">{d}</dd></div>)}</dl></section>
         <section className="grid items-start gap-x-10 gap-y-6 md:grid-cols-2">
           <div><h2 className="mb-1.5 text-[18px] font-semibold">{tr("Go fast")}</h2><p className="text-pretty text-muted-foreground">{trx("Right-click anything to act on it. {0} show up with {1}.", <button className="font-medium text-primary hover:underline" onClick={() => ui.open("keys")}>{tr("All the shortcuts")}</button>, <Keys keys="?" />)}</p></div>
-          <div><h2 className="mb-1.5 text-[18px] font-semibold">{tr("Stay in your terminal")}</h2><p className="mb-2 text-pretty text-muted-foreground">{tr("In the folder: the first one adds it to the floor, the second one opens Claude Code there, connected to the team.")}</p>
-            <div className="grid gap-1.5">{[`drah join ${project ?? tr("my-project")}`, "drah claude"].map((c) => <Code key={c} text={c} className="bg-accent" />)}</div></div>
+          {claude && <div><h2 className="mb-1.5 text-[18px] font-semibold">{tr("Stay in your terminal")}</h2><p className="mb-2 text-pretty text-muted-foreground">{tr("In the folder: the first one adds it to the floor, the second one opens Claude Code there, connected to the team.")}</p>
+            <div className="grid gap-1.5">{[`drah join ${project ?? tr("my-project")}`, "drah claude"].map((c) => <Code key={c} text={c} className="bg-accent" />)}</div></div>}
         </section>
       </div>
     </div>

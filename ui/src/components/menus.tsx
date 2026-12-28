@@ -1,12 +1,12 @@
 // Ce que propose chaque menu : un agent, un étage, un message, une tâche, un accord. Le raccourci affiché à droite fait la même chose au clavier.
-import { AppWindow, ArrowLeftRight, BellRing, Building2, CirclePause, ClipboardCopy, CornerUpLeft, DoorOpen, Eraser, Eye, FileDiff, FolderOpen, Forward, Hand, ListPlus, LogOut, MessageCircle, Moon, Palette, PenLine, Pin, PinOff, Play, RotateCcw, ScanSearch, SlidersHorizontal, Sparkles, SquareTerminal, Trash2, UserPlus, UserRound, Volume2, VolumeX } from "lucide-react";
+import { AppWindow, ArrowLeftRight, BellRing, Building2, CirclePause, ClipboardCopy, CornerUpLeft, DoorOpen, Eraser, Eye, FileDiff, FolderOpen, Forward, GitCommitHorizontal, Hand, ListPlus, LogOut, MessageCircle, Moon, PenLine, Pin, PinOff, Play, RotateCcw, ScanSearch, SlidersHorizontal, Sparkles, SquareTerminal, Trash2, UserPlus, UserRound, UsersRound, Volume2, VolumeX } from "lucide-react";
 import { actions, crewOf, getStore, type Agent, type Message } from "@/lib/api";
-import { displayName, isActive, isMine, isPaused, plain, projectLabel, usedText } from "@/lib/util";
+import { displayName, isActive, isMine, isPaused, plain, projectLabel, upFront, usedText } from "@/lib/util";
 import { extraOf } from "@/lib/talk";
 import { getUi, ui } from "@/lib/ui";
 import { speak, speaking } from "@/lib/speech";
 import { acts, inTerminal, isLocal } from "./acts";
-import { COLS } from "./Tasks";
+import { canLand, COLS } from "./Tasks";
 import type { Item } from "./Menu";
 import { copy, run } from "./shared";
 import { tr } from "@/lib/i18n";
@@ -17,7 +17,7 @@ const crewNames = () => { const { hub, project } = getStore(); return crewOf(hub
 
 export const engineItems = (a: Agent): Item[] => {
   const { engines = [], usage } = getStore().hub ?? {}, now = a.engine || "claude";
-  return engines.filter((e) => e.installed || e.id !== "gemini").map((e) => ({ label: e.name, on: e.id === now, hint: e.id === now ? undefined : !e.installed ? tr("to add…") : usage?.refused[e.id] ? tr("to reconnect") : usage?.limits.some((l) => l.engine === e.id) ? tr("limit reached") : usedText(usage?.plans[e.id]) || e.label, run: () => (e.installed ? acts.engine(a, e.id) : ui.open("settings", "plans")) }));
+  return upFront(engines).map((e) => ({ label: e.name, on: e.id === now, hint: e.id === now ? undefined : !e.installed ? tr("to add…") : usage?.refused[e.id] ? tr("to reconnect") : usage?.limits.some((l) => l.engine === e.id) ? tr("limit reached") : usedText(usage?.plans[e.id]) || e.label, run: () => (e.installed ? acts.engine(a, e.id) : ui.open("settings", "plans")) }));
 };
 
 export function agentItems(name: string): Item[] {
@@ -41,6 +41,7 @@ export function agentItems(name: string): Item[] {
     { label: tr("Open its folder"), icon: FolderOpen, sub: [
       { label: tr("In VS Code"), icon: AppWindow, run: () => acts.open(a, "vscode") }, { label: tr("In the file explorer"), icon: FolderOpen, run: () => acts.open(a, "explorer") }, { label: tr("In a terminal, to take over"), icon: SquareTerminal, run: () => acts.open(a, "terminal") },
     ] },
+    ...(a.lead ? [] : [{ label: tr("Add an agent to its folder"), icon: UserPlus, run: () => ui.open("launch", undefined, a.copyOf?.path ?? a.cwd) }]),
     ...(a.lead ? [] : [{ label: tr("Move to another floor"), icon: Building2, sub: [...elsewhere.map((p): Item => ({ label: projectLabel(p), run: () => acts.move(a, p) })), ...(a.project ? [{ label: tr("No floor"), icon: LogOut, run: () => acts.move(a, null) }] : [])] as Item[] }]),
     "-",
     { label: tr("Remove…"), icon: Trash2, danger: true, run: () => acts.forget(a) },
@@ -51,7 +52,7 @@ export function projectItems(p: string): Item[] {
   const { hub, project } = getStore(), crew = crewOf(hub, p).filter((a) => a.hosted && !a.remote);
   return [
     ...(p !== project ? [{ label: tr("Go there"), icon: DoorOpen, run: () => ui.project(p) }, "-" as const] : []),
-    { label: tr("Change the style"), icon: Palette, run: () => { ui.project(p); ui.open("project-edit"); } },
+    { label: tr("Floor settings"), icon: SlidersHorizontal, run: () => { ui.project(p); ui.open("project-edit"); } },
     { label: tr("Set up an agent"), icon: UserPlus, run: () => { ui.project(p); ui.open("launch"); } },
     "-",
     { label: tr("Wake the team up"), icon: Play, off: !crew.some(isPaused), run: () => acts.team("start", p) },
@@ -66,7 +67,7 @@ export const floorItems = (): Item[] => {
   const { floor } = getUi(), p = getStore().project;
   return [
     ...[3, 2, 1].map((h): Item => ({ label: { 3: tr("Large"), 2: tr("Normal"), 1: tr("Small") }[h]!, on: floor === h, run: () => ui.floor(h) })), { label: tr("Folded"), keys: "Alt 0", run: () => ui.floor(0) }, "-",
-    { label: tr("Change the style"), icon: Palette, off: !p, run: () => ui.open("project-edit") }, { label: tr("See the whole building"), icon: Building2, keys: "I", run: () => ui.go("tower") },
+    { label: tr("Floor settings"), icon: SlidersHorizontal, off: !p, run: () => ui.open("project-edit") }, { label: tr("See the whole building"), icon: Building2, keys: "I", run: () => ui.go("tower") },
   ];
 };
 
@@ -100,9 +101,11 @@ export function taskItems(id: number): Item[] {
   return [
     { label: tr("Open"), icon: Eye, run: () => ui.openTask(id) },
     { label: tr("Assign to"), icon: UserPlus, sub: crewNames().map((n) => ({ label: displayName(n), face: n, on: n === t.assignee, run: () => acts.give(t, n) })) },
+    { label: tr("Put on it too"), icon: UsersRound, off: t.status === "done", sub: crewNames().filter((n) => n !== t.assignee).map((n) => ({ label: displayName(n), face: n, on: t.with?.includes(n), run: () => run(actions.updateTask(id, { with: t.with?.includes(n) ? t.with.filter((x) => x !== n) : [...(t.with || []), n] }), t.with?.includes(n) ? tr("{0} is no longer on it.", displayName(n)) : tr("{0} joins in.", displayName(n))) })) },
     { label: tr("Move to"), icon: CirclePause, sub: COLS.map((c) => ({ label: c.label, on: c.id === t.status, run: () => acts.status(t, c.id, c.label) })) },
     { label: tr("Nudge {0}", displayName(t.assignee)), icon: BellRing, off: t.status === "done", run: () => acts.nudge(t) },
-    { label: tr("Have it reviewed"), icon: ScanSearch, off: !t.changes?.files, run: () => run(actions.review(id), tr("The reviewer is on it.")) }, "-",
+    { label: tr("Have it reviewed"), icon: ScanSearch, off: !t.changes?.files, run: () => run(actions.review(id), tr("The reviewer is on it.")) },
+    { label: tr("Commit to my branch"), icon: GitCommitHorizontal, off: !canLand(t), run: () => void acts.land(t) }, "-",
     { label: tr("Delete…"), icon: Trash2, danger: true, run: () => acts.removeTask(t) },
   ];
 }

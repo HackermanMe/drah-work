@@ -12,5 +12,6 @@ process.stdin.on("end", () => {
   out({ type: "item.started", item: { id: "i2", type: "mcp_tool_call", server: "drah", tool: "drah_send", arguments: { to: "all" }, status: "in_progress" } });
   out({ type: "item.completed", item: { id: "i2", type: "mcp_tool_call", server: "drah", tool: "drah_send", arguments: { to: "all" }, result: { content: [{ type: "text", text: "envoyé" }] }, status: "completed" } });
   out({ type: "item.completed", item: { id: "i3", type: "agent_message", text: "Terminé côté Codex." } });
-  out({ type: "turn.completed", usage: { input_tokens: 10, output_tokens: 5 } });
+  const n = process.argv.includes("resume") ? 2 : 1; // le vrai donne le cumul du fil, reprises comprises
+  out({ type: "turn.completed", usage: { input_tokens: 1000 * n, cached_input_tokens: 700 * n, output_tokens: 40 * n } });
 });

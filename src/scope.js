@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { CLAUDE_JSON, samePath } from "./home.js";
+import { CLAUDE_JSON, isCopy, samePath } from "./home.js";
 
 export const SERVER = path.join(path.dirname(fileURLToPath(import.meta.url)), "server.js").replace(/\\/g, "/");
 const isWin = process.platform === "win32";
@@ -23,7 +23,7 @@ const ours = (server) => /\/src\/server\.js$/.test(String(server?.args?.at(-1)).
 export const linked = (cwd, config) => { const d = declared(cwd, config); return !ours(d.bridge) && d.drah?.args?.at(-1) === SERVER; };
 
 export function enable(cwd) {
-  if (off() || linked(cwd)) return true;
+  if (off() || isCopy(cwd) || linked(cwd)) return true; // une copie git n'a que son agent, qui reçoit notre serveur à son lancement
   const now = declared(cwd);
   if (ours(now.bridge)) remove("bridge", cwd);
   if (now.drah) remove("drah", cwd);
@@ -31,7 +31,7 @@ export function enable(cwd) {
 }
 
 export function disable(cwd) {
-  if (off()) return;
+  if (off() || isCopy(cwd)) return;
   const now = declared(cwd);
   if (ours(now.bridge)) remove("bridge", cwd);
   if (now.drah) remove("drah", cwd);

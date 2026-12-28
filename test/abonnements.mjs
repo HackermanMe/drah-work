@@ -193,9 +193,9 @@ await quota.refresh(["antigravity"], 0);
 assert.equal(calls().length, count, "l'outil n'a pas été lancé");
 
 // ---- Sans Claude sur cet ordinateur, le chef d'équipe prend un autre abonnement
-const saved = ["DRAH_CLAUDE_BIN", "PATH", "HOME", "USERPROFILE"].map((k) => [k, process.env[k]]);
+const alone = { PATH: "", HOME: tmp, USERPROFILE: tmp, LOCALAPPDATA: tmp, APPDATA: tmp }, saved = ["DRAH_CLAUDE_BIN", ...Object.keys(alone)].map((k) => [k, process.env[k]]);
 delete process.env.DRAH_CLAUDE_BIN;
-Object.assign(process.env, { PATH: "", HOME: tmp, USERPROFILE: tmp });
+Object.assign(process.env, alone);
 const lead = store.agent(runtime.ensureLead("sans-claude"));
 for (const [k, v] of saved) if (v === undefined) delete process.env[k]; else process.env[k] = v;
 assert.deepEqual([lead.lead, lead.engine, lead.model], [true, "codex", ""]);

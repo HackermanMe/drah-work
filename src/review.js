@@ -6,6 +6,8 @@ import * as runtime from "./runtime.js";
 import { prune, tally } from "./git.js";
 import { aside } from "./aside.js";
 import { createParser, engineOf, reviewCommand } from "./engines.js";
+import { converse } from "./acp.js";
+import { killTree } from "./home.js";
 import * as usage from "./usage.js";
 import { language, tr, when } from "./i18n.js";
 
@@ -121,34 +123,37 @@ ${rules()}`;
 }
 
 // Lance le relecteur et rend sa réponse structurée. Rejette avec une phrase lisible par l'utilisateur.
-function read(id, { cwd, dirs = [], prompt, schema }) {
-  const model = store.settings().reviewModel;
-  const c = reviewCommand(model, { dirs: [...new Set(dirs)], schema });
-  const env = { ...process.env };
+// Son modèle n'est pas dans cette offre : le même outil relit avec celui par défaut.
+const read = (id, o, who = runtime.post("review")) => attempt(id, o, who).catch((e) => { if (!who.model || !runtime.explain(who.engine, e.message).model) throw e; return attempt(id, o, { engine: who.engine, model: "", effort: "" }); });
+function attempt(id, { cwd, dirs: also = [], prompt, schema }, { engine, model, effort }) {
+  const dirs = [...new Set(also)], c = reviewCommand({ engine, model, effort }, { dirs, schema });
+  const env = { ...process.env, ...c.env };
   for (const k of Object.keys(env)) if (k.startsWith("DRAH_") && k !== "DRAH_REVIEW_OUT") delete env[k]; // ce n'est pas un agent de l'équipe
   env.DRAH_REVIEWER = "1";
   return new Promise((resolve, reject) => {
-    const t0 = Date.now(), parse = c.engine !== "claude" && createParser(c.engine);
-    const proc = spawn(c.cmd, c.args, { cwd, env, shell: c.shell, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const t0 = Date.now(), parse = c.engine !== "claude" && !c.acp && createParser(c.engine);
+    const proc = spawn(c.cmd, c.args, { cwd, env, shell: c.shell, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     active.set(id, proc);
-    let out = "", err = "";
-    proc.stdout.setEncoding("utf8");
-    proc.stdout.on("data", (d) => { out += d; });
+    let out = "", err = "", r = null;
     proc.stderr.on("data", (d) => { err = (err + d).slice(-1000); });
-    proc.stdin.on("error", () => { /* processus déjà terminé */ });
     const full = c.engine === "claude" ? prompt : `${prompt}
 
 End with a single JSON object, no other text, matching this schema:
 ${JSON.stringify(schema)}`;
-    proc.stdin.end(c.encode ? c.encode(full) : full);
-    const timer = setTimeout(() => { proc.late = true; proc.kill(); }, TIMEOUT);
+    if (c.acp) converse(proc, { cwd, dirs, model, effort, mode: "plan", readonly: true, prompt: full, emit: (e) => { if (e.type === "result") r = e; } });
+    else {
+      proc.stdout.setEncoding("utf8");
+      proc.stdout.on("data", (d) => { out += d; });
+      proc.stdin.on("error", () => { /* processus déjà terminé */ });
+      proc.stdin.end(c.encode ? c.encode(full) : full);
+    }
+    const timer = setTimeout(() => { proc.late = true; killTree(proc); }, TIMEOUT);
     const failure = () => err.split("\n").filter((l) => l.trim() && !/^\s*(warning|at |ripgrep is not)/i.test(l)).join(" ").trim();
     proc.on("error", (e) => { clearTimeout(timer); reject(new Error(tr("Could not launch the reviewer: {0}", e.message))); });
     proc.on("close", (code) => {
       clearTimeout(timer);
       if (proc.stopped) return reject(Object.assign(new Error(tr("Review stopped.")), { stopped: true }));
       if (proc.late) return reject(new Error(tr("The reviewer didn't answer within 8 minutes.")));
-      let r = null;
       for (const line of out.split("\n")) {
         let e; try { e = JSON.parse(line); } catch { continue; }
         for (const ev of parse ? parse(e) : [e]) if (ev.type === "result") r = ev;
@@ -159,10 +164,10 @@ ${JSON.stringify(schema)}`;
       if (!data || r?.is_error) {
         const why = String(r?.is_error && r.result || failure() || tr("The reviewer stopped without a usable answer (code {0}).", code)).replace(/\s+/g, " ").slice(0, 300);
         if (!usage.isLimit(why, !!r?.is_error || !data)) return reject(Object.assign(new Error(why), { cost }));
-        const l = usage.hit({ engine: c.engine, model: c.engine === "claude" ? model : "" }, why);
+        const l = usage.hit({ engine, model: engine === "claude" ? model : "" }, why);
         return reject(Object.assign(new Error(tr("The {0} plan limit is reached. Run the review again {1}, or choose another reviewer in the settings.", engineOf(c.engine).label, when(l.until))), { cost }));
       }
-      resolve({ data, cost, ms: Date.now() - t0, model });
+      resolve({ data, cost, ms: Date.now() - t0, model: engine === "claude" ? model : [engine, model].filter(Boolean).join(":") });
     });
   }).finally(() => active.delete(id));
 }
@@ -182,8 +187,13 @@ const patchReview = (project, id, patch) => {
   return t && store.updateTask(project, id, { review: { ...t.review, ...patch } });
 };
 
-// Le dossier tel que l'agent l'a rendu. Tant qu'il n'a pas enchaîné sur une autre tâche, son état actuel compte : tu peux retoucher le code avant d'accepter.
-const rendered = (project, t) => (t.end && (t.status === "done" || (t.status === "review" && store.tasks(project).some((x) => x.id !== t.id && x.assignee === t.assignee && (x.base?.at || "") > t.end.at))) ? t.end.tree : null);
+// Le dossier tel que l'agent l'a rendu.
+const rendered = (project, t) => (t.status === "done" && t.end ? t.end.tree : store.handedIn(t, store.tasks(project)));
+// Ce qui a déjà été relu, ramené au départ actuel de la tâche : ce que d'autres ont changé depuis n'est pas une correction.
+async function seen(t, cwd) {
+  const { from, tree } = t.review, m = from && t.base && from !== t.base.tree && await git("merge", cwd, from, t.base.tree, tree);
+  return m && !m.clash.length ? m.tree : tree;
+}
 
 async function reviewTask(project, t) {
   const id = `${project}#${t.id}`, a = local(t.assignee);
@@ -194,7 +204,7 @@ async function reviewTask(project, t) {
   const log = (text, kind = "system") => runtime.get(a.name).log({ kind, text });
   const checking = t.review.round > 1 ? (t.review.findings || []).filter((f) => f.open) : null;
   try {
-    const d = await git("diff", a.cwd, checking ? t.review.tree : t.base?.tree, rendered(project, t));
+    const d = await git("diff", a.cwd, checking ? await seen(t, a.cwd) : t.base?.tree, rendered(project, t));
     if (hold.stopped) throw Object.assign(new Error(tr("Review stopped.")), { stopped: true });
     if (!d) throw new Error(tr("This folder isn't tracked by git: there are no changes to review."));
     if (!d.files.length && !checking) throw new Error(tr("No changes to review."));
@@ -206,7 +216,7 @@ async function reviewTask(project, t) {
     const again = (f) => old.some((o) => o.open && o.file === f.file && Math.abs((o.line || 0) - (f.line || 0)) <= 3);
     const fresh = cleanFindings(r.data.findings, a, Math.max(0, ...old.map((f) => f.id)) + 1).filter((f) => !checking || !again(f));
     const findings = [...old, ...fresh];
-    const done = patchReview(project, t.id, { state: "done", at: new Date().toISOString(), model: r.model || "claude", ms: r.ms, cost: (checking ? t.review.cost || 0 : 0) + r.cost, tree: d.tree,
+    const done = patchReview(project, t.id, { state: "done", at: new Date().toISOString(), model: r.model || "claude", ms: r.ms, cost: (checking ? t.review.cost || 0 : 0) + r.cost, tree: d.tree, from: t.base?.tree,
       summary: cut(r.data.summary, 300), findings, contract: t.contract && ["respecte", "ecart", "incertain"].includes(r.data.contract) ? r.data.contract : null, contractV: t.contract ? store.noteVersion(project, t.contract) : null });
     const open = findings.filter((f) => f.open);
     log(`Review of #${t.id}: ${open.length ? `${open.length} problem(s)` : "nothing to report"}`);
@@ -226,9 +236,9 @@ async function follow(project, t, open) {
   if (!automatic(project, t)) return;
   const grave = open.filter((f) => f.severity === "grave");
   if (!grave.length) {
-    await aside("./store.js", "changeTask", project, t.id, { status: "done" }, ME);
-    if (t.created_by && !["user", t.assignee].includes(t.created_by) && !store.agent(t.created_by)?.lead) store.send({ from: ME, to: [t.created_by], type: "done", auto: true, project, about: { task: t.id }, text: tr("Task #{0} “{1}” by {2} is done and reviewed.", t.id, t.title, t.assignee) });
-  } else if (t.review.round < 2) sendBack(project, t.id, { by: ME, findings: open.map((f) => f.id) });
+    const closed = await aside("./store.js", "changeTask", project, t.id, { status: "done" }, ME);
+    if (closed?.task.status === "done" && t.created_by && !["user", t.assignee].includes(t.created_by) && !store.agent(t.created_by)?.lead) store.send({ from: ME, to: [t.created_by], type: "done", auto: true, project, about: { task: t.id }, text: tr("Task #{0} “{1}” by {2} is done and reviewed.", t.id, t.title, t.assignee) });
+  } else if (t.review.round < 2) await sendBack(project, t.id, { by: ME, findings: open.map((f) => f.id) });
   else {
     store.send({ from: ME, to: [t.assignee], type: "info", auto: true, project, text: tr("Some problems remain on your task #{0} after the fix. The user decides what happens next.\n\n{1}", t.id, listFindings(open)) });
     askUser(project, t, tr("After a fix, task #{0} “{1}” still has {2}:\n\n{3}", t.id, t.title, grave.length > 1 ? tr("{0} serious problems", grave.length) : tr("one serious problem"), listFindings(grave)));
@@ -256,7 +266,7 @@ export async function request(project, id) {
   const now = rendered(project, t) || (a?.cwd ? await git("snapshot", a.cwd) : null);
   if (!now) throw new Error(tr("This agent's folder isn't tracked by git: there are no changes to review."));
   const again = t.review?.state === "done" && t.review.findings?.some((f) => f.open);
-  if (t.review?.state === "done" && t.review.tree === now) throw new Error(tr("Nothing has changed since the last review."));
+  if (t.review?.state === "done" && await seen(t, a.cwd) === now) throw new Error(tr("Nothing has changed since the last review."));
   const r = store.updateTask(project, t.id, { review: { ...(again ? t.review : {}), state: "queued", round: again ? 2 : 1, manual: true, sent: false } });
   setImmediate(tick);
   return r;
@@ -264,11 +274,11 @@ export async function request(project, id) {
 
 export function stop(project, id) {
   const proc = active.get(`${project}#${id}`);
-  if (proc) { proc.stopped = true; proc.kill(); } else if (store.tasks(project).find((x) => x.id === Number(id))?.review?.state === "queued") patchReview(project, Number(id), { state: "error", error: tr("Review stopped.") });
+  if (proc) { proc.stopped = true; if (proc.pid) killTree(proc); else proc.kill(); } else if (store.tasks(project).find((x) => x.id === Number(id))?.review?.state === "queued") patchReview(project, Number(id), { state: "error", error: tr("Review stopped.") });
 }
 
 // Renvoie la tâche à son agent avec les problèmes choisis, les remarques posées sur le diff et un commentaire.
-export function sendBack(project, id, { findings = [], remarks = [], comment = "", by = "user" }) {
+export async function sendBack(project, id, { findings = [], remarks = [], comment = "", by = "user" }) {
   const t = store.tasks(project).find((x) => x.id === Number(id));
   if (!t) throw new Error(tr("Task not found."));
   if (!store.agent(t.assignee)) throw new Error(tr("This task has no agent to send it back to."));
@@ -278,10 +288,11 @@ export function sendBack(project, id, { findings = [], remarks = [], comment = "
   const note = String(comment || "").trim().slice(0, 4000);
   if (!chosen.length && !mine.length && !note) throw new Error(tr("Choose a problem or write a remark."));
   settle(project, t, tr("I'm sending task #{0} back with remarks.", t.id));
+  const again = await aside("./store.js", "reopened", project, t);
   // Un problème décoché est écarté par l'utilisateur : il ne sera ni corrigé ni vérifié.
-  store.updateTask(project, t.id, { status: "doing", end: null, comment: null,
+  store.updateTask(project, t.id, { ...again, status: "doing", end: null, comment: null, ...(t.check ? { check: { ...t.check, on: false } } : {}),
     review: { ...(t.review?.state === "done" ? t.review : { state: null }), findings: all.map((f) => (f.open && !chosen.includes(f) ? { ...f, open: false, dismissed: true } : f)), round: 1, sent: chosen.length > 0, manual: by === "user", asked: null } });
-  store.send({ from: by, to: [t.assignee], type: "request", project, ...(by === "user" ? {} : { auto: true }), text: [
+  store.send({ from: by, to: [t.assignee], type: "request", project, back: t.id, ...(by === "user" ? {} : { auto: true }), text: [
     tr("Review of your task #{0} “{1}”{2}.", t.id, t.title, chosen.length + mine.length ? tr(": to fix") : ""), chosen.length && listFindings(chosen),
     mine.length && `${chosen.length ? tr("Remarks on the code:\n") : ""}${listFindings(mine)}`, note,
     `Check each point before changing the code. If it is wrong, change nothing and say why. Then drah_task update, id=${t.id}, status="review", comment="what you fixed, what you set aside and why".`].filter(Boolean).join("\n\n") });
@@ -297,7 +308,7 @@ export async function taskDiff(project, id) {
   if (a.remote) return { error: tr("This agent works on the machine “{0}”: its changes can be read there.", a.remote) };
   if (a.lead) return { error: tr("The team lead organizes the work, it doesn't change code.") };
   const d = await git("diff", a.cwd, t.base?.tree, rendered(project, t));
-  return d ? { ...d, total: tally(d.files), stale: t.review?.state === "done" && t.review.tree !== d.tree } : { error: tr("This agent's folder isn't tracked by git. Run “git init” in it to see its changes here.") };
+  return d ? { ...d, total: tally(d.files), stale: t.review?.state === "done" && await seen(t, a.cwd) !== d.tree } : { error: tr("This agent's folder isn't tracked by git. Run “git init” in it to see its changes here.") };
 }
 
 // ---------- Contrat : les deux côtés se comprennent-ils ? ----------
@@ -360,4 +371,4 @@ export function start() {
   setInterval(tick, 1500).unref();
   setTimeout(prune, 60_000).unref();
 }
-export function stopAll() { for (const p of active.values()) p?.kill(); }
+export function stopAll() { for (const p of active.values()) if (p?.pid) killTree(p); }

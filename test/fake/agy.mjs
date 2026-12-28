@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { spawn } from "node:child_process";
 const args = process.argv.slice(2), arg = (n) => { const i = args.indexOf(n); return i < 0 ? null : args[i + 1]; };
 if (args[0] === "--version") { console.log(`agy ${process.env.FAKE_AGY_VERSION || "1.6.4"}`); process.exit(0); }
+if (args[0] === "models") { console.log("Fetching available models...\ngemini-4-neon-high\tGemini Neon (High)\ngemini-4-neon-low\tGemini Neon (Low)\ngemini-pro-orchestrator\tOrchestrator (Carbon)\n"); process.exit(0); }
 if (args[0] === "usage") { // comme la vraie : ouvre les serveurs MCP configurés, répond, puis tarde à sortir
   const mcp = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore", windowsHide: true });
   fs.appendFileSync(process.env.FAKE_OUT, JSON.stringify({ bin: "agy", args, cwd: process.cwd(), pids: [process.pid, mcp.pid] }) + "\n");

@@ -1,5 +1,6 @@
 // Faux Gemini CLI : rejoue un flux stream-json réaliste et note ce qu'il a reçu.
 import fs from "node:fs";
+if (process.argv.includes("--list-models")) { console.log("Available Gemini Models:\n\nauto (Auto)\n  Description:   Let Gemini CLI decide\n\ngemini-3.5-flash (gemini-3.5-flash)\n  Context limit: 1 048 576 input tokens\n"); process.exit(); }
 let prompt = "";
 process.stdin.on("data", (d) => (prompt += d));
 process.stdin.on("end", () => {
@@ -15,5 +16,5 @@ process.stdin.on("end", () => {
   out({ type: "tool_result", tool_id: "t2", status: "error", error: { type: "X", message: "boum" } });
   out({ type: "message", role: "assistant", content: "Tout ", delta: true });
   out({ type: "message", role: "assistant", content: "est prêt.", delta: true });
-  out({ type: "result", status: "success", stats: { duration_ms: 1200 } });
+  out({ type: "result", status: "success", stats: { total_tokens: 1100, input_tokens: 1000, output_tokens: 100, cached: 600, input: 400, duration_ms: 1200 } });
 });

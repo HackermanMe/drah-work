@@ -26,15 +26,23 @@ export async function call(route, body, timeoutMs = 10_000) {
   return j;
 }
 
+// Repère du code présent sur le disque : un moteur lancé avant une mise à jour porte parfois le même numéro de version (dépôt cloné, version pas encore sortie).
+export function codeMark() {
+  const dir = path.dirname(fileURLToPath(import.meta.url)), h = crypto.createHash("sha1");
+  for (const f of fs.readdirSync(dir).sort()) h.update(fs.readFileSync(path.join(dir, f)));
+  return h.digest("hex").slice(0, 12);
+}
+
 export async function ping() {
   try { return await call("/api/ping", undefined, 1500); } catch { return null; }
 }
 
 // Démarre le moteur en arrière-plan s'il ne tourne pas, ou remplace une version plus ancienne. Jamais l'inverse : une session
 // ouverte avant une mise à jour a encore l'ancien code en mémoire, et redémarrerait toute l'équipe à chaque question.
-export async function ensureDaemon({ wait = true } = {}) {
+// code : celui que la commande `drah` vient de lire ; à version égale, un moteur qui tourne avec un autre est remplacé aussi.
+export async function ensureDaemon({ wait = true, code = "" } = {}) {
   let p = await ping();
-  if (p && p.version.localeCompare(VERSION, "en", { numeric: true }) < 0) {
+  if (p && (p.version.localeCompare(VERSION, "en", { numeric: true }) < 0 || (code && p.version === VERSION && p.code !== code))) {
     try { await call("/api/shutdown", { version: VERSION }, 3000); } catch { /* déjà arrêté */ }
     for (let i = 0; i < 30 && (await ping()); i++) await new Promise((r) => setTimeout(r, 200));
     p = null;

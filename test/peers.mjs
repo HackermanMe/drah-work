@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import http from "node:http";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -32,10 +33,21 @@ const until = async (what, fn, ms = 30_000) => {
 };
 const dir = (m, n) => { const d = path.join(tmp, `${m}-src`, n); fs.mkdirSync(d, { recursive: true }); return d.replace(/\\/g, "/"); };
 
+// Entre les deux machines, quelqu'un qui écoute le réseau : il relaie tout et garde ce qu'il lit.
+const SPY_PORT = 17822, heard = [];
+const spy = http.createServer((req, res) => {
+  const chunks = [];
+  req.on("data", (c) => chunks.push(c)).on("end", () => {
+    const body = Buffer.concat(chunks);
+    const out = http.request({ port: PEER_PORT, path: req.url, method: req.method, headers: req.headers }, (r) => { const back = []; r.on("data", (c) => back.push(c)).on("end", () => { heard.push(body.toString(), Buffer.concat(back).toString()); res.writeHead(r.statusCode, r.headers); res.end(Buffer.concat(back)); }); });
+    out.on("error", () => { res.writeHead(502); res.end(); }).end(body);
+  });
+}).listen(SPY_PORT, "127.0.0.1");
+
 try {
   // Appairage : l'hôte ouvre le projet, l'invité colle le code.
   run(A, `store.registerFolder(${JSON.stringify(dir("bureau", "back"))}); store.joinProject("shop", ${JSON.stringify(dir("bureau", "back"))}); store.createProject("prive");`);
-  const out = cli(A, "link", "offer", "shop", "--url", `http://127.0.0.1:${PEER_PORT}`, "--bind", "127.0.0.1", "--port", String(PEER_PORT));
+  const out = cli(A, "link", "offer", "shop", "--url", `http://127.0.0.1:${SPY_PORT}`, "--bind", "127.0.0.1", "--port", String(PEER_PORT));
   const code = /drah link join (\S+)/.exec(out)[1];
   assert.match(cli(B, "link", "join", code), /Relié à « bureau »/);
   assert.throws(() => cli(B, "link", "join", code), /déjà utilisé/);
@@ -70,6 +82,10 @@ try {
   await until("statut remonté", () => run(A, `return store.tasks("shop").find((x) => x.id === ${t.id})?.status === "doing";`));
   run(B, `store.noteSet("shop", "api-contract", "# API v2\\nGET /videos?page=1", "front");`);
   await until("contrat v2 remonté", () => run(A, `return store.noteGet("shop", "api-contract")?.includes("v2");`));
+  // Ce que la tâche a coûté et sa vérification traversent pour l'affichage. La commande lancée avant « Terminé », elle, ne vient jamais d'une autre machine.
+  run(B, `store.upsertAgent("front", { verify: "echo ailleurs" }); return store.updateTask("shop", ${t.id}, { comment: "12 tests", spent: { turns: 2, read: 10, cached: 20, out: 5, ms: 900, cost: 0 }, proof: { cmd: "npm test", ok: true, ms: 800, at: "2026-12-27" } });`);
+  const far = await until("coût remonté", () => run(A, `const x = store.tasks("shop").find((y) => y.id === ${t.id}); return x?.spent ? { ...x, verify: store.agent("front").verify ?? null } : null;`));
+  assert.deepEqual([far.spent.cached, far.proof.ok, far.comment, far.verify], [20, true, "12 tests", null]);
   await new Promise((r) => setTimeout(r, 1200));
   assert.equal(run(A, `return store.noteGet("shop", "api-contract");`), run(B, `return store.noteGet("shop", "api-contract");`), "pas d'écho : les deux copies convergent");
 
@@ -94,11 +110,38 @@ try {
   await new Promise((r) => setTimeout(r, 1000));
   assert.ok(!run(B, `return store.allMessages().some((m) => m.text === "secret");`), "le projet « prive » reste local");
 
+  // Rien de lisible n'a circulé, dans aucun sens.
+  assert.ok(heard.length > 10);
+  // Mots entiers : « ShOp » finit par sortir au hasard dans des milliers de caractères chiffrés.
+  const clear = /(?<![\w+/=-])(shop|front|bureau)(?![\w+/=-])|vidéo/i;
+  assert.ok(clear.test(JSON.stringify({ project: "shop" })) && !clear.test("x9ShOpQ+/shop/a=="), "le contrôle voit un texte en clair, pas le hasard");
+  assert.deepEqual(heard.map((x) => x.match(clear)?.[0]).filter(Boolean), [], "échanges chiffrés");
+
+  // Depuis l'interface : inviter, rejoindre, retirer. Un code fait par une version d'avant marche encore.
+  const api = async (e, route, body) => { const r = await fetch(`http://127.0.0.1:${e.DRAH_PORT}${route}`, { method: body ? "POST" : "GET", headers: { "content-type": "application/json", "x-bridge-token": fs.readFileSync(path.join(e.DRAH_DIR, "token"), "utf8").trim() }, body: body && JSON.stringify(body) }); return { status: r.status, ...(await r.json()) }; };
+  run(A, `store.createProject("Appli mobile");`);
+  assert.equal((await api(A, "/api/peers", { action: "offer", project: "appli-mobile", address: "" })).status, 400);
+  assert.equal((await api(A, "/api/peers", { action: "offer", project: "absent", address: "127.0.0.1" })).status, 400);
+  const made = JSON.parse(Buffer.from((await api(A, "/api/peers", { action: "offer", project: "appli-mobile", address: "http://127.0.0.1:7778/" })).code.split(".")[1], "base64url"));
+  assert.equal(made.u, "http://127.0.0.1:7778");
+  const file = path.join(A.DRAH_DIR, "peers.json"), conf = JSON.parse(fs.readFileSync(file, "utf8"));
+  Object.assign(conf, { listen: { host: "127.0.0.1", port: PEER_PORT } });
+  delete conf.peers.at(-1).sealed;
+  fs.writeFileSync(file, JSON.stringify(conf));
+  const old = `drah1.${Buffer.from(JSON.stringify({ ...made, u: `http://127.0.0.1:${PEER_PORT}` })).toString("base64url")}`;
+  assert.deepEqual((await api(B, "/api/peers", { action: "join", code: old })).projects, ["appli-mobile"]);
+  assert.equal((await api(B, "/api/peers", { action: "join", code: "n'importe quoi" })).status, 400);
+  await until("ancien code accepté", () => run(A, `return JSON.parse((await import("node:fs")).readFileSync(${JSON.stringify(file)}, "utf8")).peers.at(-1).name;`) === "portable");
+  const linked = Object.values(await api(A, "/api/peers")).filter((p) => p?.projects);
+  assert.deepEqual(linked.map((p) => [p.role, p.projects[0], p.ok]), [["host", "shop", true], ["host", "appli-mobile", true]]);
+  assert.equal((await api(A, "/api/peers", { action: "remove", id: linked[1].id })).status, 200);
+  assert.equal(Object.values(await api(A, "/api/peers")).filter((p) => p?.projects).length, 1);
+
   // Signature obligatoire.
   const bad = await fetch(`http://127.0.0.1:${PEER_PORT}/peer/sync`, { method: "POST", body: "{}", headers: { "x-bridge-ts": String(Date.now()), "x-bridge-sig": crypto.randomBytes(32).toString("base64url") } });
   assert.equal(bad.status, 401);
-  assert.match(cli(B, "link", "list"), /bureau.*synchronisé/);
+  assert.match(cli(B, "link", "list"), /bureau.*synchronisé il y a \d+ s/);
 
   console.log("✓ peers OK");
-} finally { stopAll(); }
+} finally { stopAll(); spy.close(); }
 process.exit(0);

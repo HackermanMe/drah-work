@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { checkAgy, resolveBin } from "./engines.js";
+import { killTree } from "./home.js";
 import * as store from "./store.js";
 import * as usage from "./usage.js";
 import { tr } from "./i18n.js";
@@ -57,11 +58,6 @@ function agyWindows(j) {
   })).sort((a, b) => !!a.group - !!b.group || ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
 }
 
-function killTree(p) {
-  if (!p.pid || p.exitCode !== null) return;
-  if (WIN) spawn("taskkill", ["/PID", String(p.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => p.kill());
-  else try { process.kill(-p.pid, "SIGKILL"); } catch { p.kill("SIGKILL"); }
-}
 
 // La commande démarre les serveurs MCP configurés, les laisse ouverts, et met des secondes à sortir une fois la réponse écrite :
 // lancée depuis notre dossier de données (aucun serveur de projet), elle est fermée avec tout ce qu'elle a ouvert dès que la réponse est complète.

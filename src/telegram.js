@@ -315,7 +315,7 @@ export function startTelegram() {
   const told = () => { const c = config(); return c.token && c.chatId && !(store.settings().awayOnly && !presence.away()) ? c : null; };
   usage.events.on("hit", (l) => setTimeout(() => {
     const c = told(), now = runtime.subscriptions().limits.find((x) => x.engine === l.engine && x.scope === l.scope), names = now?.waiting || [], used = shares(now?.others || []);
-    if (!c || !now) return;
+    if (!c || !now || (store.settings().relay && !now.agents.length)) return; // un autre abonnement a déjà pris la suite
     void note(c, tr("⏳ **Your {0} plan has reached its limit.**\n{1} {2}. Nothing is lost.{3}", runtime.engineOf(l.engine).name, names.length ? trn(names.length, "{1} will pick up again on its own", "{1} will pick up again on their own", named(names)) : tr("Work will pick up again on its own"), when(l.until), used.length ? tr("\nAlready used: {0}.", used.join(", ")) : ""),
       { keyboard: now.others.map((id) => [button(tr("Switch to {0}", runtime.engineOf(id).name), `lim:${l.engine}:${l.scope}:${id}`)]) });
   }, 1500).unref());
@@ -488,7 +488,7 @@ export function startTelegram() {
     if (!c.token || !c.chatId) return;
     try {
       if (added) {
-        const ping = followers(c, added.agent).map(tag), detail = added.detail === added.summary ? "" : `\n<pre>${esc(clip(added.detail, 900))}</pre>`;
+        const ping = followers(c, added.agent).map(tag), detail = !added.detail || added.detail === added.summary ? "" : `\n<pre>${esc(clip(added.detail, 900))}</pre>`;
         const sent = await call(c.token, "sendMessage", { chat_id: c.chatId, parse_mode: "HTML", text: tr("🔐 <b>{0}</b> asks for your approval{1}\n{2}{3}", esc(nameOf(added.agent)), ping.length ? ` · ${esc(ping.join(" "))}` : "", esc(added.summary), detail),
           reply_markup: { inline_keyboard: [[button(tr("Allow"), `ok:${added.id}`, "success"), button(tr("Deny"), `no:${added.id}`, "danger")]] } });
         approvalMsgs.set(added.id, sent.message_id);

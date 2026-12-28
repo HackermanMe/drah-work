@@ -1,16 +1,20 @@
 // Briques communes à toutes les vues : boutons d'icône, champs, confirmations, notifications, états vides.
 import { useEffect, useId, useState, type ComponentProps, type ReactNode } from "react";
 import { cn } from "cn";
-import { Copy } from "lucide-react";
+import { Check, ChevronDown, Copy } from "lucide-react";
+import { RadioGroup } from "radix-ui";
 import { toast as sonner } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import type { HubState, Option } from "@/lib/api";
+import type { HubState, Option, Start } from "@/lib/api";
 import { objects } from "@/office/rooms";
 import { LOCALE, tr } from "@/lib/i18n";
 
@@ -70,16 +74,87 @@ export function Pick({ id, value, onChange, options, placeholder, disabled, labe
 }) {
   // Un modèle retiré de la liste reste affiché tel quel, au lieu d'un champ vide.
   const all = value && !options.some((o) => o.id === value) ? [...options, { id: value, label: value }] : options;
-  const empty = options.some((o) => o.id === "");
+  const empty = options.some((o) => o.id === ""), groups = [...new Set(all.map((o) => o.group))];
+  const row = (o: Option) => <SelectItem key={o.id} value={o.id || NONE} disabled={o.installed === false}>{o.label}{o.installed === false && tr(" (not installed)")}</SelectItem>;
   return (
     <Select value={value || (empty ? NONE : "")} onValueChange={(v) => onChange(v === NONE ? "" : v)} disabled={disabled}>
       <SelectTrigger id={id} className="w-full" aria-label={label}><SelectValue placeholder={placeholder} /></SelectTrigger>
       <SelectContent position="popper">
-        {all.map((o) => <SelectItem key={o.id} value={o.id || NONE} disabled={o.installed === false}>{o.label}{o.installed === false && tr(" (not installed)")}</SelectItem>)}
+        {groups.length > 1 ? groups.map((g) => <SelectGroup key={g ?? ""}>{g && <SelectLabel>{g}</SelectLabel>}{all.filter((o) => o.group === g).map(row)}</SelectGroup>) : all.map(row)}
       </SelectContent>
     </Select>
   );
 }
+// Certains agents donnent accès à cent modèles : au-delà d'une quinzaine, on cherche au lieu de faire défiler.
+function Search({ id, value, onChange, options, onOther }: { id?: string; value: string; onChange: (v: string) => void; options: Option[]; onOther: () => void }) {
+  const [open, setOpen] = useState(false), groups = [...new Set(options.map((o) => o.group))], choose = (f: () => void) => { setOpen(false); f(); };
+  return (
+    <Popover open={open} onOpenChange={setOpen} modal>
+      <PopoverTrigger asChild><button id={id} type="button" role="combobox" aria-expanded={open} className="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-input px-3 text-left text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30 dark:hover:bg-input/50"><span className="truncate">{options.find((o) => o.id === value)?.label ?? value}</span><ChevronDown size={16} className="shrink-0 text-muted-foreground opacity-50" /></button></PopoverTrigger>
+      <PopoverContent align="start" className="w-(--radix-popover-trigger-width) p-0">
+        <Command><CommandInput placeholder={tr("Find a model")} /><CommandList className="max-h-72">
+          <CommandEmpty>{tr("No model by that name.")}</CommandEmpty>
+          {groups.map((g) => <CommandGroup key={g ?? ""} heading={g}>{options.filter((o) => o.group === g).map((o) => <CommandItem key={o.id} value={`${o.label} ${o.id} ${g ?? ""}`} onSelect={() => choose(() => onChange(o.id))}><span className="min-w-0 flex-1 truncate">{o.label}</span>{o.id === value && <Check />}</CommandItem>)}</CommandGroup>)}
+          <CommandGroup forceMount><CommandItem forceMount value={OTHER} onSelect={() => choose(onOther)}>{tr("Another model…")}</CommandItem></CommandGroup>
+        </CommandList></Command>
+      </PopoverContent>
+    </Popover>
+  );
+}
+// Un modèle de la liste donnée par l'outil, ou n'importe quel autre, écrit comme l'outil l'attend (GLM, une version précise…).
+const OTHER = "__other";
+export function ModelPick({ id, value, onChange, options }: { id?: string; value: string; onChange: (v: string) => void; options: Option[] }) {
+  const [typing, setTyping] = useState(false);
+  if (!typing && options.length > 15) return <Search id={id} value={value} onChange={onChange} options={options} onOther={() => setTyping(true)} />;
+  if (!typing) return <Pick id={id} value={value} onChange={(v) => (v === OTHER ? setTyping(true) : onChange(v))} options={[...options, { id: OTHER, label: tr("Another model…"), group: options.at(-1)?.group }]} />;
+  return <Input id={id} autoFocus defaultValue={value} spellCheck={false} autoComplete="off" placeholder={tr("Its exact name, for example glm-5")} onBlur={(e) => { setTyping(false); onChange(e.target.value.trim()); }}
+    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setTyping(false); } }} />;
+}
+// Un modèle enregistré peut être un raccourci, son nom complet, ou le nom d'un de ses niveaux d'effort.
+export const modelIn = (options: Option[], model: string) => options.find((o) => o.id === model) ?? options.find((o) => (o.id && o.full === model) || Object.values(o.ids ?? {}).includes(model));
+const LEVEL: Record<string, string> = { none: tr("No thinking"), minimal: tr("Minimal"), low: tr("Low"), medium: tr("Medium"), high: tr("High"), xhigh: tr("Very high"), max: tr("Max"), ultra: tr("Ultra") };
+// Les niveaux que ce modèle accepte, du plus rapide au plus poussé, sur une seule ligne. Automatique : son outil décide.
+function Effort({ levels, value, onChange, auto }: { levels: string[]; value: string; onChange: (v: string) => void; auto: boolean }) {
+  const at = levels.indexOf(value), id = useId();
+  return (
+    <div className="grid gap-1.5">
+      <div className="flex items-baseline justify-between gap-3 text-sm"><span id={id} className="font-medium">{tr("Effort")}</span><span className="text-[13px] text-muted-foreground">{at < 0 ? tr("Automatic") : LEVEL[value] ?? value}</span></div>
+      <RadioGroup.Root value={at < 0 ? "" : value} onValueChange={onChange} aria-labelledby={id} orientation="horizontal" className="flex items-center gap-1">
+        {auto && <button type="button" aria-pressed={at < 0} onClick={() => onChange("")} className={cn("mr-1 h-7 shrink-0 rounded-md px-2.5 text-[12.5px] font-medium ring-1 ring-input hover:bg-accent", at < 0 ? "bg-mine ring-primary" : "text-muted-foreground")}>{tr("Auto")}</button>}
+        {levels.map((l, i) => <Tip key={l} label={LEVEL[l] ?? l}><RadioGroup.Item value={l} aria-label={LEVEL[l] ?? l} className="group flex h-7 min-w-0 flex-1 items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"><span className={cn("h-2 w-full rounded-full transition-colors group-hover:bg-primary/45", i <= at ? "bg-primary group-hover:bg-primary" : "bg-muted")} /></RadioGroup.Item></Tip>)}
+      </RadioGroup.Root>
+      <p className="flex justify-between text-[12px] text-muted-foreground"><span className={cn(auto && "pl-15")}>{tr("faster, cheaper")}</span><span>{tr("thinks more")}</span></p>
+    </div>
+  );
+}
+// Un modèle, puis son effort : un modèle n'apparaît qu'une fois, même quand son outil lui donne un nom par niveau.
+export function ModelField({ label, hint, model, effort, options, onChange }: { label: string; hint?: ReactNode; model: string; effort: string; options: Option[]; onChange: (v: { model: string; effort: string }) => void }) {
+  const now = modelIn(options, model), level = (now?.ids && Object.entries(now.ids).find(([, id]) => id === model)?.[0]) || effort;
+  const pick = (v: string) => { const o = options.find((x) => x.id === v); onChange({ model: o?.ids?.[level] ?? v, effort: !o?.ids && o?.efforts?.includes(level) ? level : "" }); };
+  return (
+    <>
+      <Field label={label} hint={hint}>{(id) => <ModelPick id={id} value={now?.id ?? model} onChange={pick} options={options} />}</Field>
+      {!!now?.efforts?.length && <Effort levels={now.efforts} value={level} auto={!now.ids} onChange={(v) => onChange(now.ids ? { model: now.ids[v], effort: "" } : { model, effort: v })} />}
+    </>
+  );
+}
+// Réglage de départ d'un agent, selon son outil et ce que son métier demande : le moteur l'a déjà calculé.
+export const startOf = (hub: HubState | null, engine: string, job = ""): Start => hub?.starts[engine]?.[hub.jobLevels[job] ?? ""] ?? { model: "", effort: "" };
+// Les modèles de tous les outils installés : « antigravity:gemini-… ». Un modèle Claude s'écrit seul.
+export const everyModel = (hub: HubState | null, reviewing = false): Option[] => (hub?.engines ?? []).filter((e) => e.installed && (!reviewing || e.reviewer)).flatMap((e) => {
+  const own = (id: string) => (e.id === "claude" ? id : id ? `${e.id}:${id}` : e.id);
+  return (hub?.engineModels[e.id] ?? []).map((m) => ({ ...m, ...(m.ids ? { ids: Object.fromEntries(Object.entries(m.ids).map(([l, id]) => [l, own(id)])) } : {}), id: own(m.id), label: m.id || e.id === "claude" ? m.label : tr("{0}, default model", e.name), group: toolName(e) }));
+});
+// Qui tient un poste ici, écrit comme dans les réglages : le modèle choisi ou, si son outil n'est pas sur cet ordinateur, celui qui le remplace.
+export function postOf(hub: HubState | null, kind: "lead" | "review"): Start {
+  if (!hub) return { model: "", effort: "" };
+  const chosen = { model: hub.settings[`${kind}Model`], effort: hub.settings[`${kind}Effort`] }, engine = hub.roles[kind], of = chosen.model.split(":")[0];
+  if (engine === (hub.engines.some((e) => e.id === of) ? of : "claude")) return chosen;
+  const { model, effort } = hub.starts[engine]?.[kind === "lead" ? "strong" : ""] ?? { model: "", effort: "" };
+  return { model: model ? `${engine}:${model}` : engine, effort };
+}
+export const toolName = (e: { name: string; label: string }) => (e.name === e.label ? e.name : tr("{0}, with {1}", e.name, e.label));
+
 export function Toggle({ label, hint, checked, onChange, disabled }: { label: string; hint?: ReactNode; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   const id = useId();
   return (
@@ -97,11 +172,15 @@ export function Choose<T extends string>({ label, value, onChange, options, size
     </ToggleGroup>
   );
 }
-export const contextOptions = (limits: number[] = [0]): Option[] => limits.map((n) => ({ id: n ? String(n) : "", label: n ? `${n.toLocaleString(LOCALE)} tokens` : tr("Automatic") }));
+export const contextOptions = (hub: HubState | null): Option[] => (hub?.contextLimits ?? [0]).map((n) => ({ id: n ? String(n) : "", label: n ? `${n.toLocaleString(LOCALE)} tokens` : tr("Automatic ({0} tokens)", (hub?.autoContext ?? 0).toLocaleString(LOCALE)) }));
 
-// Seul Claude peut demander un accord en route : pour les autres, ce choix fixe d'avance ce qu'ils peuvent faire.
+// Claude Code et les agents branchés par le protocole commun demandent un accord en route. Codex, Antigravity et Gemini CLI ne le peuvent pas : ce choix fixe d'avance ce qu'ils peuvent faire.
 const ALONE: Record<string, string> = { plan: tr("It reads and suggests, it changes nothing."), default: tr("It changes nothing: with this plan it can't ask for your go-ahead along the way."), acceptEdits: tr("It edits files. Anything that would need your go-ahead is denied."), auto: tr("It edits files and runs commands without asking you."), bypassPermissions: tr("No limits: it can do anything on this computer.") };
-export const modeHint = (hub: HubState | null, mode = "", claude = true) => (claude ? hub?.permissionModes.find((m) => m.id === mode)?.hint : ALONE[mode]);
+export function modeHint(hub: HubState | null, mode = "", engine = "claude") {
+  const acp = hub?.engines.find((e) => e.id === engine)?.acp;
+  if (acp && mode === "auto") return tr("It works in its folder without asking you. A file elsewhere, a command that wipes, publishes or deploys: it waits for your go-ahead.");
+  return acp || engine === "claude" ? hub?.permissionModes.find((m) => m.id === mode)?.hint : ALONE[mode];
+}
 
 // ---------- Objets du décor, réutilisés dans l'interface ----------
 const drawn = new Map<string, string>();

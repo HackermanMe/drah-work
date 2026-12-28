@@ -1,14 +1,14 @@
 // Les quatre fenêtres d'ajout : un agent, un sujet pour le chef, un étage, et l'ambiance d'un étage.
 import { useEffect, useMemo, useState } from "react";
 import { cn } from "cn";
-import { ChevronRight, Dices, Folder as FolderIcon, Loader2, Paperclip, UserPlus } from "lucide-react";
+import { ArrowUp, ChevronRight, Copy, Dices, Folder as FolderIcon, FolderOpen, History, Loader2, Paperclip, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { actions, crewOf, selectProject, useCrew, useStore, type AgentOptions, type Folder, type ProjectInfo } from "@/lib/api";
-import { autoHue, engineName, MOOD_IDS, projectLabel, writeLook } from "@/lib/util";
-import { ui, useUi } from "@/lib/ui";
+import { actions, crewOf, selectProject, useCrew, useStore, type AgentOptions, type Folder, type Inside, type ProjectInfo, type Start } from "@/lib/api";
+import { autoHue, displayName, engineName, MOOD_IDS, projectLabel, writeLook } from "@/lib/util";
+import { getUi, ui, useUi } from "@/lib/ui";
 import { EXTRA, HAIR, OUTFIT, SKIN, TONE } from "@/office/people";
 import { MOODS, thumbnail, type MoodId } from "@/office/rooms";
 import { sceneOf } from "@/office/scene";
@@ -16,7 +16,8 @@ import { Body, Hues } from "./Character";
 import { EnginePicker } from "./Engines";
 import { AttachmentStrip, useAttachments } from "./Files";
 import { Stage } from "./Stage";
-import { Choose, contextOptions, Field, IconAction, Key, modeHint, Pick, run, Toggle } from "./shared";
+import { Choose, confirmAction, contextOptions, everyModel, Field, IconAction, Key, modeHint, ModelField, modelIn, Pick, postOf, run, startOf, Toggle } from "./shared";
+import { jobOf, JOBS } from "@/lib/jobs";
 import { tr, trn } from "@/lib/i18n";
 
 export function Dialogs() {
@@ -78,6 +79,7 @@ function EditFloor() {
           <Field label={tr("Instructions for the whole team")} hint={tr("Every agent on the floor gets them, team lead included.")}>{(id) => <Textarea id={id} value={d.instructions} maxLength={4000} className="max-h-60 min-h-24" onChange={(e) => put({ instructions: e.target.value })} placeholder={tr("Amounts in cents, texts in English, no new dependency without approval.")} />}</Field>
           <div className="grid gap-2"><p className="text-sm font-medium">{tr("When they hesitate between two solutions")}</p><Choose label={tr("Votes")} value={d.votes} onChange={(votes) => put({ votes })} options={[["auto", tr("They decide")], ["advice", tr("They advise me")], ["off", tr("They ask me")]]} /><p className="text-[12.5px] text-pretty text-muted-foreground">{tr("{0} Product, money, security and deletions always come back to you.", VOTES[d.votes])}</p></div>
           <Toggle label={tr("Review every finished task")} checked={d.review === "auto"} onChange={(on) => put({ review: on ? "auto" : "" })} hint={tr("The reviewer looks for what breaks before the task moves to “Done”.")} />
+          <Toggle label={tr("One git branch per finished task")} checked={!!d.branches} onChange={(branches) => put({ branches })} hint={tr("Its changes alone, on drah-work/agent/task, ready for a pull request. Your folder and your own branch don't move.")} />
         </form>
         <DialogFooter className="border-t px-6 py-3"><Button variant="ghost" onClick={ui.close}>{tr("Cancel")}</Button><Button type="submit" form="floor" disabled={busy}>{tr("Save")}</Button></DialogFooter>
       </DialogContent>
@@ -86,17 +88,67 @@ function EditFloor() {
 }
 
 const any = <T,>(l: readonly T[]) => l[Math.floor(Math.random() * l.length)];
+const plain = (p: string) => p.trim().replace(/^"|"$/g, "").replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase();
+const samePath = (a = "", b = "") => !!plain(b) && plain(a) === plain(b);
 const nameOf = (path: string) => (path.trim().replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const ending = (p: string) => { const s = p.split(/([\\/])/); return s.length > 9 ? `…${s.slice(-6).join("")}` : p; }; // d'un long chemin, c'est la fin qui dit où l'on est
+const whole = (p: string) => /^(~|[a-z]:)?[\\/].+/i.test(p.trim()); // un chemin complet, pas un début de recherche
+
+// Le dossier de l'agent : ceux où un outil de cet ordinateur a déjà travaillé, une recherche, un chemin collé, ou de dossier en dossier.
+function FolderPick({ cwd, onChange }: { cwd: string; onChange: (path: string) => void }) {
+  const [recent, setRecent] = useState<Folder[] | null>(null), [open, setOpen] = useState<Inside | null>(null), [error, setError] = useState("");
+  const walk = (path: string, choose = true) => actions.inside(path).then((r) => { setError(""); setOpen(r); if (choose) onChange(r.path); }, (e: Error) => setError(e.message));
+  useEffect(() => { const got = (l: Folder[]) => { setRecent(l); if (!l.length) walk("", false); }; actions.folders().then(got, () => got([])); /* eslint-disable-next-line react-hooks/exhaustive-deps -- à l'ouverture seulement */ }, []);
+  const type = (v: string) => { onChange(v); setError(""); if (whole(v) && /[\\/]$/.test(v)) walk(v, false); };
+  const q = cwd.trim().toLowerCase(), here = open && (!q || q.startsWith(open.path.toLowerCase())) ? open : null, exact = recent?.some((f) => f.path === cwd);
+  const shown = here ? here.folders.filter((f) => q.length <= here.path.length + 1 || f.path.toLowerCase().startsWith(q)) : (recent ?? []).filter((f) => !q || exact || f.path.toLowerCase().includes(q)).slice(0, 60);
+  return (
+    <div className="overflow-hidden rounded-xl ring-1 ring-input focus-within:ring-2 focus-within:ring-ring">
+      <div className="flex items-center gap-1 pr-1.5">
+        <input autoFocus value={cwd} onChange={(e) => type(e.target.value)} placeholder={tr("Its folder: search, or paste a path")} aria-label={tr("Folder")} className="h-10 min-w-0 flex-1 bg-transparent px-3.5 outline-none placeholder:text-muted-foreground" autoComplete="off" spellCheck={false} />
+        {here && recent?.length ? <Button type="button" variant="ghost" size="sm" onClick={() => { setOpen(null); onChange(""); }}><History />{tr("Recent")}</Button> : !here && <Button type="button" variant="ghost" size="sm" onClick={() => walk(whole(cwd) ? cwd : "", whole(cwd))}><FolderOpen />{tr("Browse")}</Button>}
+      </div>
+      {here && <div className="flex items-center gap-1 border-t bg-muted/60 px-1 py-1 text-[12.5px] text-muted-foreground">
+        {here.up && <IconAction label={tr("Up one folder")} className="size-7" onClick={() => walk(here.up!)}><ArrowUp /></IconAction>}
+        <span className="min-w-0 flex-1 truncate px-1.5" title={here.path}>{ending(here.path)}</span>
+        {here.disks.length > 1 && here.disks.map((d) => <Button key={d} type="button" variant="ghost" size="xs" onClick={() => walk(d, false)}>{d.slice(0, 2)}</Button>)}
+      </div>}
+      <div className={cn("overflow-y-auto border-t p-1", here ? "h-36" : "h-44")}>
+        {error ? <p role="alert" className="p-2 text-[13px] text-destructive">{error}</p>
+          : recent === null ? <p className="flex items-center gap-2 p-2 text-[13px] text-muted-foreground"><Loader2 size={14} className="animate-spin" />{tr("Looking for your folders…")}</p>
+          : shown.length ? shown.map((f) => <button type="button" key={f.path} onClick={() => (here ? walk(f.path) : onChange(f.path))} aria-pressed={cwd === f.path} className={cn("flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13.5px] hover:bg-accent", cwd === f.path && "bg-mine hover:bg-mine")}><FolderIcon size={15} className="shrink-0 text-muted-foreground" /><span className={cn("font-medium", here ? "min-w-0 flex-1 truncate" : "shrink-0")}>{f.name}</span>{here ? <ChevronRight size={14} className="shrink-0 text-muted-foreground" /> : <span className="min-w-0 flex-1 truncate text-right text-[12.5px] text-muted-foreground">{f.parent}</span>}</button>)
+          : <p className="p-2 text-[13px] text-pretty text-muted-foreground">{here ? q && samePath(q, here.path) ? tr("No folder inside: this one will be used.") : tr("No folder by that name here.") : tr("No known folder matches: the path you typed will be used as is.")}</p>}
+      </div>
+    </div>
+  );
+}
+
 function Launch() {
   const hub = useStore((s) => s.hub), project = useStore((s) => s.project), started = useStore((s) => s.talk.list.length > 0), here = crewOf(hub, project).filter((a) => !a.lead).length;
-  const [folders, setFolders] = useState<Folder[] | null>(null), [cwd, setCwd] = useState(""), [engine, setEngine] = useState(() => hub?.engines.find((e) => e.installed)?.id ?? "claude"), [busy, setBusy] = useState(false), [o, setO] = useState<AgentOptions>(() => ({ ...hub?.settings.defaults, budget: 0, role: "", teams: false, look: "", color: "" }));
-  useEffect(() => { actions.folders().then(setFolders).catch(() => setFolders([])); }, []);
-  const put = (p: AgentOptions) => setO((x) => ({ ...x, ...p })), claude = engine === "claude", ready = hub?.engines.find((e) => e.id === engine)?.installed !== false, q = cwd.trim().toLowerCase(), exact = folders?.some((f) => f.path === cwd), name = nameOf(cwd), ok = exact || /^([a-z]:)?[\\/].+/i.test(cwd.trim());
-  const shown = (folders || []).filter((f) => !q || exact || f.path.toLowerCase().includes(q)).slice(0, 60);
+  const [cwd, setCwd] = useState(() => getUi().folder), [engine, setEngine] = useState(() => hub?.usualEngine ?? "claude"), [busy, setBusy] = useState(false), [o, setO] = useState<AgentOptions>(() => ({ ...hub?.settings.defaults, budget: 0, role: "", instructions: "", teams: false, look: "", color: "" }));
+  const [chosen, setChosen] = useState<Start | null>(null), [asking, setAsking] = useState(false), [why, setWhy] = useState(""); // modèle choisi à la main ; l'outil dit-il ce qu'il propose, ou pourquoi il ne peut pas
+  const put = (p: AgentOptions) => setO((x) => ({ ...x, ...p })), claude = engine === "claude", tool = hub?.engines.find((e) => e.id === engine), ready = !!tool?.installed, job = jobOf(o.job), begin = chosen ?? startOf(hub, engine, job?.id), owner = hub?.agents.find((a) => !a.remote && (a.hosted || a.status !== "offline") && samePath(a.cwd, cwd)), name = owner ? `${owner.copyOf?.name ?? owner.name}-${job?.id || 2}` : nameOf(cwd), ok = whole(cwd), acp = ready && !!tool?.acp, [proof, setProof] = useState({ cmd: "", on: true }), alone = !owner;
+  useEffect(() => { // la commande de ses tests, d'après ce que le dossier déclare lui-même
+    let on = true;
+    const got = (cmd: string) => { if (on) setProof((p) => ({ ...p, cmd })); }, t = setTimeout(() => (ok && alone ? actions.inside(cwd.trim()).then((r) => got(r.verify), () => got("")) : got("")), 250);
+    return () => { on = false; clearTimeout(t); };
+  }, [cwd, ok, alone]);
+  useEffect(() => {
+    setWhy("");
+    if (!acp) return;
+    let on = true;
+    setAsking(true);
+    actions.models(engine).then((r) => { if (on) setWhy(r.error ?? ""); }, () => {}).finally(() => { if (on) setAsking(false); });
+    return () => { on = false; setAsking(false); };
+  }, [engine, acp]);
   const launch = async () => {
-    if (!cwd.trim() || busy || !ready) return;
+    if (!ok || busy || !ready) return;
     setBusy(true);
-    const r = await run(actions.launch({ ...o, cwd: cwd.trim(), engine, role: o.role?.trim() || undefined, look: o.look || undefined, color: o.color || undefined }));
+    const go = (track = false) => actions.launch({ ...o, ...begin, track, verify: proof.cmd && proof.on ? proof.cmd : undefined, ...(owner ? { copy: true, as: job?.id } : {}), cwd: cwd.trim(), engine, role: o.role?.trim() || undefined, instructions: o.instructions || undefined, look: o.look || undefined, color: o.color || undefined });
+    const r = await run(go().catch(async (e: Error & { fix?: string }) => {
+      if (e.fix !== "git") throw e;
+      return await confirmAction({ title: tr("Let git track this folder?"), description: tr("A second agent needs its own copy, and git makes it. Drah Work will save a first version of the folder on this computer. Nothing is sent, and files holding keys or passwords (.env, .pem, .key) are left out."), action: tr("Track the folder") }) ? go(true) : undefined;
+    }));
     setBusy(false);
     if (r) { ui.close(); if (started) ui.openAgent(r.name); } // sinon l'accueil guide vers la suite
   };
@@ -105,30 +157,26 @@ function Launch() {
       <DialogContent className="flex max-h-[92dvh] flex-col sm:max-w-xl">
         <DialogHeader><DialogTitle>{tr("Set up an agent")}</DialogTitle><DialogDescription>{project ? (here ? trn(here, "It works in its folder and joins the other agent.", "It works in its folder and joins the {0} others.") : tr("It works in its folder and joins the {0} floor.", projectLabel(project))) : tr("It works in its folder. You can give it a floor later.")}</DialogDescription></DialogHeader>
         <form id="launch" className="relative -mx-1 -mt-1 grid min-h-0 auto-rows-max content-start gap-4 overflow-y-auto p-1" onSubmit={(e) => { e.preventDefault(); launch(); }}>
-          <div className="overflow-hidden rounded-xl ring-1 ring-input focus-within:ring-2 focus-within:ring-ring">
-            <input autoFocus value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder={tr("Its folder: search, or paste a path")} aria-label={tr("Folder")} className="h-10 w-full bg-transparent px-3.5 outline-none placeholder:text-muted-foreground" autoComplete="off" spellCheck={false} />
-            <div className="h-44 overflow-y-auto border-t p-1">
-              {folders === null ? <p className="flex items-center gap-2 p-2 text-[13px] text-muted-foreground"><Loader2 size={14} className="animate-spin" />{tr("Looking for your folders…")}</p>
-                : shown.length ? shown.map((f) => <button type="button" key={f.path} onClick={() => setCwd(f.path)} aria-pressed={cwd === f.path} className={cn("flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13.5px] hover:bg-accent", cwd === f.path && "bg-mine hover:bg-mine")}><FolderIcon size={15} className="shrink-0 text-muted-foreground" /><span className="shrink-0 font-medium">{f.name}</span><span className="min-w-0 flex-1 truncate text-right text-[12.5px] text-muted-foreground">{f.parent}</span></button>)
-                : <p className="p-2 text-[13px] text-muted-foreground">{q ? tr("No known folder matches: the path you typed will be used as is.") : tr("No folder found yet: paste the path of yours.")}</p>}
-            </div>
-          </div>
+          <FolderPick cwd={cwd} onChange={setCwd} />
+          {owner && <p className="arrive flex items-start gap-2 rounded-xl bg-mine px-3.5 py-2.5 text-[13.5px] text-pretty"><Copy size={15} className="mt-0.5 shrink-0" />{tr("{0} already works in this folder. This agent gets its own git copy: neither gets in the other's way, and its finished work comes back here.", displayName(owner.name))}</p>}
           {ok && name && <div className="arrive flex items-end gap-4 overflow-hidden rounded-xl bg-muted pr-3 pl-4"><Body name={name} hue={o.color ? Number(o.color) : autoHue(name)} look={o.look} loop="salut" scale={2.5} className="-mb-0.5" /><div className="min-w-0 flex-1 self-center py-3"><p className="truncate text-[15px] font-semibold">{o.label || name}</p><p className="text-[13px] text-muted-foreground">{tr("Ready to move in")}</p></div><IconAction label={tr("Another character")} variant="outline" className="mb-3 self-center" onClick={() => put({ look: writeLook({ skin: Math.floor(Math.random() * SKIN.length), tone: Math.floor(Math.random() * TONE.length), hair: any(HAIR), extra: any(EXTRA), outfit: any(OUTFIT) }) })}><Dices /></IconAction></div>}
-          <div className="grid gap-1.5"><p className="text-sm font-medium">{tr("It works with")}</p><EnginePicker value={engine} onChange={(v) => { setEngine(v); put({ model: v === "claude" ? hub?.settings.defaults.model : "" }); }} /></div>
-          <Field label={tr("Model")}>{(id) => <Pick id={id} value={o.model || ""} onChange={(model) => put({ model })} options={(claude ? hub?.models : hub?.engineModels[engine]) || []} />}</Field>
-          <Field label={tr("What it does without asking")} hint={modeHint(hub, o.permissionMode, claude)}>{(id) => <Pick id={id} value={o.permissionMode || ""} onChange={(permissionMode) => put({ permissionMode })} options={hub?.permissionModes || []} />}</Field>
+          <div className="grid gap-1.5"><p className="text-sm font-medium">{tr("It works with")}</p><EnginePicker value={engine} why={why} onChange={(v) => { setEngine(v); setChosen(null); }} /></div>
+          <Field label={tr("Job")} hint={job && (job.id === "architect" ? tr("On a shared task, it writes the contract before the work is split.") : job.id === "tests" ? tr("On a shared task, it checks the whole at the end and says whether it's good.") : job.role)}>{(id) => <Pick id={id} value={o.job ?? ""} onChange={(v) => { const j = jobOf(v); put({ job: v, role: j?.role ?? "", instructions: j?.instructions ?? "" }); setChosen(null); }} options={[{ id: "", label: tr("Guessed from the folder") }, ...JOBS]} />}</Field>
+          {ready && <ModelField label={tr("Model")} hint={asking ? tr("Asking {0} what it offers…", tool!.label) : undefined} model={begin.model} effort={begin.effort} onChange={setChosen} options={hub?.engineModels[engine] ?? []} />}
+          <Field label={tr("What it does without asking")} hint={modeHint(hub, o.permissionMode, engine)}>{(id) => <Pick id={id} value={o.permissionMode || ""} onChange={(permissionMode) => put({ permissionMode })} options={hub?.permissionModes || []} />}</Field>
+          {proof.cmd && <Toggle label={tr("Check its work with {0}", proof.cmd)} checked={proof.on} onChange={(on) => setProof((p) => ({ ...p, on }))} hint={tr("This command runs in its folder when it says it has finished. If it fails, the task stays open and the agent gets the error.")} />}
           <details className="group"><summary className="flex w-fit list-none items-center gap-1 rounded text-[13.5px] font-medium text-muted-foreground hover:text-foreground"><ChevronRight size={15} className="transition-transform group-open:rotate-90" />{tr("Advanced")}</summary>
             <div className="mt-4 grid gap-4">
               <Field label={tr("Role")}>{(id) => <Input id={id} value={o.role || ""} maxLength={200} onChange={(e) => put({ role: e.target.value })} placeholder={tr("Guessed from the folder if you leave this empty")} />}</Field>
+              <Field label={tr("Compact its memory at")}>{(id) => <Pick id={id} value={o.autocompact ? String(o.autocompact) : ""} onChange={(v) => put({ autocompact: Number(v) || 0 })} options={contextOptions(hub)} />}</Field>
               {claude && <>
-                <div className="grid gap-4 sm:grid-cols-2"><Field label={tr("Thinking")}>{(id) => <Pick id={id} value={o.effort || ""} onChange={(effort) => put({ effort })} options={hub?.efforts || []} />}</Field><Field label={tr("Budget, in dollars")}>{(id) => <Input id={id} type="number" min="0" step="0.5" value={o.budget || ""} onChange={(e) => put({ budget: Math.max(0, Number(e.target.value) || 0) })} placeholder={tr("No limit")} />}</Field></div>
-                <Field label={tr("Compact its memory at")}>{(id) => <Pick id={id} value={o.autocompact ? String(o.autocompact) : ""} onChange={(v) => put({ autocompact: Number(v) || 0 })} options={contextOptions(hub?.contextLimits)} />}</Field>
+                <Field label={tr("Budget, in dollars")}>{(id) => <Input id={id} type="number" min="0" step="0.5" value={o.budget || ""} onChange={(e) => put({ budget: Math.max(0, Number(e.target.value) || 0) })} placeholder={tr("No limit")} />}</Field>
                 <Toggle label={tr("Light profile")} checked={!!o.light} onChange={(light) => put({ light })} hint={tr("Without your plugins, skills, MCP servers and global rules. It starts with half as much to reread.")} />
                 <Toggle label={tr("Can create its own team")} checked={!!o.teams} onChange={(teams) => put({ teams })} hint={tr("Experimental. Each teammate is one more session.")} />
               </>}
             </div></details>
         </form>
-        <DialogFooter><Button variant="ghost" onClick={ui.close}>{tr("Cancel")}</Button><Button type="submit" form="launch" disabled={busy || !cwd.trim() || !ready}>{busy ? <Loader2 className="animate-spin" /> : <UserPlus />}{ok && name ? tr("Set up {0}", name) : tr("Set up")}</Button></DialogFooter>
+        <DialogFooter><Button variant="ghost" onClick={ui.close}>{tr("Cancel")}</Button><Button type="submit" form="launch" disabled={busy || !ok || !ready}>{busy ? <Loader2 className="animate-spin" /> : <UserPlus />}{ok && name ? tr("Set up {0}", name) : tr("Set up")}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -136,7 +184,7 @@ function Launch() {
 
 function Problem() {
   const hub = useStore((s) => s.hub), crew = useCrew(), [text, setText] = useState(""), [busy, setBusy] = useState(false), at = useAttachments();
-  const lead = crew.find((a) => a.lead), model = lead?.model || hub?.settings.leadModel, label = lead?.engine && lead.engine !== "claude" ? engineName(lead.engine) : hub?.models.find((m) => m.id === model)?.label || model, alone = !crew.some((a) => !a.lead);
+  const lead = crew.find((a) => a.lead), model = lead?.model || postOf(hub, "lead").model, label = lead?.engine && lead.engine !== "claude" ? engineName(lead.engine) : modelIn(everyModel(hub), model)?.label || model, alone = !crew.some((a) => !a.lead);
   const submit = async () => {
     if (!text.trim() || busy || at.uploading) return;
     setBusy(true);

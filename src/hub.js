@@ -17,16 +17,19 @@ import { aside } from "./aside.js";
 import * as votes from "./votes.js";
 import * as quota from "./quota.js";
 import * as usage from "./usage.js";
-import { installed } from "./engines.js";
+import { allEngines, engineOf, installed, isEngine } from "./engines.js";
+import * as models from "./models.js";
 import * as later from "./later.js";
+import { detectVerify } from "./detect.js";
 import * as presence from "./presence.js";
 import { fileHeaders } from "./files.js";
 import { watch, changes } from "./watch.js";
-import { PORT, HUB_URL, TOKEN, VERSION } from "./client.js";
+import { PORT, HUB_URL, TOKEN, VERSION, codeMark } from "./client.js";
 import { CLAUDE_JSON } from "./home.js";
 import { lang, reread, tr } from "./i18n.js";
 
 export { PORT, HUB_URL };
+const CODE = codeMark(); // le code chargé en mémoire, pas celui du disque
 const UI_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ui", "dist");
 const ALLOWED_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
 const isWin = process.platform === "win32";
@@ -48,9 +51,11 @@ const proj = (v) => v || null;
 // Sous Windows, Codex refait les droits de son bac à sable à chaque commande : plus de 3 minutes par relecture, il n'est pas proposé comme relecteur.
 let found = { at: 0, list: [] };
 const engines = () => {
-  if (Date.now() - found.at > 20_000) found = { at: Date.now(), list: runtime.ENGINES.map((e) => ({ ...e, installed: installed(e.id), reviewer: !(e.id === "codex" && isWin) })) };
+  if (Date.now() - found.at > 20_000) found = { at: Date.now(), list: allEngines().map(({ acp, bin, ...e }) => ({ ...e, acp: !!acp, installed: installed(e.id), reviewer: !(e.id === "codex" && isWin) })) };
   return found.list;
 };
+// Ce que chaque outil installé propose, et le réglage de départ d'un nouvel agent selon ce que son métier demande (models.js).
+const perEngine = (f) => Object.fromEntries(engines().filter((e) => e.installed || e.id === "claude").map((e) => [e.id, f(e.id)]));
 
 // Questions en attente d'une réponse de l'utilisateur, recalculées seulement quand le journal change.
 let asked = { log: null, ids: [] };
@@ -62,16 +67,17 @@ function openQuestions() {
 
 // Choix proposés par l'interface, dans la langue du moment.
 const said = (list) => list.map((o) => ({ ...o, label: tr(o.label), ...(o.hint ? { hint: tr(o.hint) } : {}) }));
+const known = (engine) => models.list(engine).map((m) => ({ ...m, label: m.id ? m.label : m.real ? tr("Default ({0})", m.real) : tr(m.label) }));
 
 function state() {
   const tg = telegram.config(), projs = store.projects(), recent = store.allMessages().slice(-400), reminders = later.list(), all = store.agents();
-  const limitUntil = (a) => { const l = a.hosted && !a.remote && usage.limitOf(a); return l ? new Date(l.until).toISOString() : null; };
+  const limitUntil = (a) => { const l = a.hosted && !a.remote && usage.limitOf(a); return l ? new Date(l.until).toISOString() : null; }, offered = perEngine(known);
   const agents = all.map((a) => ({
     name: a.name, cwd: a.cwd, stack: a.stack, role: a.role, project: a.project, status: a.status, statusText: store.statusText(a),
-    stateSince: a.stateSince, client: a.client, hosted: !!a.hosted, lead: !!a.lead, model: a.model || "", modelUsed: a.modelUsed || "",
-    label: a.label || "", color: a.color || "", icon: a.icon || "", look: a.look || "", instructions: a.instructions || "",
+    stateSince: a.stateSince, client: a.client, hosted: !!a.hosted, copyOf: a.copyOf || null, lead: !!a.lead, model: a.model || "", modelUsed: a.modelUsed || "",
+    label: a.label || "", color: a.color || "", icon: a.icon || "", look: a.look || "", job: a.job || "", instructions: a.instructions || "",
     typing: runtime.liveState(a.name).typing, waiting: a.remote ? [] : store.waiting(a.name, recent), back: reminders.filter((x) => x.by === a.name).map((x) => x.at).sort()[0] || null,
-    engine: a.engine || "claude", kept: Object.keys(a.kept || {}), limited: limitUntil(a), teams: !!a.teams, light: !!a.light, effort: a.effort || "", autocompact: a.autocompact || 0, budget: a.budget || 0, overBudget: runtime.overBudget(a), context: a.context || 0, remote: a.remote || null, permissionMode: a.permissionMode || "auto", now: a.status === "busy" || a.status === "starting" ? a.now || "" : "", cost: a.cost || 0, turns: a.turns || 0,
+    engine: a.engine || "claude", kept: Object.keys(a.kept || {}), limited: limitUntil(a), teams: !!a.teams, light: !!a.light, effort: a.effort || "", autocompact: a.autocompact || 0, budget: a.budget || 0, overBudget: runtime.overBudget(a), context: a.context || 0, start: a.start || 0, verify: a.verify || "", remote: a.remote || null, permissionMode: a.permissionMode || "auto", now: a.status === "busy" || a.status === "starting" ? a.now || "" : "", cost: a.cost || 0, turns: a.turns || 0,
   })).sort((a, b) => Number(b.lead) - Number(a.lead) || a.name.localeCompare(b.name));
   return {
     version: VERSION,
@@ -83,29 +89,46 @@ function state() {
     approvals: approvals.list(),
     autostart: autostart.enabled(),
     telegram: { configured: !!tg.token, paired: !!tg.chatId, group: tg.chatId < 0, bot: tg.bot || null, mirror: !!tg.mirror, pairCode: tg.chatId ? null : tg.pairCode || null, humans: (tg.humans || []).map((h) => ({ id: h.id, name: h.name, follows: h.follows || [] })) },
-    models: said(runtime.MODELS),
-    engines: engines(),
+    engines: engines(), usualEngine: runtime.usualEngine(),
     usage: runtime.subscriptions(all),
-    efforts: said(runtime.EFFORTS),
-    contextLimits: runtime.CONTEXT_LIMITS,
+    contextLimits: runtime.CONTEXT_LIMITS, autoContext: runtime.AUTO_CONTEXT,
     settings: store.settings(),
-    engineModels: Object.fromEntries(Object.entries(runtime.ENGINE_MODELS).map(([id, list]) => [id, said(list)])),
+    models: offered.claude, engineModels: offered, starts: perEngine((id) => Object.fromEntries(["", "high", "strong"].map((l) => [l, models.start(id, l)]))), jobLevels: models.JOB_LEVEL,
+    roles: { lead: runtime.post("lead").engine, review: runtime.post("review").engine },
     permissionModes: said(runtime.PERMISSION_MODES),
     machine: peers.machine().name,
     peers: peers.status(),
   };
 }
 
-// Dossiers proposés pour lancer un agent : ceux où tu as déjà ouvert Claude Code.
+// Dossiers proposés pour lancer un agent : ceux où l'utilisateur a déjà travaillé, avec Claude Code, Codex ou un éditeur de la famille de VS Code.
+const APPS = isWin ? process.env.APPDATA || "" : process.platform === "darwin" ? path.join(os.homedir(), "Library", "Application Support") : path.join(os.homedir(), ".config");
+const quietly = (f) => { try { return f(); } catch { return []; } }; // outil absent
+const worked = () => [
+  ...quietly(() => Object.keys(JSON.parse(fs.readFileSync(CLAUDE_JSON, "utf8")).projects || {})),
+  ...quietly(() => [...fs.readFileSync(path.join(process.env.CODEX_HOME || path.join(os.homedir(), ".codex"), "config.toml"), "utf8").matchAll(/^\[projects\.(?:'([^']+)'|("(?:[^"\\]|\\.)+"))\]/gm)].map((m) => m[1] || JSON.parse(m[2]))),
+  ...["Code", "Code - Insiders", "Cursor", "Windsurf", "Antigravity"].flatMap((app) => quietly(() => Object.keys(JSON.parse(fs.readFileSync(path.join(APPS, app, "User", "globalStorage", "storage.json"), "utf8")).profileAssociations.workspaces).filter((u) => /^file:\/\/\/[^?#]+$/.test(u)).map((u) => fileURLToPath(u)))),
+];
+const folderCards = (dirs) => { const known = new Set(store.agents().map((a) => path.resolve(a.cwd || "").toLowerCase())); return dirs.map((d) => ({ path: d, name: path.basename(d) || d, parent: path.basename(path.dirname(d)), known: known.has(d.toLowerCase()) })); };
 function recentFolders() {
-  const known = new Set(store.agents().map((a) => path.resolve(a.cwd || "").toLowerCase()));
-  let dirs = [];
-  try { dirs = Object.keys(JSON.parse(fs.readFileSync(CLAUDE_JSON, "utf8")).projects || {}); } catch { /* pas de config */ }
-  const home = path.resolve(os.homedir()).toLowerCase();
-  return [...new Set(dirs.map((d) => path.resolve(d)))]
-    .filter((d) => fs.existsSync(d) && d.toLowerCase() !== home && !/[\\/](temp|tmp)[\\/]/i.test(d) && !/[\\/]\.(agent-bridge|drah-work)([\\/]|$)/i.test(d))
-    .map((d) => ({ path: d, name: path.basename(d), parent: path.basename(path.dirname(d)), known: known.has(d.toLowerCase()) }))
-    .slice(0, 80);
+  const home = path.resolve(os.homedir()).toLowerCase(), seen = new Set();
+  const temp = [quietly(() => fs.realpathSync.native(os.tmpdir())), ...(isWin ? [] : ["/tmp", "/private/tmp"])].map((d) => `${String(d).toLowerCase()}${path.sep}`); // dossiers d'essai, jamais des projets
+  return folderCards(worked().map((d) => path.resolve(d)).filter((d) => {
+    const k = d.toLowerCase();
+    if (seen.has(k) || k === home || temp.some((t) => k.startsWith(t)) || /[\\/]\.(agent-bridge|drah-work)([\\/]|$)/i.test(d)) return false;
+    seen.add(k);
+    try { return fs.statSync(d).isDirectory(); } catch { return false; }
+  }).slice(0, 80));
+}
+// Les dossiers d'un dossier, pour y descendre sans connaître son chemin par cœur. Rien demandé : le dossier personnel, et les disques sous Windows.
+// Jamais en bloquant le moteur : un lecteur réseau débranché met vingt secondes à répondre.
+const within = (promise, ms) => new Promise((ok, ko) => { promise.then(ok, ko); setTimeout(ko, ms, new Error("timeout")).unref(); });
+const atHome = (p) => p.replace(/^~(?=[\\/]|$)/, os.homedir());
+async function subfolders(dir) {
+  const at = path.resolve(atHome(dir) || os.homedir()), up = path.dirname(at), letters = isWin ? "CDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((l) => `${l}:\\`) : [];
+  const [list, ...there] = await Promise.all([within(fs.promises.readdir(at, { withFileTypes: true }), 5000), ...letters.map((d) => within(fs.promises.stat(d), 800).then(() => d, () => null))]);
+  const inside = list.filter((f) => f.isDirectory() && !/^[.$]/.test(f.name) && !["node_modules", "System Volume Information"].includes(f.name)).map((f) => path.join(at, f.name)).sort((a, b) => a.localeCompare(b)).slice(0, 300);
+  return { path: at, up: up === at ? null : up, folders: folderCards(inside), disks: there.filter(Boolean), verify: detectVerify(at) }; // verify : la commande qui dirait si le travail fait ici tient
 }
 
 function boardSig() {
@@ -166,7 +189,7 @@ const gauges = () => quota.refresh(runtime.subscriptions().limits.length ? undef
 
 function stream(req, res) {
   res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
-  if (!streams.size) { offset = store.readFrom(0).offset; sent = { rest: "", agents: new Map(), board: boardSig() }; void gauges(); } // personne ne regardait
+  if (!streams.size) { offset = store.readFrom(0).offset; sent = { rest: "", agents: new Map(), board: boardSig() }; void gauges(); void models.refresh(undefined, pump); } // personne ne regardait
   res.write(`retry: 1000\nevent: state\ndata: ${JSON.stringify(state())}\n\n`); // retry : la page revient vite après un redémarrage
   for (const a of store.agents()) { const text = runtime.liveState(a.name).draft; if (text) res.write(`event: draft\ndata: ${JSON.stringify({ agent: a.name, text })}\n\n`); }
   streams.add(res);
@@ -176,23 +199,24 @@ function stream(req, res) {
 
 const has = (cmd) => spawnSync(isWin ? "where" : "which", [cmd], { stdio: "ignore" }).status === 0;
 
-// Ouvre le dossier d'un agent dans VS Code, l'explorateur ou un terminal (pour reprendre la main soi-même).
+// Ouvre le dossier d'un agent dans VS Code, l'explorateur ou un terminal (pour reprendre la main soi-même), avec l'outil de cet agent.
 function openFolder(a, how) {
+  const e = engineOf(a.engine || "claude"), words = e.id === "claude" ? ["drah", "claude"] : [e.own ? e.bin : e.login.split(" ")[0]], tool = words.map((w) => (/\s/.test(w) ? `"${w}"` : w)).join(" ");
   const opts = { detached: true, stdio: "ignore", cwd: a.cwd };
   if (how === "vscode") { spawn("code", [`"${a.cwd}"`], { ...opts, shell: true }).unref(); return tr("VS Code is opening the folder."); }
   if (how === "explorer") { spawn(isWin ? "explorer" : process.platform === "darwin" ? "open" : "xdg-open", [a.cwd], opts).unref(); return tr("Folder opened."); }
   if (isWin) {
-    if (has("wt")) spawn("wt", ["-d", a.cwd, "cmd", "/k", "drah", "claude"], opts).unref();
-    else spawn(`start "" /D "${a.cwd}" cmd /k drah claude`, { ...opts, shell: true }).unref();
+    if (has("wt")) spawn("wt", ["-d", a.cwd, "cmd", "/k", ...words], opts).unref();
+    else spawn(`start "" /D "${a.cwd}" cmd /k ${tool}`, { ...opts, shell: true }).unref();
   } else if (process.platform === "darwin") {
-    spawn("osascript", ["-e", `tell application "Terminal" to do script ${JSON.stringify(`cd ${JSON.stringify(a.cwd)} && drah claude`)}`], opts).unref();
-  } else spawn("x-terminal-emulator", ["-e", "bash", "-lc", `cd ${JSON.stringify(a.cwd)} && drah claude; exec bash`], opts).unref();
+    spawn("osascript", ["-e", `tell application "Terminal" to do script ${JSON.stringify(`cd ${JSON.stringify(a.cwd)} && ${tool}`)}`], opts).unref();
+  } else spawn("x-terminal-emulator", ["-e", "bash", "-lc", `cd ${JSON.stringify(a.cwd)} && ${tool}; exec bash`], opts).unref();
   return tr("A terminal is opening in the folder.");
 }
 
 // Changer une tâche photographie le dossier de l'agent : dans un fil à part, et dans l'ordre des clics.
 let lastChange = Promise.resolve();
-const board = (name, ...args) => (lastChange = lastChange.catch(() => {}).then(() => aside("./store.js", name, ...args)));
+const inTurn = (file, name, ...args) => (lastChange = lastChange.catch(() => {}).then(() => aside(file, name, ...args))), board = (name, ...args) => inTurn("./store.js", name, ...args);
 
 // « /btw » : la question arrive en urgence chez l'agent interrogé, même en plein travail (Claude Code l'intègre
 // au tour en cours). Sa réponse est rendue directement à celui qui demande, sans lui être livrée une deuxième fois.
@@ -203,7 +227,7 @@ async function ask({ from, to, question, project }) {
   const p = project || target.project || null;
   // Il attend déjà notre réponse : s'attendre l'un l'autre bloquerait les deux jusqu'au délai maximal.
   const theirs = questions.get(`${to}>${from}`);
-  if (theirs) return { answer: null, note: `${to} is already waiting for your answer to its question #${theirs.id}: “${theirs.text}”. Answer it first with drah_send(to="${to}", type="answer", reply_to=${theirs.id}), then ask your question again.` };
+  if (theirs) return { answer: null, note: `${to} is already waiting for your answer to its question #${store.refOf(theirs.id)}: “${theirs.text}”. Answer it first with drah_send(to="${to}", type="answer", reply_to=${store.refOf(theirs.id)}), then ask your question again.` };
   const set = runtime.awaiting.get(from) || new Set();
   set.add(to);
   runtime.awaiting.set(from, set);
@@ -267,7 +291,7 @@ async function handle(req, res) {
   const p = url.pathname;
   const q = (k) => url.searchParams.get(k);
   if (!p.startsWith("/api/") && !p.startsWith("/internal/")) return serveStatic(req, res, p);
-  if (p === "/api/ping") return json(res, 200, { ok: true, version: VERSION, pid: process.pid });
+  if (p === "/api/ping") return json(res, 200, { ok: true, version: VERSION, code: CODE, pid: process.pid });
   if (req.headers["x-bridge-token"] !== TOKEN && q("t") !== TOKEN) return json(res, 401, { error: "token" });
 
   if (req.method === "GET" && p === "/api/events") return stream(req, res);
@@ -288,7 +312,10 @@ async function handle(req, res) {
       const names = q("agent") ? [q("agent")] : store.agents().filter((a) => (a.project || null) === proj(q("project"))).map((a) => a.name);
       return json(res, 200, names.flatMap((n) => store.activity(n, Number(q("limit")) || 150)).sort((a, b) => a.ts.localeCompare(b.ts)).slice(-400));
     }
-    if (p === "/api/folders") return json(res, 200, recentFolders());
+    if (p === "/api/folders") try { return json(res, 200, url.searchParams.has("in") ? await subfolders(q("in")) : recentFolders()); } catch { return json(res, 400, { error: tr("This folder can't be opened.") }); }
+    if (p === "/api/notebook") { const a = store.agent(q("agent")); return json(res, 200, { text: store.notebook(a), max: store.NOTEBOOK_MAX, verify: a && !a.remote && !a.lead ? detectVerify(a.cwd) : "" }); }
+    if (p === "/api/peers") return json(res, 200, peers.status());
+    if (p === "/api/addresses") return json(res, 200, peers.addresses());
     if (p === "/api/file") {
       const f = q("path");
       if (!store.isAttachment(f) || !fs.existsSync(f)) return json(res, 404, { error: tr("File not found.") });
@@ -302,8 +329,7 @@ async function handle(req, res) {
     // ---- interne : appelé par les serveurs MCP des agents ----
     case "POST /internal/ask": return json(res, 200, await ask(b));
     case "POST /internal/approval": return json(res, 200, await approvals.request(b.agent, b.tool_name, b.input));
-    case "GET /api/peers": return json(res, 200, peers.status());
-    case "POST /api/restart": // une version plus récente est installée : elle prend la place de celle-ci
+    case "POST /api/restart": // le code installé a changé : il prend la place de celui-ci
       spawn(process.execPath, [path.join(UI_DIR, "..", "..", "bin", "drah.js"), "start"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
       return json(res, 200, { ok: true });
     case "POST /api/shutdown":
@@ -319,7 +345,7 @@ async function handle(req, res) {
       if (!b.name?.trim()) return json(res, 400, { error: tr("Give the project a name.") });
       return json(res, 200, { project: store.createProject(b.name) });
     case "POST /api/projects/update": {
-      const p = store.slug(b.name || ""), patch = { ...runtime.cleanProfile(b), ...(b.review === undefined ? {} : { review: b.review === "auto" ? "auto" : "" }), ...(["auto", "advice", "off"].includes(b.votes) ? { votes: b.votes } : {}) }, before = store.projectInfo(p).instructions;
+      const p = store.slug(b.name || ""), patch = { ...runtime.cleanProfile(b), ...(b.review === undefined ? {} : { review: b.review === "auto" ? "auto" : "" }), ...(["auto", "advice", "off"].includes(b.votes) ? { votes: b.votes } : {}), ...(typeof b.branches === "boolean" ? { branches: b.branches } : {}) }, before = store.projectInfo(p).instructions;
       if (!store.updateProject(p, patch)) return json(res, 404, { error: tr("Unknown project.") });
       if (patch.instructions !== undefined && patch.instructions !== before) for (const a of store.agents().filter((x) => x.hosted && !x.remote && x.project === p)) runtime.get(a.name).applyPrompt();
       return json(res, 200, store.projectInfo(p));
@@ -334,11 +360,13 @@ async function handle(req, res) {
       if (b.project) store.joinProject(b.project, a.cwd); else store.leaveProject(a.cwd);
       return json(res, 200, {});
     }
-    case "POST /api/agents/launch":
+    case "POST /api/agents/launch": {
+      const cwd = atHome(String(b.cwd || "").trim().replace(/^"|"$/g, ""));
       try {
-        const name = runtime.launch({ cwd: String(b.cwd || "").trim().replace(/^"|"$/g, ""), project: b.project, engine: b.engine || "claude", ...runtime.cleanOptions(b) });
+        const name = await (b.copy ? runtime.launchCopy : runtime.launch)({ ...(b.copy ? { as: String(b.as || "").slice(0, 40), track: b.track === true } : {}), cwd, project: b.project, ...(b.engine ? { engine: b.engine } : {}), ...runtime.cleanOptions(b) });
         return json(res, 200, { name });
-      } catch (e) { return json(res, 400, { error: e.message }); }
+      } catch (e) { return json(res, 400, { error: e.message, ...(b.copy && !b.track && !(await aside("./copies.js", "tracked", cwd)) ? { fix: "git" } : {}) }); } // l'interface propose de le faire
+    }
     case "POST /api/agents/control": {
       const a = store.agent(b.name);
       if (!a) return json(res, 404, { error: tr("Unknown agent.") });
@@ -358,7 +386,14 @@ async function handle(req, res) {
         if (h.proc && !h.turnMode && runtime.needsRestart(rest)) h.restart();
         else if (instructions !== undefined) h.applyPrompt();
       } else if (b.action === "open") return json(res, 200, { message: openFolder(a, b.how) });
-      else if (b.action === "forget") { h.stop(); store.forgetAgent(a.name); }
+      else if (b.action === "notebook") { try { return json(res, 200, { text: store.saveNotebook(a, b.text) }); } catch (e) { return json(res, 400, { error: e.message }); } }
+      else if (b.action === "forget") {
+        if (a.project) await board("releaseJobs", a.project, a.name);
+        const kept = a.copyOf && await aside("./copies.js", "pending", a.name) ? a.cwd : null; // du travail pas encore ramené : sa copie reste
+        h.stop(); store.forgetAgent(a.name);
+        if (a.copyOf && !kept) setTimeout(() => aside("./copies.js", "drop", a.name).catch(() => {}), 5000).unref(); // le temps que son outil se ferme ; sinon, au prochain démarrage
+        return json(res, 200, { ok: true, kept });
+      }
       return json(res, 200, { ok: true });
     }
     case "POST /api/team": { // toute l'équipe d'un projet d'un coup
@@ -375,15 +410,27 @@ async function handle(req, res) {
       pump();
       return json(res, 200, { ok: true });
     case "POST /api/usage": // l'utilisateur regarde ses abonnements : la part utilisée est relue, elle arrive par le flux
+      void models.refresh(undefined, pump);
       await quota.refresh(undefined, 60_000);
       return json(res, 200, {});
+    case "POST /api/models": // il vient de choisir cet outil : ses modèles lui sont demandés ; s'il ne répond pas, la raison arrive avant le premier message
+      try { await models.look(b.engine); pump(); return json(res, 200, {}); } catch (e) { return json(res, 200, { error: runtime.explain(b.engine, e.message).why || e.message }); }
     case "POST /api/autostart":
       try { return json(res, 200, { autostart: autostart.setAutostart(!!b.on) }); }
       catch (e) { return json(res, 400, { error: e.message }); }
     case "POST /api/settings": {
-      const { leadModel, reviewModel, language, idleMinutes, awayOnly, defaults, me } = b;
-      const saved = store.saveSettings({ ...(typeof leadModel === "string" ? { leadModel } : {}), ...(typeof reviewModel === "string" ? { reviewModel } : {}), ...(["", "en", "fr"].includes(language) ? { language } : {}), ...(Number(idleMinutes) >= 0 && idleMinutes != null ? { idleMinutes: Number(idleMinutes) } : {}),
-        ...(typeof awayOnly === "boolean" ? { awayOnly } : {}), ...(me ? { me: runtime.cleanProfile(me) } : {}), ...(defaults ? { defaults: runtime.cleanOptions(defaults) } : {}) });
+      const { leadModel, leadEffort, reviewModel, reviewEffort, language, idleMinutes, awayOnly, relay, defaults, others, tools, me } = b;
+      const kept = Object.fromEntries(Object.entries(others || {}).filter(([id]) => isEngine(id) && id !== "claude").map(([id, o]) => { const { model = "", effort = "" } = runtime.cleanOptions(o || {}); return [id, { model, effort }]; }));
+      if (Array.isArray(tools)) { // agents branchés par l'utilisateur : un nom et la commande qui les met à l'écoute
+        const bad = tools.find((t) => !String(t?.name || "").trim() || !String(t?.command || "").trim());
+        if (bad) return json(res, 400, { error: tr("Give this agent a name and its command.") });
+        const gone = store.settings().tools.filter((t) => !tools.some((x) => x.id === t.id)), used = store.agents().find((a) => gone.some((t) => t.id === a.engine));
+        if (used) return json(res, 400, { error: tr("{0} still uses it: give it another tool first.", used.label || used.name) });
+      }
+      const ids = new Set(), idOf = (t) => { const base = /^x-[a-z0-9-]{1,40}$/.test(t.id) ? t.id : `x-${store.slug(t.name) || "agent"}`.slice(0, 40); let id = base; for (let i = 2; ids.has(id); i++) id = `${base}-${i}`; ids.add(id); return id; };
+      const saved = store.saveSettings({ ...(typeof leadModel === "string" ? { leadModel } : {}), ...(typeof reviewModel === "string" ? { reviewModel } : {}), ...Object.fromEntries(Object.entries({ leadEffort, reviewEffort }).filter(([, v]) => runtime.cleanEffort(v) !== undefined)), ...(["", "en", "fr"].includes(language) ? { language } : {}), ...(Number(idleMinutes) >= 0 && idleMinutes != null ? { idleMinutes: Number(idleMinutes) } : {}),
+        ...(typeof awayOnly === "boolean" ? { awayOnly } : {}), ...(typeof relay === "boolean" ? { relay } : {}), ...(me ? { me: runtime.cleanProfile(me) } : {}), ...(defaults ? { defaults: runtime.cleanOptions(defaults) } : {}), ...(others ? { others: kept } : {}),
+        ...(Array.isArray(tools) ? { tools: tools.slice(0, 20).map((t) => ({ id: idOf(t), name: String(t.name).trim().slice(0, 40), command: String(t.command).trim().slice(0, 400) })) } : {}) });
       reread(); found.at = 0; // les noms des outils suivent la langue
       return json(res, 200, saved);
     }
@@ -419,7 +466,7 @@ async function handle(req, res) {
       if (!b.text?.trim()) return json(res, 400, { error: tr("Describe the problem.") });
       const lead = runtime.ensureLead(b.project);
       const files = [].concat(b.files || []).filter((f) => store.isAttachment(f) && fs.existsSync(f));
-      return json(res, 200, { lead, message: store.send({ from: "user", to: [lead], text: b.text.trim(), type: "request", project: b.project, files }) });
+      return json(res, 200, { lead, message: store.send({ from: "user", to: [lead], text: b.text.trim(), type: "request", project: b.project, files, fresh: true }) });
     }
     case "POST /api/upload":
       try { return json(res, 200, { path: store.saveAttachment(b.name, Buffer.from(String(b.data || ""), "base64")) }); }
@@ -428,7 +475,7 @@ async function handle(req, res) {
     // ---- tableau et notes ----
     case "POST /api/tasks": {
       if (!b.title?.trim() || !b.assignee) return json(res, 400, { error: tr("A title and an agent are needed.") });
-      const t = store.addTask(proj(b.project), { title: b.title.trim(), details: b.details || "", assignee: b.assignee, created_by: "user", depends_on: b.depends_on || [], contract: b.contract || null });
+      const t = store.addTask(proj(b.project), { title: b.title.trim(), details: b.details || "", assignee: b.assignee, created_by: "user", depends_on: b.depends_on || [], contract: b.contract || null, with: b.with });
       await board("announceTask", proj(b.project), t, "user");
       return json(res, 200, t);
     }
@@ -440,13 +487,15 @@ async function handle(req, res) {
     }
     case "POST /api/tasks/review":
       try { if (b.stop) review.stop(proj(b.project), Number(b.id)); else await review.request(proj(b.project), b.id); return json(res, 200, {}); } catch (e) { return json(res, 400, { error: e.message }); }
+    case "POST /api/tasks/land":
+      try { return json(res, 200, await inTurn("./branches.js", "land", proj(b.project), b.id)); } catch (e) { return json(res, 400, { error: e.message }); }
     case "POST /api/tasks/back":
-      try { return json(res, 200, review.sendBack(proj(b.project), b.id, { findings: b.findings, remarks: b.remarks, comment: b.comment })); } catch (e) { return json(res, 400, { error: e.message }); }
+      try { return json(res, 200, await review.sendBack(proj(b.project), b.id, { findings: b.findings, remarks: b.remarks, comment: b.comment })); } catch (e) { return json(res, 400, { error: e.message }); }
     case "POST /api/notes/check":
       try { return json(res, 200, { tasks: b.fix ? review.fixContract(proj(b.project), b.key) : review.checkContract(proj(b.project), b.key) || [] }); } catch (e) { return json(res, 400, { error: e.message }); }
     case "DELETE /api/tasks": {
       const t = store.tasks(proj(b.project)).find((x) => x.id === Number(b.id));
-      store.deleteTask(proj(b.project), b.id);
+      await board("deleteTask", proj(b.project), b.id);
       if (t && t.status !== "done") await board("notifyUnblocked", proj(b.project), t, "user", tr("deleted"));
       return json(res, 200, {});
     }
@@ -458,6 +507,19 @@ async function handle(req, res) {
       return json(res, 200, { key });
     }
     case "DELETE /api/notes": store.noteDelete(proj(b.project), b.key); return json(res, 200, {});
+
+    // ---- Autres ordinateurs ----
+    case "POST /api/peers":
+      try {
+        if (b.action === "join") { const r = peers.join(b.code); pump(); return json(res, 200, { name: r.name, projects: r.projects }); }
+        if (b.action === "remove") { const n = peers.remove(b.id); pump(); return json(res, n ? 200 : 404, {}); }
+        const host = String(b.address || "").trim().replace(/^https?:\/\//, "").replace(/[:/].*$/, "");
+        if (!store.projects()[store.slug(b.project || "")]) return json(res, 400, { error: tr("Unknown project.") });
+        if (!/^[\w.-]+$/.test(host)) return json(res, 400, { error: tr("Give this computer's address on the network.") });
+        const code = peers.offer(b.project, { url: `http://${host}:7778` });
+        pump();
+        return json(res, 200, { code });
+      } catch (e) { return json(res, 400, { error: e.message }); }
 
     // ---- Telegram, configurable depuis l'interface ----
     case "POST /api/telegram":
@@ -475,6 +537,7 @@ async function handle(req, res) {
 
 export function startHub() {
   watch();
+  aside("./copies.js", "sweep").catch(() => {});
   return new Promise((resolve, reject) => {
     const srv = http.createServer((req, res) => handle(req, res).catch((e) => { try { json(res, 500, { error: String(e.message || e) }); } catch { /* réponse déjà partie */ } }));
     srv.on("error", reject);

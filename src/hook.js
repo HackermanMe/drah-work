@@ -4,10 +4,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as store from "./store.js";
+import * as copies from "./copies.js";
 
 // Session hébergée par le moteur (ou copie /btw) : c'est lui qui livre les messages, pas les hooks.
 // BRIDGE_HOSTED : lancée par un moteur d'avant la version 5, encore en marche pendant la mise à jour.
 if (process.env.DRAH_HOSTED === "1" || process.env.BRIDGE_HOSTED === "1") process.exit(0);
+// `claude -p`, lancé par un script : personne à réveiller, et ses messages ne sont pas pour lui. Claude Code attendait la fin du veilleur avant de
+// commencer, puis avant de rendre la main : 45 s à chaque fois.
+if (process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli") process.exit(0);
 
 const mode = process.argv[2];
 let input = {};
@@ -20,6 +24,7 @@ if (mode === "prompt") {
   const me = findMe();
   if (!me) process.exit(0);
   store.setState(me.name, "busy");
+  try { copies.begin(me.name); } catch { /* dossier occupé : son brouillon ne sera pas mis à part, rien de plus */ }
   const msgs = store.unread(me.name);
   if (msgs.length && !(me.channels && me.online)) {
     store.markRead(me.name, msgs.map((m) => m.id));
@@ -40,7 +45,7 @@ const START_GRACE_MS = 45_000; // au démarrage, le serveur MCP peut mettre quel
 const started = Date.now();
 let name = null;
 let offlineSince = null;
-let read = null; // taille du journal et présence au dernier passage : rien de neuf, rien à relire
+let read = null, readAt = 0; // taille du journal et présence au dernier passage : rien de neuf, rien à relire
 
 const waiterFile = (n) => path.join(store.WAITERS, `${n}.pid`);
 const stillMine = () => { try { return Number(fs.readFileSync(waiterFile(name), "utf8")) === process.pid; } catch { return false; } };
@@ -64,7 +69,11 @@ ${mine.map((t) => `- #${t.id} ${t.title} (asked by ${t.created_by})${t.details ?
     "Take the first one (drah_task update status=doing), do it, then set it to done and tell whoever asked for it.";
 }
 
-if (input.hook_event_name === "Stop") { const me = findMe(); if (me) store.setState(me.name, "idle"); }
+if (input.hook_event_name === "Stop") {
+  const me = findMe();
+  if (me) store.setState(me.name, "idle");
+  try { if (me && copies.expects(me.name) && !(me.project && store.draftsOf(me.project, me.name).length)) store.letIn(me.project, me.name); } catch { /* au prochain arrêt */ }
+}
 
 for (;;) {
   try {
@@ -82,8 +91,8 @@ for (;;) {
       if (me.hosted) process.exit(0); // agent hébergé : le moteur lui livre ses messages
       if (me.online) {
         offlineSince = null;
-        const size = store.logSize(), msgs = read === size ? [] : store.unread(name);
-        read = size;
+        const size = store.logSize(), again = read !== size || Date.now() - readAt > 30_000, msgs = again ? store.unread(name) : [];
+        if (again) { read = size; readAt = Date.now(); }
         if (store.shouldWake(msgs, name)) {
           store.markRead(name, msgs.map((m) => m.id));
           wake(`New message(s) for you, agent “${name}”:

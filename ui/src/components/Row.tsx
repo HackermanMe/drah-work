@@ -71,6 +71,8 @@ function Notice({ m }: { m: Message }) {
         {about.note ? <>{trx("{0} published by {1} for {2}.", <span className={b}>{about.note} v{about.v}</span>, displayName(m.from), to)} <button className={link} onClick={() => ui.openNote(about.note!, (about.v ?? 1) > 1 ? about.v! - 1 : undefined)}>{(about.v ?? 1) > 1 ? tr("See the changes") : tr("Read the contract")}</button></>
           : m.type === "done" ? trx("{0} is finished and reviewed.", title)
           : after ? trx("“{0}” is finished, {1} can start {2}.", after, <span className={b}>{to}</span>, title)
+          : about.whole ? trx("Every part of {1} is done, {0} puts them together.", <span className={b}>{to}</span>, title)
+          : about.nudge ? trx("Reminder to {0}, who left this task open: {1}", <span className={b}>{to}</span>, title)
           : trx(m.from === "user" ? "You give {1} a task: {2}" : "{0} gives {1} a task: {2}", <span className={b}>{displayName(m.from)}</span>, <span className={b}>{to}</span>, title)}
       </p>
       <time className="ml-auto shrink-0 text-[12px]">{timeOf(m.ts)}</time>

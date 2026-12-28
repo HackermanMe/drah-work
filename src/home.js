@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawn } from "node:child_process";
 
 const before = path.join(os.homedir(), ".agent-bridge");
 export const DIR = process.env.DRAH_DIR || (fs.existsSync(path.join(before, "agents")) ? before : path.join(os.homedir(), ".drah-work"));
@@ -11,6 +12,10 @@ export const DIR = process.env.DRAH_DIR || (fs.existsSync(path.join(before, "age
 const moved = process.env.CLAUDE_CONFIG_DIR;
 export const CLAUDE_DIR = moved || path.join(os.homedir(), ".claude");
 export const CLAUDE_JSON = path.join(moved || os.homedir(), ".claude.json");
+
+// Copies git des agents qui partagent un dossier (copies.js).
+export const COPIES = path.join(DIR, "copies");
+export const isCopy = (cwd) => path.resolve(cwd).toLowerCase().startsWith(COPIES.toLowerCase() + path.sep);
 
 // Le même dossier peut avoir deux chemins : un lien symbolique (/tmp sous macOS), un nom court de Windows.
 const names = new Map();
@@ -24,3 +29,11 @@ function trueName(p) {
   return names.get(k);
 }
 export const samePath = (a, b) => !!a && !!b && trueName(a) === trueName(b);
+
+// Arrête un programme et tout ce qu'il a lancé : sous Windows, tuer un lanceur (npm, codex.js…) laisse tourner ce qu'il y a derrière.
+// Ailleurs, un programme lancé avec « detached » est arrêté avec son groupe.
+export function killTree(p) {
+  if (!p?.pid || p.exitCode !== null) return;
+  if (process.platform === "win32") spawn("taskkill", ["/PID", String(p.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => p.kill());
+  else try { process.kill(-p.pid, "SIGKILL"); } catch { p.kill(); }
+}

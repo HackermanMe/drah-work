@@ -82,6 +82,10 @@ assert.equal(c[1].args.at(-1), "-", "le prompt reste lu sur stdin");
 assert.match(c[1].prompt, /erreur\.log/, "le chemin du document reste dans le message");
 const i = c[1].args.indexOf("resume");
 assert.ok(i > 0 && c[1].args[i + 1] === "codex-thread-1", "reprise du fil Codex");
+// Le compteur : Codex donne le cumul du fil, Gemini CLI le total du tour ; un tour ne compte que ce qu'il a consommé.
+const spent = (n) => store.activity(n).filter((e) => e.kind === "turn").map((e) => [e.tokens.read, e.tokens.cached, e.tokens.out]);
+assert.deepEqual(spent(x), [[300, 700, 40], [300, 700, 40]]);
+assert.deepEqual(spent(g), [[400, 600, 100], [400, 600, 100]]);
 
 // ---- Échec d'authentification : l'erreur est visible, l'agent reste utilisable
 fs.rmSync(process.env.FAKE_OUT, { force: true });

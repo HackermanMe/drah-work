@@ -46,6 +46,24 @@ export function detectRole(cwd) {
   return line ? line.slice(0, 160) : "";
 }
 
+// Commande qui dit si le travail tient, d'après ce que le projet déclare déjà : proposée à l'utilisateur, jamais lancée d'office.
+export function detectVerify(cwd) {
+  const pkg = readJson(cwd, "package.json"), run = exists(cwd, "pnpm-lock.yaml") ? "pnpm" : exists(cwd, "yarn.lock") ? "yarn" : exists(cwd, "bun.lock") || exists(cwd, "bun.lockb") ? "bun" : "npm", s = pkg?.scripts || {};
+  if (s.test && !/no test specified/.test(s.test)) return run === "bun" ? "bun run test" : `${run} test`;
+  const script = ["typecheck", "type-check", "lint", "build"].find((k) => s[k]);
+  if (script) return `${run} run ${script}`;
+  const win = process.platform === "win32", local = (f) => exists(cwd, win ? `${f}${f === "mvnw" ? ".cmd" : ".bat"}` : f) && (win ? f : `./${f}`);
+  if (exists(cwd, "pom.xml")) return `${local("mvnw") || "mvn"} -q test`;
+  if (exists(cwd, "build.gradle") || exists(cwd, "build.gradle.kts")) return `${local("gradlew") || "gradle"} -q test`;
+  if (exists(cwd, "go.mod")) return "go test ./...";
+  if (exists(cwd, "Cargo.toml")) return "cargo test -q";
+  if (exists(cwd, "pubspec.yaml")) return "flutter test";
+  if (exists(cwd, "artisan")) return "php artisan test";
+  if (exists(cwd, "pytest.ini") || exists(cwd, "conftest.py") || exists(cwd, "tests") && (exists(cwd, "pyproject.toml") || exists(cwd, "requirements.txt"))) return exists(cwd, "uv.lock") ? "uv run pytest -q" : "python -m pytest -q";
+  if (/\.(csproj|sln)$/m.test((() => { try { return fs.readdirSync(cwd).join("\n"); } catch { return ""; } })())) return "dotnet test";
+  return "";
+}
+
 function frontmatter(file) {
   const m = read(file).match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (!m) return {};

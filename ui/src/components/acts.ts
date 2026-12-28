@@ -21,6 +21,10 @@ export const acts = {
   fresh: async (a: Agent) => {
     if (await confirmAction({ title: tr("Clear {0}'s memory?", displayName(a.name)), description: tr("It forgets its conversation and starts light. Its folder, its tasks, the contracts and the chat don't change."), action: tr("Clear its memory") })) control(a, "new-session", tr("Memory cleared."));
   },
+  // Ce qu'il chargeait dans chaque conversation sans s'en servir : la suite commence bien plus légère.
+  light: async (a: Agent) => {
+    if (await confirmAction({ title: tr("Switch {0} to the light profile?", displayName(a.name)), description: tr("It keeps its folder's instructions and the team's tools, but no longer loads your plugins, skills, MCP servers and global rules. It restarts and keeps its conversation. You can go back in its settings."), action: tr("Switch") })) run(actions.control(a.name, "settings", { light: true }), tr("Saved, it's restarting."));
+  },
   // Chaque abonnement garde sa conversation avec lui : on peut revenir en arrière sans rien perdre.
   engine: async (a: Agent, id: string) => {
     const from = a.engine || "claude";
@@ -30,8 +34,9 @@ export const acts = {
   open: (a: Agent, how: "vscode" | "explorer" | "terminal") => run(actions.control(a.name, "open", { how }), how === "vscode" ? tr("VS Code is opening.") : how === "explorer" ? tr("Folder opened.") : tr("The terminal takes over.")),
   move: (a: Agent, project: string | null) => run(actions.member(a.name, project), project ? tr("{0} joins {1}.", displayName(a.name), projectLabel(project)) : tr("{0} leaves the floor.", displayName(a.name))),
   forget: async (a: Agent) => {
-    if (!(await confirmAction({ title: tr("Remove {0}?", displayName(a.name)), description: tr("It stops and disappears from Drah Work with its settings. Its folder and its code are left alone."), action: tr("Remove"), destructive: true }))) return;
-    if (await control(a, "forget", tr("{0} is removed.", displayName(a.name)))) ui.closeAgent();
+    if (!(await confirmAction({ title: tr("Remove {0}?", displayName(a.name)), description: a.copyOf ? tr("It stops and disappears from Drah Work with its settings and its git copy. If some of its work hasn't gone back to the original folder yet, the copy is kept.") : tr("It stops and disappears from Drah Work with its settings. Its folder and its code are left alone."), action: tr("Remove"), destructive: true }))) return;
+    const r = await control(a, "forget");
+    if (r) { ui.closeAgent(); toast(r.kept ? tr("{0} is removed. Its unfinished work is kept in {1}.", displayName(a.name), r.kept) : tr("{0} is removed.", displayName(a.name))); }
   },
   // La bonne action du moment : arrêter celui qui travaille, réveiller celui qui dort, endormir celui qui attend.
   main: (a: Agent) => (isActive(a) ? acts.interrupt(a) : isPaused(a) ? acts.wake(a) : acts.sleep(a)),
@@ -41,6 +46,8 @@ export const acts = {
   give: (t: Task, to: string) => (to === t.assignee ? undefined : run(actions.updateTask(t.id, { assignee: to }), tr("“{0}” goes to {1}.", t.title, displayName(to)))),
   // Un statut se change d'un geste, il doit aussi s'annuler d'un geste.
   status: async (t: Task, status: Task["status"], label: string) => { const before = t.status; if (status !== before && (await run(actions.updateTask(t.id, { status }).then(() => true)))) toast(tr("“{0}”: {1}.", t.title, label.toLowerCase()), "info", () => run(actions.updateTask(t.id, { status: before }))); },
+  // Ses changements deviennent un commit sur la branche en cours. Les fichiers, qui les ont déjà, ne bougent pas.
+  land: async (t: Task) => { const r = await run(actions.land(t.id)); if (r) toast(r.commits ? tr("“{0}” is committed on {1}.", t.title, r.branch) : tr("“{0}” was already on {1}.", t.title, r.branch)); return !!r; },
   removeTask: async (t: Task) => {
     if (!(await confirmAction({ title: tr("Delete “{0}”?", t.title), description: tr("The tasks waiting for it are unblocked. This can't be undone."), action: tr("Delete"), destructive: true }))) return false;
     return !!(await run(actions.deleteTask(t.id).then(() => true), tr("Task deleted.")));

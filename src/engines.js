@@ -1,9 +1,11 @@
-// Outils non-Claude (Codex, Antigravity, Gemini CLI) : un processus par tour, dont les événements sont
-// ramenés au format de Claude Code pour que le runtime les traite comme ceux d'un agent Claude.
+// Outils autres que Claude Code : un processus par tour, dont les événements sont ramenés au format de Claude Code
+// pour que le runtime les traite comme ceux d'un agent Claude. Codex, Antigravity et Gemini CLI ici, tous les autres par acp.js.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
+import { CLAUDE_DIR } from "./home.js";
+import * as store from "./store.js";
 import { tr } from "./i18n.js";
 
 const WIN = process.platform === "win32";
@@ -13,41 +15,107 @@ const WIN = process.platform === "win32";
 export const ENGINES = [
   { id: "claude", name: "Claude", bin: "claude", label: "Claude Code", get plan() { return tr("a Claude Pro or Max plan"); }, login: "claude",
     install: WIN ? "irm https://claude.ai/install.ps1 | iex" : "curl -fsSL https://claude.ai/install.sh | bash" },
-  { id: "codex", name: "ChatGPT", bin: "codex", label: "Codex", get plan() { return tr("a ChatGPT plan"); }, install: "npm install -g @openai/codex", login: "codex login",
+  { id: "codex", name: "ChatGPT", bin: "codex", label: "Codex", get plan() { return tr("a ChatGPT account, even a free one"); }, install: "npm install -g @openai/codex", login: "codex login",
     ...(WIN ? { get note() { return tr("Slow on Windows: it rebuilds folder permissions before every command."); } } : {}) },
   { id: "antigravity", name: "Gemini", bin: "agy", label: "Antigravity", get plan() { return tr("a Google account, even a free one"); }, login: "agy login",
     install: WIN ? "irm https://antigravity.google/cli/install.ps1 | iex" : "curl -fsSL https://antigravity.google/cli/install.sh | bash" },
   { id: "gemini", get name() { return tr("Gemini for business"); }, bin: "gemini", label: "Gemini CLI", get plan() { return tr("a Google business account or a Gemini key"); }, install: "npm install -g @google/gemini-cli", login: "gemini",
     get note() { return tr("Google stopped accepting personal accounts here in June 2026: for those, take Gemini with Antigravity."); } },
+  // Les autres agents du marché parlent la même langue, l'Agent Client Protocol (agentclientprotocol.com) : un seul pilote suffit, acp.js.
+  // Commande, arguments, paquet npm et site : registre officiel du protocole. Sans paquet, son site dit comment l'installer.
+  ...[
+    ["copilot", "GitHub Copilot", "copilot", ["--acp"], "@github/copilot", "https://github.com/features/copilot/cli/"],
+    ["cursor", "Cursor", "cursor-agent", ["acp"], "", "https://cursor.com/docs/cli/acp"],
+    ["opencode", "OpenCode", "opencode", ["acp"], "@opencode/cli", "https://opencode.ai", "opencode auth login"],
+    ["qwen", "Qwen Code", "qwen", ["--acp"], "@qwen-code/qwen-code", "https://qwenlm.github.io/qwen-code-docs/en/users/overview"],
+    ["kimi", "Kimi Code", "kimi", ["acp"], "@moonshot-ai/kimi-code", "https://moonshotai.github.io/kimi-code/"],
+    ["grok", "Grok Build", "grok", ["agent", "stdio"], "@xai-official/grok", "https://x.ai/cli"],
+    ["vibe", "Mistral Vibe", "vibe-acp", [], "", "https://mistral.ai/products/vibe", "vibe"],
+    ["cline", "Cline", "cline", ["--acp"], "cline", "https://cline.bot/cli"],
+    ["goose", "goose", "goose", ["acp"], "", "https://block.github.io/goose/"],
+    ["kiro", "Kiro CLI", "kiro-cli", ["acp"], "", "https://kiro.dev/docs/cli/acp/"],
+    ["junie", "Junie", "junie", ["--acp=true"], "", "https://junie.jetbrains.com"],
+    ["droid", "Factory Droid", "droid", ["exec", "--output-format", "acp-daemon"], "droid", "https://factory.ai/product/cli"],
+    ["auggie", "Auggie CLI", "auggie", ["--acp"], "@augmentcode/auggie", "https://www.augmentcode.com/"],
+    ["kilo", "Kilo", "kilo", ["acp"], "@kilocode/cli", "https://kilo.ai/"],
+    ["qoder", "Qoder CLI", "qodercli", ["--acp"], "@qoder-ai/qodercli", "https://qoder.com"],
+    ["devin", "Devin", "devin", ["acp"], "", "https://docs.devin.ai/cli"],
+    ["codebuddy", "CodeBuddy", "codebuddy", ["--acp"], "@tencent-ai/codebuddy-code", "https://www.codebuddy.cn/cli/"],
+    ["bob", "IBM Bob", "bob", ["acp"], "@ibm/bob", "https://bob.ibm.com"],
+    ["muse", "Muse Code", "muse", ["acp"], "", "https://dev.meta.ai/docs/muse-code"],
+  ].map(([id, name, bin, acp, npm, site, login = bin]) => ({ id, name, label: name, bin, acp, plan: "", install: npm && `npm install -g ${npm}`, login, site })),
 ];
-export const engineOf = (id) => ENGINES.find((e) => e.id === id) || ENGINES[0];
+// Un agent que l'utilisateur a branché lui-même : son nom et la commande qui le met à l'écoute (« mon-agent --acp »).
+const words = (s) => (String(s).match(/"[^"]*"|\S+/g) || []).map((w) => w.replace(/^"|"$/g, ""));
+const own = () => store.settings().tools.map((t) => { const [bin = "", ...acp] = words(t.command); return { id: t.id, name: t.name, label: t.name, bin, acp, plan: "", install: "", login: bin, site: "", own: true }; });
+export const allEngines = () => [...ENGINES, ...own()];
+export const isEngine = (id) => ENGINES.some((e) => e.id === id) || own().some((e) => e.id === id);
+export const engineOf = (id) => ENGINES.find((e) => e.id === id) || own().find((e) => e.id === id) || ENGINES[0];
 
-const DEFAULT = { id: "", label: "Default model" };
-export const ENGINE_MODELS = {
-  codex: [DEFAULT],
-  antigravity: [DEFAULT, { id: "gemini-4-neon-high", label: "Gemini Neon", hint: "The strongest, with AI Pro or Ultra." }, { id: "gemini-4-carbon-high", label: "Gemini Carbon", hint: "With AI Pro or Ultra." },
-    { id: "gemini-helium-high", label: "Gemini Helium" }, { id: "gemini-4-hydrogen-medium", label: "Gemini Hydrogen" }, { id: "gemini-3.8-flash-medium", label: "Gemini 3.8 Flash", hint: "Fast and cheap." }],
-  gemini: [DEFAULT, { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro" }, { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash" }],
-};
+// Les programmes du PATH, relus toutes les 20 s : chercher vingt outils dossier par dossier prendrait bien plus de temps. Les dossiers d'installation
+// habituels s'y ajoutent : un outil installé après le démarrage du moteur est absent de son PATH. Ceux de Windows lui-même ne contiennent aucun agent.
+const SYSTEM = (process.env.SystemRoot || "C:\\Windows").toLowerCase();
+function programDirs() {
+  const { PATH = "", LOCALAPPDATA = "", APPDATA = "" } = process.env, home = os.homedir();
+  return [...PATH.split(path.delimiter), path.join(home, ".local", "bin"), path.join(home, ".opencode", "bin"),
+    ...(WIN ? [path.join(LOCALAPPDATA, "agy", "bin"), path.join(APPDATA, "npm")] : ["/usr/local/bin", "/opt/homebrew/bin"])]
+    .filter((d) => path.isAbsolute(d) && !(WIN && d.toLowerCase().startsWith(SYSTEM)));
+}
+let index = { at: 0, key: null, files: new Map() };
+function onPath(name) {
+  const key = process.env.PATH;
+  if (index.key !== key || Date.now() - index.at > 20_000) {
+    const files = new Map();
+    for (const d of programDirs()) {
+      let l; try { l = fs.readdirSync(d); } catch { continue; /* dossier absent */ }
+      for (const f of l) { const k = WIN ? f.toLowerCase() : f; if (!files.has(k)) files.set(k, path.join(d, f)); }
+    }
+    index = { at: Date.now(), key, files };
+  }
+  return index.files.get(WIN ? name.toLowerCase() : name);
+}
 
-const SCRIPTS = { gemini: "node_modules/@google/gemini-cli/bundle/gemini.js", codex: "node_modules/@openai/codex/bin/codex.js" };
-const inPath = (test) => (process.env.PATH || "").split(path.delimiter).find((d) => d && test(d));
+// Sous Windows, un outil installé avec npm est un raccourci .cmd vers un script ou un programme : on lance celui-ci directement,
+// ce qui évite le shell et ses guillemets. Un raccourci écrit autrement passe par le shell.
+export function shim(file) {
+  let s = ""; try { s = fs.readFileSync(file, "utf8"); } catch { /* illisible : par le shell */ }
+  const [, head = "", rel] = /^(.*)"%(?:~dp0|dp0%)\\?([^"%]+)"\s+%\*/m.exec(s) || [], target = rel && path.join(path.dirname(file), rel);
+  const node = /(?:\bnode(?:\.exe)?"?|%_prog%")((?:\s+--?\S+)*)\s+$/i.exec(head);
+  if (target && fs.existsSync(target)) {
+    if (node && (!/%_prog%/.test(head) || /_prog=node"/i.test(s))) return { cmd: process.execPath, pre: [...words(node[1]), target] };
+    if (!head.trim().replace(/^@/, "") && /\.exe$/i.test(target)) return { cmd: target, pre: [] };
+  }
+  return { cmd: `"${file}"`, pre: [], shell: true };
+}
 
-// Sous Windows, les CLI npm sont des .cmd : on lance leur script avec node, ce qui évite le shell et ses guillemets.
 export function resolveBin(engine) {
   const { bin } = engineOf(engine), override = process.env[`DRAH_${engine.toUpperCase()}_BIN`];
   if (override) return { cmd: process.execPath, pre: [override], found: true };
-  if (SCRIPTS[engine] && WIN) {
-    const dir = inPath((d) => fs.existsSync(path.join(d, `${bin}.cmd`)) && fs.existsSync(path.join(d, SCRIPTS[engine])));
-    if (dir) return { cmd: process.execPath, pre: [path.join(dir, SCRIPTS[engine])], found: true };
-    return { cmd: `${bin}.cmd`, pre: [], shell: true, found: !!inPath((d) => fs.existsSync(path.join(d, `${bin}.cmd`))) };
-  }
-  // Dossiers d'installation habituels : l'outil peut avoir été installé après le démarrage du moteur, donc absent de son PATH.
-  const exe = WIN ? `${bin}.exe` : bin, home = path.join(os.homedir(), ".local", "bin"), usual = engine === "antigravity" && WIN ? path.join(process.env.LOCALAPPDATA || "", "agy", "bin") : home;
-  const dir = inPath((d) => fs.existsSync(path.join(d, exe))) || [usual].find((d) => fs.existsSync(path.join(d, exe)));
-  return { cmd: dir ? path.join(dir, exe) : bin, pre: [], found: !!dir || (engine === "claude" && WIN && !!inPath((d) => fs.existsSync(path.join(d, `${bin}.cmd`)))) };
+  const file = path.isAbsolute(bin) ? [bin, `${bin}.exe`, `${bin}.cmd`].find((f) => fs.existsSync(f)) : WIN ? onPath(`${bin}.exe`) || onPath(`${bin}.cmd`) : onPath(bin);
+  return { cmd: file || bin, pre: [], ...(file && /\.cmd$/i.test(file) ? shim(file) : {}), found: !!file };
 }
 export const installed = (engine) => resolveBin(engine).found;
+// Sous Windows, Claude Code se sert du Bash livré avec Git.
+export function gitBash() {
+  const git = WIN && onPath("git.exe");
+  return !!git && ["..", "../.."].some((up) => fs.existsSync(path.join(path.dirname(git), up, "bin", "bash.exe")));
+}
+
+// Choix d'un modèle avec son outil : « antigravity », « codex:gpt-6-luna », ou un modèle Claude seul.
+export function pickOf(v) {
+  const [engine, ...model] = String(v || "").split(":");
+  return isEngine(engine) ? { engine, model: model.join(":") } : { engine: "claude", model: v || "" };
+}
+
+// Une session sans les réglages de l'utilisateur garde quand même son fournisseur : sans lui, une clé ou un modèle d'ailleurs (GLM, Bedrock,
+// passerelle) ne marcherait que dans la moitié des sessions. Les variables passent par l'environnement : la ligne de commande se lit par tous.
+const PROVIDER = ["model", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh", "modelOverrides", "availableModels", "forceLoginMethod", "forceLoginOrgUUID"];
+export function claudeSetup() {
+  let s = {};
+  try { s = JSON.parse(fs.readFileSync(path.join(CLAUDE_DIR, "settings.json"), "utf8")); } catch { /* aucun réglage */ }
+  const env = Object.fromEntries(Object.entries(s.env || {}).map(([k, v]) => [k, String(v)]));
+  return { env, settings: Object.fromEntries(PROVIDER.filter((k) => s[k] !== undefined).map((k) => [k, s[k]])) };
+}
 
 // Avant la 1.6, un agy qui démarre pouvait reprendre les conversations en cours des autres et vider le quota : on refuse de le lancer.
 const AGY_MIN = [1, 6];
@@ -115,20 +183,26 @@ const GEMINI_APPROVAL = { bypassPermissions: "yolo", auto: "yolo", plan: "plan",
 const CODEX_SANDBOX = { bypassPermissions: "danger-full-access", plan: "read-only", default: "read-only", acceptEdits: "workspace-write", auto: "workspace-write" };
 const AGY_MODE = { plan: "plan", acceptEdits: "accept-edits", auto: "auto", default: "" };
 
+// Le chef d'équipe découpe le travail, il ne touche à rien : la même barrière que chez Claude, avec les moyens de chaque outil.
+const LOOK_ONLY = ["write_file(*)", "command(*)"], GEMINI_HANDS = ["write_file", "replace", "run_shell_command"];
+
 // Outils d'équipe donnés d'emblée à Antigravity ; il découvre les autres à la demande, ce qui allège chaque appel.
 const EAGER = ["drah_send", "drah_ask", "drah_task", "drah_note"];
 const agyInput = (prompt) => `${JSON.stringify({ event: "user", message: { content: prompt } })}\n`;
 
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 
-// Commande d'un tour. Le prompt passe par stdin (input) : pas de limite de longueur ni de guillemets à échapper.
-export function turnCommand(engine, { cwd, server, env, model, mode, resume, files = [], prompt = "", dir, attachments }) {
-  const bin = resolveBin(engine), { cmd, pre, shell } = bin, command = process.execPath, args = [...pre];
+// Commande d'un tour. Le prompt passe par stdin (input) : pas de limite de longueur ni de guillemets à échapper. Un agent ACP se pilote en direct (acp.js).
+// lead : chef d'équipe, en lecture seule ; dirs : les dossiers de son équipe, qu'il peut lire.
+export function turnCommand(engine, { cwd, server, env, model, effort, compact, mode, resume, lead = false, dirs = [], files = [], prompt = "", dir, attachments }) {
+  if (!isEngine(engine)) throw new Error(tr("Unknown tool."));
+  const bin = resolveBin(engine), { cmd, pre, shell } = bin, command = process.execPath, args = [...pre], { acp } = engineOf(engine);
+  if (acp) return { cmd, args: [...args, ...acp], shell, acp: true };
   let input = prompt;
   if (engine === "gemini") {
     // « trust » évite les demandes d'autorisation pour les outils d'équipe.
-    patchConfig(cwd, path.join(".gemini", "settings.json"), (c) => ({ ...c, mcpServers: { ...others(c), drah: { command, args: [server], env, trust: true } }, context: { ...c.context, fileName: CONTEXT_FILES } }));
-    args.push("-o", "stream-json", "--skip-trust", "--approval-mode", GEMINI_APPROVAL[mode] || "auto_edit",
+    patchConfig(cwd, path.join(".gemini", "settings.json"), (c) => ({ ...c, mcpServers: { ...others(c), drah: { command, args: [server], env, trust: true } }, context: { ...c.context, fileName: CONTEXT_FILES }, ...(lead ? { tools: { ...c.tools, exclude: GEMINI_HANDS } } : {}) }));
+    args.push("-o", "stream-json", "--skip-trust", "--approval-mode", GEMINI_APPROVAL[mode] || "auto_edit", ...(lead && dirs.length ? ["--include-directories", dirs.join(",")] : []),
       ...(model ? ["-m", model] : []), ...(resume ? ["--resume", "latest"] : []));
   } else if (engine === "antigravity") {
     checkAgy(bin);
@@ -137,8 +211,8 @@ export function turnCommand(engine, { cwd, server, env, model, mode, resume, fil
     const file = path.join(dir, `${env.DRAH_AGENT}.agy.json`);
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(file, JSON.stringify({ trustedWorkspaces: [cwd], artifactReviewPolicy: "always-proceed", notifications: false, agentMode: AGY_MODE[mode] ?? "",
-      permissions: { allow: ["mcp(drah/*)", `read_file(${attachments})`], ...(mode === "plan" ? { deny: ["write_file(*)", "command(*)"] } : {}) } }, null, 2));
-    args.push("--input-format", "stream-json", "--output-format", "stream-json", "--settings", file,
+      permissions: { allow: ["mcp(drah/*)", `read_file(${attachments})`], ...(mode === "plan" || lead ? { deny: LOOK_ONLY } : {}) } }, null, 2));
+    args.push("--input-format", "stream-json", "--output-format", "stream-json", "--settings", file, ...(lead ? dirs.flatMap((d) => ["--add-dir", d]) : []),
       ...(mode === "bypassPermissions" ? ["--dangerously-skip-permissions"] : AGY_MODE[mode] ? ["--mode", AGY_MODE[mode]] : []),
       ...(model ? ["--model", model] : []), ...(resume ? ["--conversation", resume] : []));
     input = agyInput(prompt);
@@ -149,8 +223,10 @@ export function turnCommand(engine, { cwd, server, env, model, mode, resume, fil
       ...c("mcp_servers.drah.args", JSON.stringify([server])),
       ...c("mcp_servers.drah.env", toml(env)),
       ...c("mcp_servers.drah.default_tools_approval_mode", '"approve"'),
+      ...c("mcp_servers.drah.tool_timeout_sec", 900), // fermer une fiche peut lancer les tests du dossier
       ...c("project_doc_fallback_filenames", JSON.stringify(["CLAUDE.md"])),
-      ...c("sandbox_mode", JSON.stringify(CODEX_SANDBOX[mode] || "workspace-write")), ...c("approval_policy", '"never"'),
+      ...c("sandbox_mode", JSON.stringify(lead ? "read-only" : CODEX_SANDBOX[mode] || "workspace-write")), ...c("approval_policy", '"never"'),
+      ...(compact ? c("model_auto_compact_token_limit", compact) : []), ...(effort ? c("model_reasoning_effort", JSON.stringify(effort)) : []),
       ...(model ? ["-m", model] : []),
       // Images jointes : vues par le modèle. Forme « --image=… » : « -i » prend plusieurs valeurs et avalerait le « - » final.
       ...files.filter((f) => IMAGE.test(f) && fs.existsSync(f)).map((f) => `--image=${f}`), "-");
@@ -158,20 +234,23 @@ export function turnCommand(engine, { cwd, server, env, model, mode, resume, fil
   return { cmd, args, shell, input };
 }
 
-// Commande du relecteur : lecture seule, sans les outils d'équipe ni les hooks. `model` est un modèle Claude ou l'identifiant d'un autre outil.
-export function reviewCommand(model, { dirs = [], schema }) {
-  const fake = process.env.DRAH_REVIEW_BIN; // tests : faux relecteur
-  if (model === "antigravity") {
+// Commande du relecteur : lecture seule, sans les outils d'équipe ni les hooks.
+export function reviewCommand({ engine, model, effort = "" }, { dirs = [], schema }) {
+  const fake = process.env.DRAH_REVIEW_BIN, { acp } = engineOf(engine); // fake, pour les tests : faux relecteur
+  if (acp) { const { cmd, pre, shell } = resolveBin(engine); return { engine, cmd, shell, args: [...pre, ...acp], acp: true }; }
+  if (engine === "antigravity") {
     const bin = resolveBin("antigravity");
     checkAgy(bin);
-    const settings = { artifactReviewPolicy: "always-proceed", notifications: false, permissions: { deny: ["write_file(*)", "command(*)", "mcp(*)"] } };
-    return { engine: "antigravity", cmd: bin.cmd, encode: agyInput, args: [...bin.pre, "--input-format", "stream-json", "--output-format", "stream-json", "--mode", "plan", "--settings", JSON.stringify(settings), ...dirs.flatMap((d) => ["--add-dir", d])] };
+    const settings = { artifactReviewPolicy: "always-proceed", notifications: false, permissions: { deny: [...LOOK_ONLY, "mcp(*)"] } };
+    return { engine: "antigravity", cmd: bin.cmd, encode: agyInput, args: [...bin.pre, "--input-format", "stream-json", "--output-format", "stream-json", "--mode", "plan", "--settings", JSON.stringify(settings), ...(model ? ["--model", model] : []), ...dirs.flatMap((d) => ["--add-dir", d])] };
   }
-  if (model === "gemini") { const { cmd, pre, shell } = resolveBin("gemini"); return { engine: "gemini", cmd, shell, args: [...pre, "-o", "stream-json", "--skip-trust", "--approval-mode", "plan", ...(dirs.length ? ["--include-directories", dirs.join(",")] : [])] }; }
-  if (model === "codex") { const { cmd, pre, shell } = resolveBin("codex"); return { engine: "codex", cmd, shell, args: [...pre, "exec", "--json", "--ephemeral", "--skip-git-repo-check", "-c", 'sandbox_mode="read-only"', "-c", 'approval_policy="never"', "-"] }; }
-  const args = ["-p", "--output-format", "json", "--strict-mcp-config", "--setting-sources", "project,local", "--settings", '{"disableAllHooks":true}', "--no-session-persistence",
-    "--tools", "Read,Grep,Glob", "--json-schema", JSON.stringify(schema), "--max-budget-usd", "2", ...(model ? ["--model", model] : []), ...(dirs.length ? ["--add-dir", ...dirs] : [])];
-  return { engine: "claude", cmd: fake ? process.execPath : "claude", args: fake ? [fake, ...args] : args };
+  if (engine === "gemini") { const { cmd, pre, shell } = resolveBin("gemini"); return { engine: "gemini", cmd, shell, args: [...pre, "-o", "stream-json", "--skip-trust", "--approval-mode", "plan", ...(model ? ["-m", model] : []), ...(dirs.length ? ["--include-directories", dirs.join(",")] : [])] }; }
+  if (engine === "codex") { const { cmd, pre, shell } = resolveBin("codex"); return { engine: "codex", cmd, shell, args: [...pre, "exec", "--json", "--ephemeral", "--skip-git-repo-check", "-c", 'sandbox_mode="read-only"', "-c", 'approval_policy="never"', ...(effort ? ["-c", `model_reasoning_effort=${JSON.stringify(effort)}`] : []), ...(model ? ["-m", model] : []), "-"] }; }
+  const setup = claudeSetup();
+  const args = ["-p", "--output-format", "json", "--strict-mcp-config", "--setting-sources", "project,local", "--settings", JSON.stringify({ ...setup.settings, disableAllHooks: true }), "--no-session-persistence",
+    "--tools", "Read,Grep,Glob", "--json-schema", JSON.stringify(schema), "--max-budget-usd", "2", ...(model ? ["--model", model] : []), ...(effort ? ["--effort", effort] : []), ...(dirs.length ? ["--add-dir", ...dirs] : [])];
+  const { cmd, pre, shell } = fake ? { cmd: process.execPath, pre: [fake] } : resolveBin("claude");
+  return { engine: "claude", env: setup.env, cmd, shell, args: [...pre, ...args] };
 }
 
 const GOOGLE_TOOLS = { read_file: "Read", read_many_files: "Read", view_file: "Read", write_file: "Write", write_to_file: "Write", replace: "Edit", edit_file: "Edit", replace_file_content: "Edit",
@@ -180,10 +259,12 @@ const GOOGLE_TOOLS = { read_file: "Read", read_many_files: "Read", view_file: "R
 
 // Nom de nos outils MCP, quelle que soit la façon dont chacun les préfixe.
 const toolName = (n) => GOOGLE_TOOLS[n] || String(n).replace(/^mcp_{1,2}drah_{1,2}(?=drah_)/, "mcp__drah__");
-const text = (t, usage) => ({ type: "assistant", message: { content: [{ type: "text", text: t }], ...(usage ? { usage } : {}) } });
-const partial = (t) => ({ type: "partial", text: t }); // morceau de réponse, pour la montrer pendant qu'elle s'écrit
-const use = (id, name, input) => ({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } });
-const done = (id, content, bad) => ({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content, is_error: !!bad }] } });
+export const text = (t, usage) => ({ type: "assistant", message: { content: [{ type: "text", text: t }], ...(usage ? { usage } : {}) } });
+export const partial = (t) => ({ type: "partial", text: t }); // morceau de réponse, pour la montrer pendant qu'elle s'écrit
+// Tokens d'un tour, au format de Claude Code : ces outils comptent ce qui est relu depuis le cache dans ce qui est lu.
+export const tokens = (all = 0, cached = 0, out = 0) => (all || out ? { usage: { input_tokens: Math.max(0, all - cached), cache_read_input_tokens: cached, output_tokens: out } } : {});
+export const use = (id, name, input) => ({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } });
+export const done = (id, content, bad) => ({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content, is_error: !!bad }] } });
 
 // Un parseur par tour : chaque ligne JSON de l'outil devient zéro, un ou plusieurs événements au format Claude Code.
 export function createParser(engine) {
@@ -199,7 +280,7 @@ export function createParser(engine) {
       else if (e.type === "tool_result") out.push(done(e.tool_id, e.output ?? e.error?.message ?? "", e.status === "error"));
       else if (e.type === "result") {
         flush(out);
-        out.push({ type: "result", is_error: e.status === "error", result: e.status === "error" ? e.error?.message || tr("The turn failed") : st.last, duration_ms: e.stats?.duration_ms, total_cost_usd: 0 });
+        out.push({ type: "result", is_error: e.status === "error", result: e.status === "error" ? e.error?.message || tr("The turn failed") : st.last, duration_ms: e.stats?.duration_ms, total_cost_usd: 0, ...tokens(e.stats?.input_tokens, e.stats?.cached, e.stats?.output_tokens) });
       }
       return out;
     };
@@ -211,9 +292,10 @@ export function createParser(engine) {
       if (e.event === "init") out.push({ type: "system", subtype: "init", session_id: e.conversation_id, model: e.init?.model });
       else if (s?.step_type === "agent_response") {
         if (s.text_delta) { st.buf += s.text_delta; out.push(partial(st.buf)); }
-        if (s.state === "DONE" && st.buf.trim()) {
+        if (s.state === "DONE") {
           const u = s.usage && { input_tokens: s.usage.input_tokens, cache_read_input_tokens: s.usage.cache_read_tokens, output_tokens: s.usage.output_tokens };
-          out.push(text(st.buf, u)); st.last = st.buf; st.buf = "";
+          if (st.buf.trim()) { out.push(text(st.buf, u)); st.last = st.buf; } else if (u) out.push({ type: "assistant", message: { content: [], usage: u } }); // étape sans texte : elle a coûté quand même
+          st.buf = "";
         }
       } else if (s?.step_type === "tool") {
         const id = `agy-${s.step_index}`, info = s.tool_info || {}, p = info.parameters || {}, name = s.tool_name || info.name || "outil";
@@ -231,7 +313,7 @@ export function createParser(engine) {
       } else if (e.event === "result" && r) {
         flush(out);
         const bad = r.status !== "SUCCESS";
-        out.push({ type: "result", is_error: bad, result: bad ? r.error || tr("The turn failed") : st.last || r.response || "", duration_ms: Math.round((r.duration_seconds || 0) * 1000), total_cost_usd: 0 });
+        out.push({ type: "result", is_error: bad, result: bad ? r.error || tr("The turn failed") : st.last || r.response || "", total_cost_usd: 0 });
       }
       return out;
     };
@@ -251,7 +333,7 @@ export function createParser(engine) {
         const body = it.type === "command_execution" ? it.aggregated_output : it.type === "mcp_tool_call" ? [].concat(it.result?.content || it.error?.message || "").map((c) => c.text ?? c).join("\n") : "";
         out.push(done(it.id, body || "", it.status === "failed" || (it.exit_code != null && it.exit_code !== 0)));
       }
-    } else if (e.type === "turn.completed") out.push({ type: "result", is_error: false, result: st.last, total_cost_usd: 0 });
+    } else if (e.type === "turn.completed") out.push({ type: "result", is_error: false, result: st.last, total_cost_usd: 0, ...tokens(e.usage?.input_tokens, e.usage?.cached_input_tokens, e.usage?.output_tokens), running: true }); // cumul du fil, reprises comprises
     else if (e.type === "turn.failed") out.push({ type: "result", is_error: true, result: e.error?.message || tr("The turn failed") });
     return out;
   };

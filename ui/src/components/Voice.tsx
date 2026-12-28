@@ -60,7 +60,7 @@ export function Recorder({ onDone, onCancel }: { onDone: (t: Take, send: boolean
     node.fftSize = 512;
     ctx.createMediaStreamSource(mic).connect(node);
     const hush = how === "none" ? () => {} : listen(how === "local", (t) => { heard.current = t; setText(t); }, () => setNote(tr("Dictation stopped: you can type the rest.")));
-    if (how === "none") setNote(tr("Without dictation: you'll write in a few words what you said."));
+    if (how === "none") setNote(tr("This browser can't write down what you say: open Drah Work in Chrome. Here, type it in a few words."));
     rec.start();
     const began = Date.now();
     let raf = 0, tick = 0;
@@ -108,10 +108,10 @@ export function Recorder({ onDone, onCancel }: { onDone: (t: Take, send: boolean
   useEffect(() => {
     if (began.current) return;
     began.current = true;
+    // Un vocal est toujours écrit : les agents ne lisent que le texte. Seul l'accord pour le service en ligne est retenu, jamais un refus.
     speechMode().then((m) => {
-      const choice = stored("dictation");
       if (m === "local" || m === "none") start(m);
-      else if (choice && choice !== "local") start(choice === "cloud" ? "cloud" : "none");
+      else if (stored("dictation") === "cloud") start("cloud");
       else setAsk(m === "download" ? "ask-install" : "ask-cloud");
     });
   }, [start]);
@@ -122,13 +122,12 @@ export function Recorder({ onDone, onCancel }: { onDone: (t: Take, send: boolean
     return () => removeEventListener("keydown", h, true);
   }, [ask]);
 
-  const choose = (v: "cloud" | "off") => { store("dictation", v); start(v === "cloud" ? "cloud" : "none"); };
   if (ask) return (
     <div className="arrive grid gap-2.5 px-3 py-2.5 text-[13.5px]">
       <p className="text-pretty">{ask === "ask-install" ? tr("Your browser can write down what you say without sending it anywhere. It first has to install its dictation, just once.") : tr("To write down what you say, your browser sends your voice to its online service. The recording itself stays on this computer.")}</p>
       <div className="flex flex-wrap gap-2">
-        {ask === "ask-install" ? <Button size="sm" disabled={installing} onClick={async () => { setInstalling(true); const ok = await installSpeech(); setInstalling(false); if (ok) start("local"); else { toast(tr("Dictation couldn't be installed."), "error"); setAsk("ask-cloud"); } }}>{installing ? tr("Installing…") : tr("Install dictation")}</Button> : <Button size="sm" onClick={() => choose("cloud")}>{tr("Use this service")}</Button>}
-        <Button size="sm" variant="outline" onClick={() => choose("off")}>{tr("Record without dictation")}</Button><Button size="sm" variant="ghost" onClick={onCancel}>{tr("Cancel")}</Button>
+        {ask === "ask-install" ? <Button size="sm" disabled={installing} onClick={async () => { setInstalling(true); const ok = await installSpeech(); setInstalling(false); if (ok) start("local"); else { toast(tr("Dictation couldn't be installed."), "error"); setAsk("ask-cloud"); } }}>{installing ? tr("Installing…") : tr("Install dictation")}</Button> : <Button size="sm" onClick={() => { store("dictation", "cloud"); start("cloud"); }}>{tr("Go on")}</Button>}
+        <Button size="sm" variant="ghost" onClick={onCancel}>{tr("Cancel")}</Button>
       </div>
     </div>
   );

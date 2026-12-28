@@ -114,12 +114,18 @@ store.markRead(api, store.unread(api).map((m) => m.id)); store.markRead(web, sto
 write(API, "remise.js", "r\n");
 assert.equal(store.changeTask(P, t2.id, { status: "done" }, api).task.status, "review");
 assert.equal(inbox(web).length, 0, "tâche suivante livrée avant la relecture");
+const suite = task("Suite"); store.changeTask(P, suite.id, { status: "doing" }, api); write(API, "suite.js", "brouillon\n"); // l'agent n'attend pas : il est déjà sur une autre
+store.markRead(api, store.unread(api).map((m) => m.id));
 await until("renvoi automatique", () => { review.tick(); return get(t2).status === "doing"; });
 [msg] = inbox(api);
 assert.ok(msg.from === store.REVIEWER && msg.text.includes("Remise négative"));
 write(API, "remise.js", "r2\n");
 store.changeTask(P, t2.id, { status: "done" }, api);
 await until("acceptation automatique", () => { review.tick(); return get(t2).status === "done"; });
+const reread = asked().at(-1).prompt;
+assert.ok(reread.includes("r2") && !reread.includes("suite.js"), "la vérification lit la correction, pas le brouillon de la tâche suivante");
+assert.deepEqual((await review.taskDiff(P, t2.id)).files.map((f) => f.path), ["remise.js"]);
+store.changeTask(P, suite.id, { status: "done" }, "user"); assert.equal(get(suite).changes.files, 1);
 await until("tâche suivante débloquée", () => inbox(web).some((m) => m.text.includes(`#${next.id}`)));
 
 // 6. Toujours faux après une correction : la décision revient à l'utilisateur, avec des réponses prêtes. Trancher dans le tableau ferme la question.

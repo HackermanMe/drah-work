@@ -6,15 +6,19 @@ import { tr } from "@/lib/i18n";
 export type Status = "idle" | "busy" | "starting" | "paused" | "disconnected" | "offline";
 export interface Agent {
   name: string; cwd: string; stack?: string; role?: string; project: string | null; status: Status; statusText: string;
-  stateSince?: number; client?: string; hosted: boolean; engine?: string; teams?: boolean; light?: boolean; remote?: string | null; lead: boolean; model: string; modelUsed: string; permissionMode: string;
+  stateSince?: number; client?: string; hosted: boolean; engine?: string; teams?: boolean; light?: boolean; remote?: string | null; copyOf?: { path: string; name: string | null } | null; job?: string; lead: boolean; model: string; modelUsed: string; permissionMode: string;
   label: string; color: string; icon: string; look: string; instructions: string; now: string; cost: number; turns: number; effort: string; autocompact: number; budget: number; overBudget: boolean; context: number;
   typing: string | null; waiting: number[]; back: string | null; // écrit à qui, messages pas encore lus, prochain rappel
   kept?: string[]; limited?: string | null; // autres abonnements où il garde une conversation ; heure où le sien repart, limite atteinte
+  start: number; verify: string; // ce qu'une conversation neuve relit déjà ; commande à réussir avant « Terminé »
 }
 export interface Choice { label: string; detail?: string; recommended?: boolean }
 export interface Voice { file: string; seconds: number; peaks: number[] }
 // Un outil : l'abonnement (name), l'outil qui s'en sert (label), le compte qu'il faut (plan) et de quoi l'ajouter.
-export interface Engine { id: string; name: string; label: string; plan: string; install: string; login: string; note?: string; installed: boolean; reviewer: boolean }
+// acp : par le protocole commun aux autres agents du marché ; own : branché par l'utilisateur, avec sa commande.
+export interface Engine { id: string; name: string; label: string; plan: string; install: string; login: string; note?: string; installed: boolean; reviewer: boolean; acp?: boolean; site?: string; own?: boolean }
+export interface Tool { id?: string; name: string; command: string }
+export interface Start { model: string; effort: string }
 export interface Listen { id: number; file: string; seconds: number } // vocal reçu de Telegram, à écrire
 export interface Quota { id: string; used: number; until: number | null; group?: string } // group : modèles comptés à part dans le même abonnement
 export interface Limit { engine: string; scope: string; until: number; seen: boolean; agents: string[]; waiting: string[]; others: string[] }
@@ -23,10 +27,15 @@ export interface Usage { plans: Record<string, Quota[]>; refused: Record<string,
 export interface Message {
   id: number; ts: string; project: string | null; from: string; by?: string; to: string[]; type: string; text: string;
   reply_to?: number; skills?: string[]; files?: string[]; btw?: boolean; auto?: boolean; options?: Choice[]; voice?: Voice; until?: string;
-  on?: number; off?: boolean; choice?: number; advice?: boolean; via?: string; down?: string; about?: { task?: number; after?: number; note?: string; v?: number };
+  on?: number; off?: boolean; choice?: number; advice?: boolean; via?: string; down?: string; about?: { task?: number; after?: number; whole?: boolean; nudge?: boolean; note?: string; v?: number };
 }
 export type TaskStatus = "todo" | "doing" | "review" | "blocked" | "done";
-export interface Task { id: number; title: string; details?: string; assignee: string; created_by: string; status: TaskStatus; depends_on?: number[]; contract?: string | null; created: string; updated: string; review?: Review | null; changes?: Tally; comment?: string | null }
+export interface Task { id: number; title: string; details?: string; assignee: string; created_by: string; status: TaskStatus; depends_on?: number[]; contract?: string | null; with?: string[]; part_of?: number; plan_of?: number; check_of?: number; check?: { id: number; who: string; round: number; on: boolean; ok?: boolean; said?: string }; created: string; updated: string; review?: Review | null; changes?: Tally; comment?: string | null; spent?: Spent; proof?: Proof;
+  end?: { top?: string }; waits?: { files: string[]; by: string[] } | null; branch?: { name?: string; lost?: string[]; error?: string } | null; landed?: string }
+// end.top : le dépôt où elle a été faite. waits : finie, mais quelqu'un écrit encore aux mêmes lignes. branch : la sienne, ou pourquoi elle n'en a pas. landed : la branche de l'utilisateur où elle est commitée.
+// Ce qu'une tâche a coûté, tour après tour : tokens lus pour la première fois, relus, écrits. Et la commande qui l'a vérifiée.
+export interface Spent { turns: number; read: number; cached: number; out: number; ms: number; cost: number }
+export interface Proof { cmd: string; ok: boolean; ms: number; at: string }
 export interface Tally { files: number; add: number; del: number }
 export interface Finding { id: number; file: string; line: number | null; severity: "grave" | "mineur"; title: string; scenario: string; open: boolean; why?: string; dismissed?: boolean; agent?: string }
 export interface Review { state: "queued" | "running" | "done" | "error" | null; round: number; at?: string; model?: string; cost?: number; summary?: string; error?: string | null; contract?: "respecte" | "ecart" | "incertain" | null; findings?: Finding[] }
@@ -42,19 +51,22 @@ export interface Activity {
   text?: string; summary?: string; tool?: string; input?: Record<string, unknown>; id?: string; ok?: boolean; cost?: number; ms?: number; from?: string[]; sub?: string;
 }
 export interface Approval { id: string; agent: string; tool: string; summary: string; detail: string; ts: string }
-export interface Option { id: string; label: string; hint?: string; installed?: boolean; reviewer?: boolean }
-export interface AgentOptions { model?: string; permissionMode?: string; effort?: string; autocompact?: number; budget?: number; role?: string; light?: boolean; teams?: boolean; label?: string; color?: string; icon?: string; look?: string; instructions?: string }
-export interface ProjectInfo { label: string; color: string; icon: string; instructions: string; review?: "auto" | ""; mood: string; votes: "auto" | "advice" | "off" }
+export interface Option { id: string; label: string; hint?: string; group?: string; efforts?: string[]; ids?: Record<string, string>; full?: string; installed?: boolean; reviewer?: boolean }
+export interface AgentOptions { model?: string; permissionMode?: string; effort?: string; autocompact?: number; budget?: number; role?: string; light?: boolean; teams?: boolean; label?: string; color?: string; icon?: string; look?: string; job?: string; instructions?: string; verify?: string }
+export interface ProjectInfo { label: string; color: string; icon: string; instructions: string; review?: "auto" | ""; mood: string; votes: "auto" | "advice" | "off"; branches?: boolean }
 export interface Me { label: string; look: string; color: string }
-export interface Settings { defaults: Required<Pick<AgentOptions, "model" | "permissionMode" | "effort" | "autocompact" | "light">>; leadModel: string; reviewModel: string; language: string; idleMinutes: number; awayOnly: boolean; me: Me }
-export interface Peer { name: string | null; role: string; projects: string[]; url: string | null; ok?: boolean; at?: number; error?: string }
+export interface Settings { defaults: Required<Pick<AgentOptions, "model" | "permissionMode" | "effort" | "autocompact" | "light">>; leadModel: string; leadEffort: string; reviewModel: string; reviewEffort: string; language: string; idleMinutes: number; awayOnly: boolean; relay: boolean; me: Me; others: Record<string, Start>; tools: Required<Tool>[] }
+export interface Peer { id: string; name: string | null; role: string; projects: string[]; url: string | null; ok?: boolean; at?: number; error?: string }
 export interface Folder { path: string; name: string; parent: string; known: boolean }
+export interface Inside { path: string; up: string | null; folders: Folder[]; disks: string[]; verify: string } // un dossier ouvert, ce qu'il contient, et la commande qui y vérifierait un travail
 export interface HubState {
   version: string; lang: string; projects: string[]; projectInfo: Record<string, ProjectInfo>; agents: Agent[]; approvals: Approval[]; questions: { id: number; project: string | null; from: string }[];
   autostart: boolean | null; // null : pas proposé sur ce système
   telegram: { configured: boolean; paired: boolean; group: boolean; bot: string | null; mirror: boolean; pairCode: string | null; humans?: { id: number; name: string; follows: string[] }[] };
   models: Option[]; engines: Engine[]; usage: Usage; engineModels: Record<string, Option[]>; permissionModes: Option[];
-  efforts: Option[]; contextLimits: number[]; settings: Settings; machine: string; peers: Peer[];
+  contextLimits: number[]; autoContext: number; settings: Settings; machine: string; peers: Peer[];
+  usualEngine: string; starts: Record<string, Record<string, Start>>; jobLevels: Record<string, string>; // outil proposé d'emblée ; réglage de départ de chacun, selon le niveau que demande un métier
+  roles: { lead: string; review: string }; // outils qui tiennent ces postes ici, même si celui des réglages n'est pas installé
 }
 
 const TOKEN = document.querySelector<HTMLMetaElement>('meta[name="drah-token"]')?.content || "";
@@ -66,7 +78,7 @@ export async function api<T = unknown>(path: string, body?: unknown, method?: st
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error((j as { error?: string }).error || tr("Error {0}", r.status));
+  if (!r.ok) throw Object.assign(new Error((j as { error?: string }).error || tr("Error {0}", r.status)), { fix: (j as { fix?: string }).fix });
   return j as T;
 }
 export const fileUrl = (p: string) => `/api/file?t=${TOKEN}&path=${encodeURIComponent(p)}`;
@@ -77,7 +89,7 @@ export const VERSION = __VERSION__; // celle de cette page, fixée à sa constru
 // ---------- État global : chaque composant s'abonne à la part qu'il affiche ----------
 interface Store {
   hub: HubState | null; connected: boolean; project: string | null; ready: boolean;
-  stale: string | null; // version du moteur, s'il est plus ancien que cette page
+  stale: string | null; // version du moteur, s'il est plus ancien que cette page : son état y est illisible
   cast: Map<string, Agent>; // qui est qui : ne change que si un nom, une couleur ou une apparence change
   talk: Talk; older: boolean;
   asked: Map<number, Message>; // questions qui t'attendent, tous projets confondus
@@ -166,8 +178,8 @@ export function connect() {
   on<HubState>("state", (hub) => {
     const first = !S.hub, was = S.stale ?? S.hub?.version;
     if (was && (was !== hub.version || (S.hub && S.hub.lang !== hub.lang))) return location.reload(); // moteur mis à jour ou langue changée : une fenêtre ouverte depuis des jours suit
-    if (hub.version.localeCompare(VERSION, "en", { numeric: true }) < 0) return set({ stale: hub.version }); // l'état d'un ancien moteur est illisible ici
-    set({ hub, ...agentsOf(hub.agents) });
+    if (hub.version.localeCompare(VERSION, "en", { numeric: true }) < 0 || !hub.starts) return set({ stale: hub.version }); // sans numéro nouveau, c'est ce qui manque à son état qui le trahit
+    set({ hub, stale: null, ...agentsOf(hub.agents) });
     hooks.state.forEach((f) => f(hub));
     if (first) {
       let saved: string | null = null;
@@ -225,17 +237,19 @@ export const actions = {
   updateProject: (name: string, patch: Partial<ProjectInfo>) => api<ProjectInfo>("/api/projects/update", { name, ...patch }),
   deleteProject: (name: string) => api("/api/projects", { name }, "DELETE"),
   member: (agent: string, project: string | null) => api("/api/members", { agent, project: project ?? "" }),
-  launch: (body: AgentOptions & { cwd: string; engine: string }) => api<{ name: string }>("/api/agents/launch", { ...body, project: S.project }),
-  control: (name: string, action: string, extra: Record<string, unknown> = {}) => api<{ message?: string }>("/api/agents/control", { name, action, ...extra }),
+  launch: (body: AgentOptions & { cwd: string; engine: string; copy?: boolean; as?: string; track?: boolean }) => api<{ name: string }>("/api/agents/launch", { ...body, project: S.project }),
+  control: (name: string, action: string, extra: Record<string, unknown> = {}) => api<{ message?: string; kept?: string | null }>("/api/agents/control", { name, action, ...extra }),
   setEngine: (name: string, engine: string) => api("/api/agents/control", { name, action: "engine", engine }),
   readUsage: () => api("/api/usage", {}),
   limits: (body: { engine: string; scope?: string; action: "wait" | "retry" | "switch" | "back" | "stay"; to?: string }) => api("/api/limits", body),
   team: (action: "start" | "stop" | "interrupt", project = S.project) => api("/api/team", { project, action }),
-  saveSettings: (patch: { defaults?: Partial<Settings["defaults"]>; leadModel?: string; reviewModel?: string; language?: string; idleMinutes?: number; awayOnly?: boolean; me?: Partial<Me> }) => api<Settings>("/api/settings", patch),
+  saveSettings: (patch: { defaults?: Partial<Settings["defaults"]>; leadModel?: string; reviewModel?: string; language?: string; idleMinutes?: number; awayOnly?: boolean; relay?: boolean; leadEffort?: string; reviewEffort?: string; me?: Partial<Me>; others?: Record<string, Start>; tools?: Tool[] }) => api<Settings>("/api/settings", patch),
+  models: (engine: string) => api<{ error?: string }>("/api/models", { engine }), // ses modèles arrivent par le flux ; error : pourquoi il ne répond pas
+  notebook: (name: string) => api<{ text: string; max: number; verify: string }>(`/api/notebook?agent=${encodeURIComponent(name)}`),
   shutdown: () => api("/api/shutdown", { version: VERSION }),
   restart: () => api("/api/restart", {}),
   approve: (id: string, allow: boolean) => api("/api/approvals", { id, allow }),
-  addTask: (title: string, assignee: string, details = "", depends_on: number[] = [], contract: string | null = null) => api<Task>("/api/tasks", { project: S.project, title, assignee, details, depends_on, contract }).then((t) => { reloadBoard(); return t; }),
+  addTask: (t: Pick<Task, "title" | "assignee"> & Partial<Pick<Task, "details" | "depends_on" | "contract" | "with">>) => api<Task>("/api/tasks", { project: S.project, ...t }).then((t) => { reloadBoard(); return t; }),
   // La carte bouge, et l'agent fête sa tâche acceptée, au moment du geste. Le serveur confirme ensuite, ou la remet à sa place.
   updateTask: (id: number, patch: Partial<Task>) => {
     const before = S.tasks;
@@ -248,6 +262,7 @@ export const actions = {
   stopReview: (id: number) => api("/api/tasks/review", { project: S.project, id, stop: true }).then(reloadBoard),
   sendBack: (id: number, body: { findings: number[]; remarks: { file: string; line: number; text: string }[]; comment: string }) => api("/api/tasks/back", { project: S.project, id, ...body }).then(reloadBoard),
   checkContract: (key: string, fix = false) => api<{ tasks: number[] }>("/api/notes/check", { project: S.project, key, fix }).then((r) => { reloadBoard(); return r; }),
+  land: (id: number) => api<{ branch: string; commits: number }>("/api/tasks/land", { project: S.project, id }).then((r) => reloadBoard().then(() => r)),
   deleteTask: (id: number) => api("/api/tasks", { project: S.project, id }, "DELETE").then(reloadBoard),
   saveNote: (key: string, content: string) => api<{ key: string }>("/api/notes", { project: S.project, key, content }).then((r) => { reloadBoard(); return r; }),
   deleteNote: (key: string) => api("/api/notes", { project: S.project, key }, "DELETE").then(reloadBoard),
@@ -256,6 +271,9 @@ export const actions = {
   tasksOf: (project: string) => api<Task[]>(`/api/tasks?project=${q(project)}`),
   autostart: (on: boolean) => api("/api/autostart", { on }),
   telegram: (body: Record<string, unknown>) => api<{ bot?: string; pairCode?: string; link?: string; code?: string }>("/api/telegram", body),
+  addresses: () => api<{ name: string; address: string }[]>("/api/addresses"),
+  link: (body: { action: "offer"; project: string; address: string } | { action: "join"; code: string } | { action: "remove"; id: string }) => api<{ code?: string; name?: string; projects?: string[] }>("/api/peers", body),
   folders: () => api<Folder[]>("/api/folders"),
+  inside: (path: string) => api<Inside>(`/api/folders?in=${encodeURIComponent(path)}`),
   agentActivity: (name: string) => api<Activity[]>(`/api/activity?agent=${encodeURIComponent(name)}&limit=400`).then(sorted),
 };

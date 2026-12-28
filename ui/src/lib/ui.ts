@@ -14,18 +14,20 @@ interface Ui {
   agent: string | null; agentTab: string;
   task: { id: number | null; assignee?: string; title?: string; details?: string; n: number } | null;
   note: { key: string; diff?: number; n: number } | null;
+  folder: string; // dossier proposé à l'agent qu'on installe
   dressing: boolean; // garde-robe d'un personnage, dépliée ou non
   replyTo: Message | null; jump: { id: number; n: number } | null; write: Write | null;
   rail: boolean; floor: number; // hauteur de l'étage : 0 replié, 1 petit, 2 normal, 3 grand
   theme: Theme; vivid: number; calm: boolean; // couleurs, mouvement
+  fete: string; // « auto » selon la date, vide jamais, sinon celle qu'on veut voir
 }
 
 const VIEWS: View[] = ["chat", "board", "map", "notes", "journal", "tower", "guide"];
 const fromHash = (): View => { const h = location.hash.slice(1); return h === "activity" ? "journal" : VIEWS.find((v) => v === h) ?? "chat"; };
 let n = 0;
 let U: Ui = {
-  view: fromHash(), dialog: null, tab: "you", palette: false, tray: false, drawer: false, search: false, find: "", agent: null, agentTab: "live", task: null, note: null, dressing: false, replyTo: null, jump: null, write: null,
-  rail: stored("rail") !== "0", floor: Number(stored("floor") ?? 2), theme: (stored("theme") as Theme) || (stored("dark") === "1" ? "dark" : "system"), vivid: Number(stored("vivid") ?? 1), calm: stored("calm") === "1",
+  view: fromHash(), dialog: null, tab: "you", palette: false, tray: false, drawer: false, search: false, find: "", agent: null, agentTab: "live", task: null, note: null, folder: "", dressing: false, replyTo: null, jump: null, write: null,
+  rail: stored("rail") !== "0", floor: Number(stored("floor") ?? 2), theme: (stored("theme") as Theme) || (stored("dark") === "1" ? "dark" : "system"), vivid: Number(stored("vivid") ?? 1), calm: stored("calm") === "1", fete: stored("fetes") === "0" ? "" : "auto",
 };
 const listeners = new Set<() => void>();
 const set = (p: Partial<Ui>) => { U = { ...U, ...p }; listeners.forEach((l) => l()); };
@@ -43,7 +45,7 @@ export const ui = {
   // La vue suit l'adresse (#board, #notes…) : lien direct et bouton Retour du navigateur.
   go: (view: View) => { if (location.hash !== `#${view}`) history.pushState(null, "", `#${view}`); show(view); set({ drawer: false, tray: false }); },
   project: (p: string, view?: View) => { if (p !== getStore().project) { set({ agent: null, replyTo: null, tray: false, search: false }); selectProject(p); } if (view) ui.go(view); else set({ drawer: false }); },
-  open: (dialog: Dialog, tab?: SettingsTab) => set({ dialog, drawer: false, tray: false, ...(tab ? { tab } : {}) }),
+  open: (dialog: Dialog, tab?: SettingsTab, folder = "") => set({ dialog, folder, drawer: false, tray: false, ...(tab ? { tab } : {}) }),
   close: () => set({ dialog: null }),
   tab: (tab: SettingsTab) => set({ tab }),
   openAgent: (agent: string, agentTab = "live") => set({ agent, agentTab, drawer: false, tray: false }),
@@ -68,6 +70,7 @@ export const ui = {
   theme: (t: Theme) => keep("theme", t),
   vivid: (v: number) => keep("vivid", v),
   calm: (v: boolean) => keep("calm", v),
+  fete: (v: string) => { if (v === "auto" || !v) store("fetes", v ? "1" : "0"); set({ fete: v }); }, // en voir une ne dure que jusqu'à la prochaine ouverture
 };
 
 export function useMedia(query: string) {

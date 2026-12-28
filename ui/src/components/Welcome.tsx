@@ -8,10 +8,10 @@ import { ui } from "@/lib/ui";
 import { Face } from "./Face";
 import { tr, trx } from "@/lib/i18n";
 
-export function NoClaude() {
+export function NoTool() {
   const missing = useStore((s) => !!s.hub && !s.hub.engines.some((e) => e.installed));
   if (!missing) return null;
-  return <p role="alert" className="mb-5 flex gap-2.5 rounded-xl bg-signal-soft px-3.5 py-2.5 text-[13.5px] text-pretty text-signal-ink"><TriangleAlert size={17} className="mt-0.5 shrink-0" /><span>{tr("A tool is missing to put your agents to work: Claude Code, Codex or Antigravity.")} <button onClick={() => ui.open("settings", "plans")} className="font-medium underline underline-offset-2">{tr("Connect your plan")}</button></span></p>;
+  return <p role="alert" className="mb-5 flex gap-2.5 rounded-xl bg-signal-soft px-3.5 py-2.5 text-[13.5px] text-pretty text-signal-ink"><TriangleAlert size={17} className="mt-0.5 shrink-0" /><span>{tr("No coding agent was found on this computer. Claude Code, Codex, Antigravity, Copilot, Cursor, OpenCode… one is enough.")} <button onClick={() => ui.open("settings", "plans")} className="font-medium underline underline-offset-2">{tr("Add yours")}</button></span></p>;
 }
 
 export function Steps() {
@@ -54,7 +54,7 @@ export function Welcome() {
   if (!ready) return null;
   if (!crew.length) return (
     <div className="m-auto w-full max-w-[640px] px-4 py-10">
-      <NoClaude />
+      <NoTool />
       <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.02em] text-balance">{tr("No more copy-pasting between your sessions")}</h2>
       <p className="mt-2 mb-6 max-w-[54ch] text-[15px] text-pretty text-muted-foreground">{tr("Your agents work on the same floor: they ask each other their questions, agree on things, and ask you what matters.")}</p>
       <Steps />
@@ -63,7 +63,7 @@ export function Welcome() {
   );
   return (
     <div className="m-auto w-full max-w-[640px] px-4 py-10">
-      <NoClaude />
+      <NoTool />
       <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.02em] text-balance">{tr("Where do we start?")}</h2>
       <p className="mt-2 mb-5 text-[15px] text-muted-foreground">{tr("Pick an example, fill it in, send.")}</p>
       <ul className="grid gap-3">

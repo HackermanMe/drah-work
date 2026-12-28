@@ -12,7 +12,7 @@ import { z } from "zod";
 const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "drah-e2e-"));
 const DATA = path.join(tmp, "data");
-const base = { ...process.env, DRAH_DIR: DATA, DRAH_PORT: "17777", DRAH_NO_TELEGRAM: "1", DRAH_NO_SCOPE: "1", DRAH_NO_DAEMON: "1" }; // sans moteur : il survivrait au test
+const base = { ...process.env, DRAH_DIR: DATA, DRAH_PORT: "17777", DRAH_NO_TELEGRAM: "1", DRAH_NO_SCOPE: "1", DRAH_NO_DAEMON: "1", CLAUDE_CODE_ENTRYPOINT: "cli" }; // sans moteur : il survivrait au test
 delete base.DRAH_CHANNELS;
 delete base.DRAH_AGENT;
 
@@ -36,9 +36,9 @@ async function connect(cwd, { channels = true } = {}) {
 }
 
 // Lance hook.js comme le ferait Claude Code (JSON sur stdin) ; résout avec { code, stderr, stdout }.
-function hook(mode, cwd, event) {
+function hook(mode, cwd, event, more = {}) {
   return new Promise((resolve) => {
-    const p = spawn("node", [path.join(SRC, "hook.js"), mode], { env: base });
+    const p = spawn("node", [path.join(SRC, "hook.js"), mode], { env: { ...base, ...more } });
     let stderr = "", stdout = "";
     p.stderr.on("data", (d) => (stderr += d));
     p.stdout.on("data", (d) => (stdout += d));
@@ -103,17 +103,24 @@ await worker.call("drah_profile", { project: "shop" });
 const waiting = hook("wait", vsDir, "SessionStart");
 await pause(1200);
 
-// Une @mention dans le texte suffit à livrer le message, et le contexte du groupe l'accompagne.
+// Le message réveille celui à qui il est adressé, sans le contexte du groupe. Une simple @mention met en copie, sans réveil, et l'expéditeur le sait.
 await back.call("drah_send", { to: "shop-front", text: "Contrat publié dans la note api" });
 await pause(200);
-await front.call("drah_send", { to: "shop-api", text: "Merci, @shop-worker peux-tu traiter la file des uploads ?" });
+assert.match(await front.call("drah_send", { to: "shop-api", text: "Je vois ça avec @shop-worker" }), /→ shop-api\.[\s\S]*In copy, not woken: shop-worker/);
+await front.call("drah_send", { to: "shop-worker", text: "Peux-tu traiter la file des uploads ?" });
 const woke = await waiting;
 assert.equal(woke.code, 2, "le hook doit réveiller Claude (exit 2)");
-assert.match(woke.stderr, /traiter la file des uploads/);
+assert.match(woke.stderr, /Je vois ça avec[\s\S]*traiter la file des uploads/, "la copie est lue au passage");
 assert.doesNotMatch(woke.stderr, /Meanwhile in the group/, "contexte de groupe désactivé par défaut (tokens)");
 
 // Hook prompt : messages arrivés entre deux prompts joints au prompt suivant.
 await front.call("drah_send", { to: "shop-worker", text: "Pense au retry" });
+// `claude -p`, lancé par un script dans ce dossier ou un autre : jamais retenu (Claude Code attend la fin du veilleur), et il ne prend pas les messages de l'agent.
+{
+  const once = { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }, t0 = Date.now();
+  for (const r of await Promise.all([hook("wait", vsDir, "SessionStart", once), hook("wait", vsDir, "Stop", once), hook("wait", tmp, "SessionStart", once), hook("prompt", vsDir, "UserPromptSubmit", once)])) assert.deepEqual([r.code, r.stdout, r.stderr], [0, "", ""]);
+  assert.ok(Date.now() - t0 < 10_000, "un script ne doit rien attendre");
+}
 const prompt = await hook("prompt", vsDir, "UserPromptSubmit");
 assert.match(JSON.parse(prompt.stdout).hookSpecificOutput.additionalContext, /Pense au retry/);
 assert.match(await worker.call("drah_team"), /shop-front \(/);
@@ -154,6 +161,28 @@ assert.match(await back.call("drah_note", { action: "set", key: "API contract", 
   /v2 saved\. Notified automatically: shop-front/);
 await gets(front, /Le contrat a changé[\s\S]*v2[\s\S]*413/);
 assert.match(await front.call("drah_task", { action: "list" }), /contract api-contract/);
+
+// Un accord que l'autre vient de changer n'est pas remplacé en entier : son changement serait perdu sans que personne le voie. Un passage se change seul.
+// (« ports » n'est l'accord d'aucune tâche : personne n'est prévenu du changement, l'essai ne dépend pas de l'instant où l'avis arrive.)
+const setNote = async (a, more) => (await a.client.callTool({ name: "drah_note", arguments: { action: "set", key: "ports", ...more } })).content[0].text;
+assert.match(await setNote(back, { content: "# Ports\nAPI 3000\nSite 4000" }), /v1 saved/);
+await front.call("drah_note", { action: "get", key: "ports" });
+assert.match(await setNote(back, { old: "API 3000", content: "API 3001" }), /v2 saved/);
+assert.match(await setNote(front, { content: "# Ports\nAPI 3000\nSite 5000" }), /Nothing saved: shop-api changed “ports”[\s\S]*-API 3000\n\+API 3001/);
+assert.match(await setNote(front, { old: "Site 4000", content: "Site 5000" }), /v3 saved/);
+assert.equal(await front.call("drah_note", { action: "get", key: "ports" }), "# Ports\nAPI 3001\nSite 5000", "les deux changements sont là");
+assert.match(await setNote(front, { old: "Base 6000", content: "" }), /isn't in “ports” word for word/);
+assert.match(await setNote(front, { old: "00", content: "" }), /appears 2 times/);
+assert.match(await setNote(front, { content: `# Ports\n${"ligne\n".repeat(1500)}` }), /v4 saved[\s\S]*It is long/);
+
+// Relire la discussion ou le tableau ne ramène pas tout en entier : le détail se demande.
+const long = `Bilan ${"très long ".repeat(200)}fin`, ref = /#(\d+)/.exec(await back.call("drah_send", { to: "shop-front", type: "info", text: long }))[1];
+const brief = await front.call("drah_history", { search: "Bilan" });
+assert.ok(brief.length < 800 && brief.includes(`drah_history id=${ref}`), brief.slice(-120));
+assert.ok((await front.call("drah_history", { id: ref })).endsWith("fin"));
+const wordy = /#(\d+)/.exec(await front.call("drah_task", { action: "add", title: "Aide", details: `Étapes ${"une par une ".repeat(40)}terminé` }))[1];
+assert.doesNotMatch(await front.call("drah_task", { action: "list" }), /terminé/);
+assert.match(await front.call("drah_task", { action: "list", id: wordy }), /terminé/);
 
 // Livraison différée : message envoyé pendant que le destinataire est hors ligne.
 await back.client.close();

@@ -22,11 +22,11 @@ export const MOODS: Record<MoodId, Mood> = {
 };
 
 export const H = 80, WALL = 56, BACK = 62, FRONT = 73;
-export type Slot = { kind: "ascenseur" | "cuisine" | "salon" | "bureau" | "contrat" | "reunion" | "chef" | "deco"; x: number; w: number; n?: number };
+export type Slot = { kind: "ascenseur" | "cuisine" | "salon" | "bureau" | "contrat" | "reunion" | "chef" | "deco" | "fete"; x: number; w: number; n?: number };
 
 // Répartit les zones sur la largeur ; la place en trop sert à écarter les bureaux et à poser de la décoration.
-export function layout(width: number, desks: number): { w: number; slots: Slot[] } {
-  const base = 34 + 48 + 46 + 66 + 58 + 26, min = base + desks * 40;
+export function layout(width: number, desks: number, fete = false): { w: number; slots: Slot[] } {
+  const base = 34 + 48 + 46 + 66 + 58 + 26 + (fete ? 46 : 0), min = base + desks * 40;
   const w = Math.max(width, min), pitch = Math.min(60, 40 + (w - min) / Math.max(1, desks + 1.5));
   let x = 0, rest = w - base - desks * pitch;
   const slots: Slot[] = [];
@@ -34,6 +34,7 @@ export function layout(width: number, desks: number): { w: number; slots: Slot[]
   const gap = (part: number) => { const g = Math.min(rest, part); if (g > 20) add("deco", g, slots.length); else x += g; rest -= g; };
   add("ascenseur", 34);
   add("cuisine", 48);
+  if (fete) add("fete", 46); // le sapin, le buffet, le drapeau…
   gap(rest * 0.3);
   add("salon", 46);
   const wallAt = Math.max(1, Math.ceil(desks / 2));
@@ -150,8 +151,8 @@ export const gloom = (mood: Mood, night: number) => mix(WHITE, rgb(mood.id === "
 export type Room = { bg: Sprite; w: number; slots: Slot[]; windows: { x: number; y: number; w: number; h: number }[] };
 
 // Dessine l'étage une seule fois ; les vitres restent transparentes pour laisser passer la vue animée.
-export function paintRoom(mood: Mood, width: number, desks: number): Room {
-  const { w, slots } = layout(width, desks), [bg, c] = sheet(w, H), r = seeded(mood.id + w), O = objects();
+export function paintRoom(mood: Mood, width: number, desks: number, fete = false): Room {
+  const { w, slots } = layout(width, desks, fete), [bg, c] = sheet(w, H), r = seeded(mood.id + w), O = objects();
   const windows: Room["windows"] = [];
 
   /* Mur */

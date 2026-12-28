@@ -1,6 +1,7 @@
 // Un étage vivant : les personnages suivent l'état réel des agents. L'outil dort dès que rien ne bouge.
 import { person, type Look, type Person, type Pose, type Role } from "./people";
 import { BACK, FRONT, H, MOODS, WALL, furniture, gloom, hourOf, objects, paintRoom, paintView, type Hour, type MoodId, type Room, type Slot } from "./rooms";
+import { FETES, feteNow, welcome } from "./fetes";
 import { css, dark, mix, oklch, rgb, seeded, sheet, type RGB, type Sprite } from "./pixels";
 
 export type Tool = "code" | "commande" | "lecture" | "message";
@@ -9,28 +10,29 @@ export interface Actor {
   guest?: string; // machine d'origine quand l'agent vient d'un autre ordinateur
   waiting?: boolean; voting?: boolean; typing?: boolean; reviewing?: string; tool?: Tool; unread?: number;
 }
-export interface Scene { mood: MoodId; actors: Actor[]; cards?: { column: number; hue: number }[]; contract?: number; pending?: number; hour?: number }
+export interface Scene { mood: MoodId; actors: Actor[]; cards?: { column: number; hue: number }[]; contract?: number; pending?: number; hour?: number; fete?: string }
 export interface Zone { id: "ascenseur" | "tableau" | "contrat" | "chef"; x: number; y: number; w: number; h: number }
 // Ce que l'interface pose par-dessus le décor : étiquettes, bulles, zones cliquables.
 export interface Overlay { place?: (id: string, x: number, y: number, shown: boolean) => void; pan?: (camera: number) => void; layout?: (zones: Zone[]) => void }
 
-type Stance = "assis" | "debout" | "dos" | "tasse" | "sofa" | "dort" | "attend" | "vote" | "relit" | "visite" | "parti";
+type Stance = "assis" | "debout" | "dos" | "tasse" | "sofa" | "dort" | "attend" | "vote" | "relit" | "visite" | "parti" | "fete";
 export interface Spot { x: number; y: number; pose: Stance }
-export interface Body { a: Actor; p: Person; sig: string; x: number; y: number; left: boolean; path: { x: number; y: number }[]; spot: Spot; key: string; until: number; shown: boolean; seed: number; visit?: { to: string; until: number } }
+export interface Body { a: Actor; p: Person; sig: string; x: number; y: number; left: boolean; path: { x: number; y: number }[]; spot: Spot; key: string; until: number; shown: boolean; seed: number; visit?: { to: string; until: number }; dx?: number; dy?: number }
 
 const TOOL: Record<Tool, RGB> = { code: rgb("#7cc4ff"), commande: rgb("#ffb36b"), lecture: rgb("#8df0d0"), message: rgb("#ffe58a") };
 const GLYPH: Record<string, string[]> = { "0": ["###", "#.#", "#.#", "#.#", "###"], "1": [".#.", "##.", ".#.", ".#.", "###"], "2": ["##.", "..#", ".#.", "#..", "###"], "3": ["##.", "..#", ".#.", "..#", "##."], "4": ["#.#", "#.#", "###", "..#", "..#"], "5": ["###", "#..", "##.", "..#", "##."], "6": [".##", "#..", "###", "#.#", "###"], "7": ["###", "..#", ".#.", ".#.", ".#."], "8": ["###", "#.#", "###", "#.#", "###"], "9": ["###", "#.#", "###", "..#", "##."], v: ["...", "#.#", "#.#", "#.#", ".#."], z: ["...", "###", ".#.", "#..", "###"], "?": ["##.", "..#", ".#.", "...", ".#."] };
 const HEART = [".#.#.", "#####", "#####", ".###.", "..#.."];
 const AMBER = rgb("#ffbf47"), WHITE: RGB = [255, 255, 255];
+const greeted = new Set<string>(); // fêtes déjà annoncées depuis l'ouverture de la page
 const WALK = 44, STAY = 3800; // pixels par seconde ; durée d'une visite à un collègue
 
 export class Office {
   private ctx: CanvasRenderingContext2D;
-  private room!: Room;
+  room!: Room;
   private kit!: ReturnType<typeof furniture>;
-  private scene: Scene = { mood: "atelier", actors: [] };
-  private bodies = new Map<string, Body>();
-  private desks: string[] = [];
+  scene: Scene = { mood: "atelier", actors: [] };
+  bodies = new Map<string, Body>();
+  desks: string[] = [];
   private planes: { x0: number; y0: number; x1: number; y1: number; t: number; hue: number }[] = [];
   private bits: { x: number; y: number; vx: number; vy: number; hue: number; t: number }[] = [];
   private view = document.createElement("canvas"); // paysage derrière les vitres
@@ -49,6 +51,11 @@ export class Office {
   private held = -1e9; // dernier déplacement de la vue à la main
   private dead = false;
   private seen = true;
+  private fid?: string; // fête en cours
+  private feteAt: number | null = null;
+  private party = false; // l'heure où même les endormis sont debout
+  since = 1e9; // durée écoulée depuis l'arrivée sur l'étage un jour de fête
+  dusk = false; // il fait assez sombre pour un feu d'artifice
   k = 2; // pixels d'écran par pixel du décor
   camera = 0;
   calm = false;
@@ -63,6 +70,7 @@ export class Office {
   visible(on: boolean) { this.seen = on; if (on) this.wake(); }
   private wake = () => { if (!document.hidden && this.seen) this.plan(true); };
 
+  get fete() { return this.fid ? FETES[this.fid] : undefined; }
   get width() { return this.room?.w ?? 0; }
   get scale() { return this.k / (this.dpr || 1); }
   private dpr = 1;
@@ -81,7 +89,8 @@ export class Office {
 
   private build() {
     const mood = MOODS[this.scene.mood];
-    this.room = paintRoom(mood, this.shown, Math.max(1, this.desks.length));
+    this.room = paintRoom(mood, this.shown, Math.max(1, this.desks.length), !!this.fete);
+    this.fete?.paint(this);
     this.kit = furniture(mood);
     this.desk.clear();
     this.back = null;
@@ -101,12 +110,13 @@ export class Office {
     const before = this.scene;
     this.scene = scene;
     const seats = scene.actors.filter((a) => a.role !== "you" && a.role !== "reviewer").map((a) => a.id);
-    const rebuilt = before.mood !== scene.mood || seats.join() !== this.desks.join();
+    const fid = feteNow(scene.fete), rebuilt = before.mood !== scene.mood || fid !== this.fid || seats.join() !== this.desks.join();
     this.desks = seats;
+    if (fid !== this.fid) { this.fid = fid; this.feteAt = null; }
     for (const a of scene.actors) {
-      const b = this.bodies.get(a.id), sig = JSON.stringify([a.name, a.hue, a.look, a.role]);
-      if (!b) this.bodies.set(a.id, { a, sig, p: person(a.id, a.hue, a.look, a.role), x: 17, y: 58, left: false, path: [], spot: { x: 17, y: 58, pose: "parti" }, key: this.last ? "porte" : "", until: 0, shown: false, seed: seeded(a.id)() * 1e4 });
-      else { if (sig !== b.sig) { b.sig = sig; b.p = person(a.id, a.hue, a.look, a.role); } b.a = a; }
+      const b = this.bodies.get(a.id), sig = JSON.stringify([a.name, a.hue, a.look, a.role, fid]), hat = this.fete?.hat(a.id);
+      if (!b) this.bodies.set(a.id, { a, sig, p: person(a.id, a.hue, a.look, a.role, hat), x: 17, y: 58, left: false, path: [], spot: { x: 17, y: 58, pose: "parti" }, key: this.last ? "porte" : "", until: 0, shown: false, seed: seeded(a.id)() * 1e4 });
+      else { if (sig !== b.sig) { b.sig = sig; b.p = person(a.id, a.hue, a.look, a.role, hat); } b.a = a; }
     }
     for (const id of this.bodies.keys()) if (!scene.actors.some((a) => a.id === id)) { this.bodies.delete(id); this.over.place?.(id, 0, 0, false); }
     if (this.last && JSON.stringify(before.cards) !== JSON.stringify(scene.cards)) this.boardAt = this.now;
@@ -164,8 +174,8 @@ export class Office {
 
   // ---------- Où va chacun ----------
 
-  protected slot(kind: Slot["kind"]) { return this.room.slots.find((s) => s.kind === kind)!; }
-  private seat(id: string) { const s = this.room.slots.filter((x) => x.kind === "bureau")[this.desks.indexOf(id)]; return s ? Math.round(s.x + s.w / 2) : 40; }
+  slot(kind: Slot["kind"]) { return this.room.slots.find((s) => s.kind === kind)!; }
+  seat(id: string) { const s = this.room.slots.filter((x) => x.kind === "bureau")[this.desks.indexOf(id)]; return s ? Math.round(s.x + s.w / 2) : 40; }
 
   protected wish(b: Body): [string, Spot] {
     const { a } = b, list = this.scene.actors, desk = this.seat(a.id), chef = this.slot("chef");
@@ -176,17 +186,20 @@ export class Office {
     if (host) return [`visite${host.a.id}`, { x: host.a.role === "you" ? chef.x - 2 : host.spot.x - 19, y: FRONT - 2, pose: "visite" }];
     if (a.voting) { const n = list.filter((x) => x.voting).findIndex((x) => x.id === a.id); return [`vote${n}`, { x: this.slot("reunion").x + 33 + [-21, 21, -7, 7, -35, 35][n % 6], y: n > 3 ? FRONT - 3 : BACK - 1, pose: "vote" }]; }
     if (a.waiting) { const n = list.filter((x) => x.waiting).findIndex((x) => x.id === a.id); return [`attend${n}`, { x: chef.x - 2 - n * 15, y: FRONT - 2, pose: "attend" }]; }
-    if (a.status === "pause") return ["dort", { x: desk, y: BACK - 1, pose: "dort" }];
+    if (a.status === "pause" && !this.party) return ["dort", { x: desk, y: BACK - 1, pose: "dort" }];
     if (a.status === "travail") return ["bureau", { x: desk, y: BACK - 1, pose: "assis" }];
     // Libre : on vit. Une seule place par personne, et on y reste un moment.
-    if (b.key.startsWith("libre") && this.now < b.until) return [b.key, b.spot];
+    if (/^(libre|fete)/.test(b.key) && this.now < b.until) return [b.key, b.spot];
     const kitchen = this.slot("cuisine"), sofa = this.slot("salon"), taken = new Set([...this.bodies.values()].filter((o) => o !== b).map((o) => o.key));
     const free = ([
       ["libre-the1", { x: kitchen.x + 14, y: BACK, pose: "tasse" }], ["libre-the2", { x: kitchen.x + 33, y: BACK, pose: "tasse" }],
       ["libre-sofa1", { x: sofa.x + 14, y: BACK + 1, pose: "sofa" }], ["libre-sofa2", { x: sofa.x + 30, y: BACK + 1, pose: "sofa" }],
       [`libre-bureau${a.id}`, { x: desk, y: BACK - 1, pose: "tasse" }], ["libre-tableau", { x: this.slot("reunion").x + 33, y: BACK - 3, pose: "dos" }],
     ] as [string, Spot][]).filter(([k]) => !taken.has(k));
-    const pick = this.calm ? free.find(([k]) => k.startsWith("libre-bureau"))! : free[Math.floor(Math.abs(Math.sin(b.seed + Math.floor(this.now / 1000) * 7.3)) * free.length) % free.length];
+    const luck = Math.abs(Math.sin(b.seed + Math.floor(this.now / 1000) * 7.3)), { fete } = this, roles = fete && !this.calm ? fete.spots(this).filter(([k]) => !taken.has(k)) : [];
+    // Jour de fête : deux fois sur trois il y joue un rôle, de préférence celui qu'un autre attend. À minuit, tout le monde.
+    const role = roles.length && (this.party || luck < 0.67) ? roles.find(([k]) => fete!.duo.includes(k) && fete!.duo.some((d) => taken.has(d))) ?? roles[Math.floor(luck * 97) % roles.length] : undefined;
+    const pick = role ?? (this.calm ? free.find(([k]) => k.startsWith("libre-bureau"))! : free[Math.floor(luck * free.length) % free.length]);
     b.until = this.now + 16000 + ((b.seed * 7) % 26000);
     return pick;
   }
@@ -210,23 +223,26 @@ export class Office {
   walking(id: string) { return !!this.bodies.get(id)?.path.length; }
   private behind(x: number) { return this.room.slots.some((s) => (s.kind === "bureau" || s.kind === "reunion" || s.kind === "chef") && x >= s.x && x <= s.x + s.w); }
 
-  // ---------- Horloge : 60 images par seconde quand ça bouge, 7 au repos, zéro quand personne ne regarde ----------
+  // ---------- Horloge : 60 images par seconde quand ça bouge, 7 au repos, 14 un jour de fête, zéro quand personne ne regarde ----------
 
   private plan(fast = false) {
     if (this.dead || this.raf || document.hidden || !this.seen) return;
     clearTimeout(this.timer);
     if (fast) this.raf = requestAnimationFrame(this.tick);
-    else if (!this.calm) this.timer = window.setTimeout(() => { this.raf = requestAnimationFrame(this.tick); }, 150);
+    else if (!this.calm) this.timer = window.setTimeout(() => { this.raf = requestAnimationFrame(this.tick); }, this.fid ? 70 : 150);
   }
   private tick = (t: number) => {
     this.raf = 0;
     if (this.dead || !this.room) return;
     const dt = Math.min(48, t - (this.last || t));
     this.last = this.now = t;
+    if (feteNow(this.scene.fete) !== this.fid) this.update(this.scene); // minuit vient de passer
+    const party = !this.calm && !!this.fete?.party?.(this, t);
+    if (party !== this.party) { this.party = party; for (const b of this.bodies.values()) b.until = 0; this.assign(); }
     let moving = false;
     for (const b of this.bodies.values()) {
       if (b.visit && !b.path.length) { b.visit.until ||= t + STAY; if (t > b.visit.until) { b.visit = undefined; this.assign(); } }
-      else if (b.a.status === "libre" && t > b.until && !b.path.length) this.assign();
+      else if ((b.a.status === "libre" || (party && b.a.status === "pause")) && t > b.until && !b.path.length) this.assign();
       let left = (dt / 1000) * WALK;
       while (b.path.length && left > 0) {
         const g = b.path[0], dx = g.x - b.x, dy = g.y - b.y, d = Math.hypot(dx, dy * 1.4);
@@ -250,19 +266,20 @@ export class Office {
 
   // ---------- Dessin ----------
 
-  private image(s: Sprite, x: number, y: number, flip = false) {
+  image(s: Sprite, x: number, y: number, flip = false) {
     const k = this.k, X = Math.round((x - this.camera) * k), Y = Math.round(y * k), w = s.width * k, h = s.height * k;
     if (X > this.canvas.width || X + w < 0) return;
     if (!flip) this.ctx.drawImage(s, X, Y, w, h);
     else { this.ctx.save(); this.ctx.translate(X + w, Y); this.ctx.scale(-1, 1); this.ctx.drawImage(s, 0, 0, w, h); this.ctx.restore(); }
   }
-  private rect(x: number, y: number, w: number, h: number, c: RGB, a = 1) { const k = this.k; this.ctx.fillStyle = css(c, a); this.ctx.fillRect(Math.round((x - this.camera) * k), Math.round(y * k), Math.round(w * k), Math.round(h * k)); }
-  private rows(rows: string[], x: number, y: number, c: RGB, a = 1) { rows.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] === "#") this.rect(x + i, y + j, 1, 1, c, a); }); }
+  rect(x: number, y: number, w: number, h: number, c: RGB, a = 1) { const k = this.k; this.ctx.fillStyle = css(c, a); this.ctx.fillRect(Math.round((x - this.camera) * k), Math.round(y * k), Math.round(w * k), Math.round(h * k)); }
+  rows(rows: string[], x: number, y: number, c: RGB, a = 1) { rows.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] === "#") this.rect(x + i, y + j, 1, 1, c, a); }); }
   private glyph(text: string, x: number, y: number, c: RGB, a = 1) { for (const ch of text) { this.rows(GLYPH[ch] ?? [], x, y, c, a); x += 4; } }
 
   private hour(): Hour {
     const at = Math.floor(Date.now() / 60_000);
-    if (this.scene.hour !== undefined) return hourOf(this.scene.hour);
+    const set = this.scene.hour ?? (this.scene.fete !== "auto" ? this.fete?.hour : undefined);
+    if (set !== undefined) return hourOf(set);
     if (this.sky?.at !== at) { const d = new Date(); this.sky = { at, hour: hourOf(d.getHours() + d.getMinutes() / 60) }; }
     return this.sky.hour;
   }
@@ -291,7 +308,12 @@ export class Office {
   private draw(t: number) {
     const { room, kit } = this, mood = MOODS[this.scene.mood], hour = this.hour(), O = objects(), night = Math.max(mood.night, hour.dark), step = Math.floor(t / 260);
     this.camera = this.clamp(this.camera);
-    if (t - this.viewAt > 240) { this.viewAt = t; paintView(this.view.getContext("2d")!, mood, room.w, 0, 28, this.calm ? 0 : t, hour); }
+    const { fete } = this;
+    this.dusk = night > 0.3;
+    if (fete && this.feteAt === null) { this.feteAt = greeted.has(this.fid!) ? -1e9 : t; greeted.add(this.fid!); }
+    this.since = fete ? t - this.feteAt! : 1e9;
+    if (this.calm) t = 0; // image fixe
+    if (Math.abs(t - this.viewAt) > (fete ? 90 : 240)) { this.viewAt = t; paintView(this.view.getContext("2d")!, mood, room.w, 0, 28, t, hour); fete?.view(this, this.view.getContext("2d")!, t); }
     this.image(this.view, 0, 5);
     this.image(this.backdrop(night), 0, 0);
 
@@ -326,8 +348,10 @@ export class Office {
       if (!b.shown) { this.over.place?.(b.a.id, this.seat(b.a.id), 34, !b.a.role || b.a.role === "lead"); continue; }
       const { pose, dy, flip } = this.pose(b, t), z = b.spot.pose === "sofa" && !b.path.length ? 60.5 : b.y;
       items.push([z, () => this.actor(b, pose, dy, flip, t, step)]);
-      this.over.place?.(b.a.id, b.x, b.y - (b.spot.pose === "dort" && !b.path.length ? 20 : 28) + dy, true);
+      const plays = b.spot.pose === "fete" && !b.path.length; // il bouge sur place
+      this.over.place?.(b.a.id, b.x + (plays ? b.dx || 0 : 0), b.y - (b.spot.pose === "dort" && !b.path.length ? 20 : 28) - (fete ? 5 : 0) + (plays ? b.dy || 0 : dy), true);
     }
+    fete?.items(this, items, t, step);
     const c = this.cat, asleep = c.x === c.to;
     items.push([FRONT + 1, () => {
       if (mood.id === "station") return this.image(O.robot, c.x, 69);
@@ -347,6 +371,7 @@ export class Office {
       for (let i = 1; i < 5; i++) this.rect(x - s * (4 + i * 4), y + Math.sin(e * Math.PI) * i * 0.6, 2, 1, oklch(0.8, 0.12, p.hue), 0.7 - i * 0.14);
     }
     for (const p of this.bits) this.rect(p.x, p.y, 2, 1.5, oklch(0.78, 0.16, p.hue), 1 - p.t * p.t);
+    if (fete) { fete.over(this, t, step); welcome(this, fete); }
     this.over.pan?.(this.camera);
   }
 
@@ -365,6 +390,7 @@ export class Office {
   }
 
   private actor(b: Body, pose: Pose, dy: number, flip: boolean, t: number, step: number) {
+    if (b.spot.pose === "fete" && !b.path.length) return this.fete?.actor(this, b, t, step);
     this.image(b.p.get(pose), b.x - 10, b.y - 32 + dy, flip);
     if (b.a.guest) { this.rect(b.x - 1, b.y - 11 + dy, 3, 4, WHITE); this.rect(b.x - 1, b.y - 11 + dy, 3, 1, rgb("#ff6b5e")); }
     if (b.path.length) return;
@@ -378,6 +404,7 @@ export class Office {
     const T = t + b.seed, blink = T % 3600 < 150, idle: Pose = blink ? "blink" : "stand";
     if (b.path.length) return { pose: `walk${Math.floor(T / 115) % 4}` as Pose, dy: 0, flip: b.left };
     const still = (pose: Pose, dy = 0) => ({ pose, dy, flip: false });
+    if (["assis", "tasse", "sofa", "dos"].includes(b.spot.pose) && this.fete?.joy?.(this, t)) return still("cheer", -Math.abs(Math.sin(T / 150)) * 3);
     switch (b.spot.pose) {
       case "assis": return b.a.status === "travail" ? still(Math.floor(T / 170) % 2 ? "type1" : "type2", Math.floor(T / 2300) % 5 === 0 ? 1 : 0) : still(idle, 1);
       case "dort": return still("sleep", Math.floor(t / 1100) % 2 ? 3 : 3.5);
