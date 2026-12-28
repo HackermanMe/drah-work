@@ -13,7 +13,7 @@ const { version } = get(path.join(root, "package.json")), base = 20_000 + (proce
 
 // Un ordinateur neuf : son dossier personnel, son port, et seulement node dans le PATH.
 function computer(n, bin = []) {
-  const home = path.join(tmp, `ordi-${n}`), port = base + n, env = { ...process.env, HOME: home, USERPROFILE: home, DRAH_PORT: String(port), DRAH_NO_TELEGRAM: "1", DRAH_AUTOSTART_NAME: `DrahEssai${process.pid}`,
+  const home = path.join(tmp, `ordi-${n}`), port = base + n, env = { ...process.env, HOME: home, USERPROFILE: home, DRAH_PORT: String(port), DRAH_NO_TELEGRAM: "1", DRAH_AUTOSTART_NAME: `DrahEssai${process.pid}`, ...(bin.length ? {} : { DRAH_CLAUDE_BIN: path.join(home, "absent") }), // même installé dans /usr/local/bin
     PATH: [...bin, path.dirname(process.execPath), ...(WIN ? [path.join(process.env.SystemRoot, "System32")] : ["/usr/bin", "/bin"])].join(path.delimiter) };
   for (const k of ["DRAH_DIR", "DRAH_NO_SCOPE", "CLAUDE_CONFIG_DIR"]) delete env[k];
   if (WIN) { env.Path = env.PATH; delete env.PATH; }

@@ -6,11 +6,13 @@ import path from "node:path";
 import assert from "node:assert/strict";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const fake = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake", "acp.mjs"), tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "drah-accueil-"))), at = (...p) => path.join(tmp, ...p);
+const fake = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake", "acp.mjs"), tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(process.platform === "win32" ? os.tmpdir() : "/var/tmp", "drah-accueil-"))) /* rien de ce qui est dans /tmp n'est proposé */, at = (...p) => path.join(tmp, ...p);
+process.on("exit", () => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* encore ouvert */ } });
 const home = at("maison"), apps = process.platform === "win32" ? at("maison", "AppData", "Roaming") : process.platform === "darwin" ? path.join(home, "Library", "Application Support") : path.join(home, ".config");
 Object.assign(process.env, { DRAH_DIR: at("data"), DRAH_NO_SCOPE: "1", DRAH_NO_TELEGRAM: "1", DRAH_NO_DAEMON: "1", DRAH_PORT: String(20000 + (process.pid % 20000)), DRAH_GRACE_MS: "0", FAKE_OUT: at("appels.jsonl"), DRAH_OPENCODE_BIN: fake,
   HOME: home, USERPROFILE: home, APPDATA: apps, LOCALAPPDATA: at("vide"), CODEX_HOME: at("maison", ".codex"), CLAUDE_CONFIG_DIR: "", PATH: at("bin") });
 for (const k of Object.keys(process.env)) if (/^DRAH_(CLAUDE|CODEX|ANTIGRAVITY|GEMINI|REVIEW)_BIN$|^CLAUDE_CONFIG_DIR$/.test(k)) delete process.env[k];
+for (const e of ["CLAUDE", "CODEX", "ANTIGRAVITY", "GEMINI"]) process.env[`DRAH_${e}_BIN`] = at("absent"); // même installés pour tout l'ordinateur (/usr/local/bin)
 for (const k of ["TEMP", "TMP", "TMPDIR"]) process.env[k] = at("tmp"); // ses projets ne doivent pas passer pour des dossiers d'essai, jamais proposés
 const put = (f, text) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); }, dir = (...p) => { fs.mkdirSync(path.join(home, ...p), { recursive: true }); return path.join(home, ...p); };
 

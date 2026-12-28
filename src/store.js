@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import * as scope from "./scope.js";
-import { COPIES, DIR, samePath } from "./home.js";
+import { COPIES, DIR, samePath, trueName } from "./home.js";
 import { diff, merge, placeOf, snapshot, tally, treeOf } from "./git.js";
 import * as copies from "./copies.js";
 import * as branches from "./branches.js";
@@ -556,7 +556,7 @@ export function addTask(project, { title, details = "", assignee, created_by, de
   const t = { id: Math.floor(nextId() / 1000) % 1e7, title, details, assignee, created_by, status, depends_on, contract: contract && slug(contract),
     ...(team.length ? { with: team } : {}), ...(part_of ? { part_of: Number(part_of) } : {}), ...(plan_of ? { plan_of } : {}), ...(check_of ? { check_of } : {}),
     created: new Date().toISOString(), updated: new Date().toISOString() };
-  mutate(tasksFile(project), [], (all) => { all.push(t); });
+  mutate(tasksFile(project), [], (all) => { while (all.some((x) => x.id === t.id)) t.id++; all.push(t); }); // deux fiches dans la même milliseconde
   return t;
 }
 
@@ -1062,7 +1062,7 @@ const BOOKS = path.join(DIR, "notebooks");
 export const NOTEBOOK_MAX = 3000; // relu à chaque étape : des faits utiles, pas une description du dossier
 const bookOf = (a) => {
   const dir = a && !a.remote && !a.lead && (a.copyOf?.path || a.cwd);
-  return dir ? path.join(BOOKS, `${slug(path.basename(dir))}-${crypto.createHash("sha1").update(process.platform === "linux" ? path.resolve(dir) : path.resolve(dir).toLowerCase()).digest("hex").slice(0, 8)}.md`) : null;
+  return dir ? path.join(BOOKS, `${slug(path.basename(dir))}-${crypto.createHash("sha1").update(trueName(dir)).digest("hex").slice(0, 8)}.md`) : null;
 };
 export const notebook = (a) => { try { return fs.readFileSync(bookOf(a), "utf8").trim(); } catch { return ""; } };
 export function saveNotebook(a, text) {

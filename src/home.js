@@ -15,11 +15,11 @@ export const CLAUDE_JSON = path.join(moved || os.homedir(), ".claude.json");
 
 // Copies git des agents qui partagent un dossier (copies.js).
 export const COPIES = path.join(DIR, "copies");
-export const isCopy = (cwd) => path.resolve(cwd).toLowerCase().startsWith(COPIES.toLowerCase() + path.sep);
+export const isCopy = (cwd) => trueName(cwd).startsWith(path.join(trueName(DIR), "copies") + path.sep); // git donne le vrai chemin, DIR peut passer par un lien
 
 // Le même dossier peut avoir deux chemins : un lien symbolique (/tmp sous macOS), un nom court de Windows.
 const names = new Map();
-function trueName(p) {
+export function trueName(p) {
   const k = path.resolve(p);
   if (!names.has(k)) {
     let real = k;

@@ -40,13 +40,24 @@ const aside = (env, fn) => {
   try { return fn({ ...env, GIT_INDEX_FILE: index }, index); } finally { fs.rmSync(index, { force: true }); fs.rmSync(`${index}.lock`, { force: true }); }
 };
 
+// Un lien vers l'extérieur du dépôt, le plus souvent node_modules pour ne pas le réinstaller. Sous macOS et Linux, la règle « node_modules/ » ne l'ignore pas.
+const away = (top, f) => { try { const p = path.join(top, f), to = path.relative(top, path.resolve(path.dirname(p), fs.readlinkSync(p))); return to.startsWith("..") || path.isAbsolute(to); } catch { return false; } };
+
 // Identifiant de l'état actuel du dossier, ou null s'il n'est pas suivi par git. Une copie est toute à son agent : elle est prise en entier.
-export function snapshot(cwd, r = cwd && fs.existsSync(cwd) ? repo(cwd) : null) {
+// Un nouveau lien vers l'extérieur n'est pas du travail : il n'y est pas, sauf s'il était déjà dans la photo de départ, had.
+export function snapshot(cwd, had = null) {
+  const r = cwd && fs.existsSync(cwd) ? repo(cwd) : null;
   if (!r) return null;
   fs.mkdirSync(OBJECTS, { recursive: true });
   return aside(r.env, (env, index) => {
-    if (fs.existsSync(r.index)) fs.copyFileSync(r.index, index); // dates déjà connues : seuls les fichiers modifiés sont relus
-    if (git(isCopy(r.top) ? r.top : cwd, ["add", "-A", "--", ".", ...SECRETS], env) === null) return null;
+    if (fs.existsSync(r.index)) { // dates déjà connues : seuls les fichiers modifiés sont relus
+      const at = Math.floor(fs.statSync(r.index).mtimeMs) / 1000;
+      fs.copyFileSync(r.index, index); fs.utimesSync(index, at, at); // à sa vraie date, sinon git manque un fichier réécrit dans la même seconde avec la même taille
+    }
+    const added = git(isCopy(r.top) ? r.top : cwd, ["add", "-A", "-v", "--", ".", ...SECRETS], env);
+    if (added === null) return null;
+    const links = [...added.matchAll(/^add '(.+)'\r?$/gm)].map((m) => m[1]).filter((f) => away(r.top, f) && !(had && git(r.top, ["cat-file", "-e", `${had}:${f}`], env) !== null));
+    if (links.length && run(r.top, ["update-index", "--force-remove", "-z", "--stdin"], env, { input: `${links.join("\0")}\0` }).status !== 0) return null;
     return git(cwd, ["write-tree"], env)?.trim() || null;
   });
 }
@@ -78,6 +89,9 @@ export function put(cwd, from, to) {
   if (typeof out !== "string") return null;
   const cells = out.split("\0").filter(Boolean), gone = [], fresh = [];
   for (let i = 0; i < cells.length; i += 2) (cells[i] === "D" ? gone : fresh).push(cells[i + 1]);
+  // Un fichier ne prend jamais la place d'un dossier où il reste des choses que git ne suit pas : git les effacerait.
+  const leaving = new Set(gone), kept = (d) => fs.readdirSync(path.join(cwd, d), { withFileTypes: true }).some((e) => (e.isDirectory() ? kept(`${d}/${e.name}`) : !leaving.has(`${d}/${e.name}`)));
+  if (fresh.some((f) => fs.lstatSync(path.join(cwd, f), { throwIfNoEntry: false })?.isDirectory() && kept(f))) return null;
   return aside(r.env, (env) => {
     if (fresh.length && (git(cwd, ["read-tree", to], env) === null || run(cwd, ["-c", "core.longpaths=true", "checkout-index", "-f", "-z", "--stdin"], env, { input: `${fresh.join("\0")}\0`, timeout: 60_000 }).status !== 0)) return null;
     for (const f of gone) fs.rmSync(path.join(cwd, f), { force: true });
@@ -110,7 +124,7 @@ const GENERATED = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.loc
 export function diff(cwd, from, to) {
   const r = repo(cwd);
   if (!r) return null;
-  const b = known(cwd, r.env, to) ? to : snapshot(cwd, r);
+  const b = known(cwd, r.env, to) ? to : snapshot(cwd);
   if (!b) return null;
   const compare = (a) => git(cwd, ["-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--relative", "-M", a, b, "--", ".", ...SECRETS], r.env);
   let since = "task", out = from ? compare(from) : null; // null : pas de photo de départ, ou effacée depuis

@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 const fake = (n) => path.join(path.dirname(fileURLToPath(import.meta.url)), "fake", n), tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "drah-acp-"))), at = (...p) => path.join(tmp, ...p), WIN = process.platform === "win32";
 Object.assign(process.env, { DRAH_DIR: at("data"), DRAH_NO_SCOPE: "1", DRAH_NO_TELEGRAM: "1", DRAH_NO_DAEMON: "1", DRAH_PORT: String(20000 + (process.pid % 20000)), DRAH_GRACE_MS: "0", CODEX_HOME: at("codex"), CLAUDE_CONFIG_DIR: at("claude"), FAKE_OUT: at("appels.jsonl"), DRAH_OPENCODE_BIN: fake("acp.mjs") });
 for (const k of Object.keys(process.env)) if (/^DRAH_(CLAUDE|CODEX|ANTIGRAVITY|GEMINI|REVIEW)_BIN$|^XAI_API_KEY$/.test(k)) delete process.env[k];
+for (const e of ["CLAUDE", "CODEX", "ANTIGRAVITY", "GEMINI"]) process.env[`DRAH_${e}_BIN`] = at("absent"); // même installés pour tout l'ordinateur (/usr/local/bin)
 fs.mkdirSync(at("bin"));
 const PATH = process.env.PATH, git = path.dirname(spawnSync(WIN ? "where" : "which", ["git"], { encoding: "utf8" }).stdout.split(/\r?\n/)[0]);
 process.env.PATH = [at("bin"), git].join(path.delimiter); // ni Claude, ni aucun autre outil : seulement git

@@ -163,7 +163,7 @@ export function bring(name, card = null, only = null) {
     const c = all[name], left = marked(c), who = card && { ...card, who: name };
     if (left.length) return { clash: left, again: true };
     for (let i = 0; i < 5; i++) {
-      const mine = snapshot(c.dir), now = common(all, c.of);
+      const mine = snapshot(c.dir, c.base), now = common(all, c.of);
       if (!mine || !now) throw fault.read(mine ? c.of : c.dir);
       const part = only && merge(c.of, only.from, now.tree, only.to);
       if (part && !part.clash.length) {
@@ -198,7 +198,7 @@ export function refresh(name, { settle = false, once = null } = {}) {
   return change((all) => {
     const c = all[name];
     if (once && c.tested === once) return null;
-    const mine = snapshot(c.dir), theirs = common(all, c.of)?.tree;
+    const mine = snapshot(c.dir, c.base), theirs = common(all, c.of)?.tree;
     if (!mine || !theirs || theirs === c.base || marked(c).length || (once && mine === c.base)) return null;
     const m = merge(c.of, c.base, theirs, mine);
     if (!m || (m.clash.length && !settle)) return null;
@@ -213,7 +213,7 @@ export function refresh(name, { settle = false, once = null } = {}) {
 }
 
 // Du travail pas encore ramené.
-export const pending = (name) => { const c = of(name); return !!c && fs.existsSync(c.dir) && snapshot(c.dir) !== c.base; };
+export const pending = (name) => { const c = of(name); return !!c && fs.existsSync(c.dir) && snapshot(c.dir, c.base) !== c.base; };
 
 function remove(top, dir) {
   try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { return false; } // encore ouvert quelque part

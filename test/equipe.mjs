@@ -51,6 +51,11 @@ assert.match(await web("drah_vote", { choice: 1 }), /REFUS Which vote\?.*A \?.*B
 for (const v of votes.pending()) votes.cast({ from: "web", id: v.id, choice: 1 });
 votes.tick(); read(api, web, ops);
 
+// ---- Un pilote découpe d'un coup : deux fiches créées dans la même milliseconde gardent chacune leur numéro
+const clock = Date.now, instant = clock(); Date.now = () => instant;
+const twins = [1, 2, 3].map((n) => store.addTask("shop", { title: `Jumelle ${n}`, assignee: "web", created_by: "user" }).id); Date.now = clock;
+assert.equal(new Set(twins).size, 3); for (const id of twins) store.deleteTask("shop", id);
+
 // ---- Un message ne réveille que ceux qui ont quelque chose à faire
 assert.match(await api("drah_send", { to: "web", text: "Je vois ça avec @ops" }), /→ web\.[\s\S]*In copy, not woken: ops/);
 assert.deepEqual([woken(web), woken(ops), store.unread("ops").length], [true, false, 1], "cité, il est en copie : il lira au prochain tour");

@@ -90,7 +90,7 @@ export function shim(file) {
 
 export function resolveBin(engine) {
   const { bin } = engineOf(engine), override = process.env[`DRAH_${engine.toUpperCase()}_BIN`];
-  if (override) return { cmd: process.execPath, pre: [override], found: true };
+  if (override) return { cmd: process.execPath, pre: [override], found: fs.existsSync(override) };
   const file = path.isAbsolute(bin) ? [bin, `${bin}.exe`, `${bin}.cmd`].find((f) => fs.existsSync(f)) : WIN ? onPath(`${bin}.exe`) || onPath(`${bin}.cmd`) : onPath(bin);
   return { cmd: file || bin, pre: [], ...(file && /\.cmd$/i.test(file) ? shim(file) : {}), found: !!file };
 }

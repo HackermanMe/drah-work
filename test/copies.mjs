@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const fake = (n) => path.join(path.dirname(fileURLToPath(import.meta.url)), "fake", n), tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "drah-copies-"))), at = (...p) => path.join(tmp, ...p);
+fs.mkdirSync(at("vrai")); fs.symlinkSync(at("vrai"), at("data"), "junction"); // les copies sont rangées dans un dossier atteint par un lien
 Object.assign(process.env, { DRAH_DIR: at("data"), DRAH_NO_SCOPE: "1", DRAH_NO_TELEGRAM: "1", DRAH_NO_DAEMON: "1", DRAH_PORT: String(20000 + (process.pid % 20000)), CLAUDE_CONFIG_DIR: at("claude"), DRAH_CLAUDE_BIN: fake("claude.mjs"), FAKE_OUT: at("appels.jsonl"), FAKE_LIMIT: at("limite") });
 const store = await import("../src/store.js"), copies = await import("../src/copies.js"), runtime = await import("../src/runtime.js");
 const git = (cwd, ...a) => execFileSync("git", a, { cwd, encoding: "utf8" }).trim(), write = (d, f, s) => { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), s); }, read = (d, f) => fs.readFileSync(path.join(d, f), "utf8").replaceAll("\r\n", "\n");
@@ -90,7 +91,12 @@ const other = copies.of(third).dir; // web-2
 write(other, "web/oubli.txt", "pas ramené\n");
 assert.deepEqual([copies.pending(third), copies.drop(third), has(other, "web/oubli.txt")], [true, other, true]);
 fs.rmSync(path.join(other, "web/oubli.txt"));
-fs.symlinkSync(path.join(shop, "node_modules"), path.join(other, "node_modules"), "junction");
+// Un fichier au nom d'un dossier que git ne suit pas : refusé, plutôt que d'effacer ce dossier.
+write(other, "node_modules", "pas un dossier\n"); assert.throws(() => copies.bring(third)); assert.ok(has(shop, "node_modules/x/index.js"));
+// Relié à celui d'origine pour ne pas le réinstaller : ce n'est pas du travail, et le vrai dossier reste en place. Sous macOS et Linux, « node_modules/ » n'ignore pas un lien.
+fs.rmSync(path.join(other, "node_modules")); fs.symlinkSync(path.join(shop, "node_modules"), path.join(other, "node_modules"), "junction");
+write(other, "web/avec-lien.txt", "1\n"); copies.bring(third);
+assert.deepEqual([has(shop, "web/avec-lien.txt"), fs.lstatSync(path.join(shop, "node_modules")).isDirectory(), has(other, "node_modules/x/index.js")], [true, true, true]);
 assert.deepEqual([copies.drop(third), fs.existsSync(other), has(shop, "node_modules/x/index.js"), copies.of(third)], [null, false, true, null]);
 assert.doesNotMatch(git(shop, "worktree", "list"), /web-2/);
 

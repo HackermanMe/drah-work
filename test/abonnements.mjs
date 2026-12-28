@@ -194,8 +194,7 @@ assert.equal(calls().length, count, "l'outil n'a pas été lancé");
 
 // ---- Sans Claude sur cet ordinateur, le chef d'équipe prend un autre abonnement
 const alone = { PATH: "", HOME: tmp, USERPROFILE: tmp, LOCALAPPDATA: tmp, APPDATA: tmp }, saved = ["DRAH_CLAUDE_BIN", ...Object.keys(alone)].map((k) => [k, process.env[k]]);
-delete process.env.DRAH_CLAUDE_BIN;
-Object.assign(process.env, alone);
+Object.assign(process.env, alone, { DRAH_CLAUDE_BIN: path.join(tmp, "absent") }); // même installé pour tout l'ordinateur (/usr/local/bin)
 const lead = store.agent(runtime.ensureLead("sans-claude"));
 for (const [k, v] of saved) if (v === undefined) delete process.env[k]; else process.env[k] = v;
 assert.deepEqual([lead.lead, lead.engine, lead.model], [true, "codex", ""]);

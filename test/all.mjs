@@ -11,7 +11,8 @@ const only = process.argv.slice(2); // node test/all.mjs peers discussion : seul
 const suites = fs.readdirSync(dir).filter((f) => f.endsWith(".mjs") && !["all.mjs", "live.mjs"].includes(f) && (!only.length || only.includes(f.slice(0, -4))));
 const LONG = ["branches.mjs", "croisees.mjs", "separation.mjs", "copies.mjs", "flux.mjs"]; // d'abord : partie en dernier, une longue tournerait seule à la fin
 suites.sort((a, b) => LONG.includes(b) - LONG.includes(a));
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "drah-tests-")); // tout ce que les suites écrivent, effacé à la fin
+const kept = fs.mkdtempSync(path.join(os.tmpdir(), "drah-tests-")), tmp = `${kept}-lien`; // tout ce que les suites écrivent, effacé à la fin
+fs.symlinkSync(kept, tmp, "junction"); // atteint par un lien, comme le dossier temporaire de macOS
 const run = (f) => new Promise((done) => {
   const t = Date.now(), p = spawn(process.execPath, [path.join(dir, f)], { windowsHide: true, env: { ...process.env, DRAH_LANG: "fr", TEMP: tmp, TMP: tmp, TMPDIR: tmp } });
   let out = "";
@@ -21,5 +22,5 @@ const run = (f) => new Promise((done) => {
 });
 let failed = false;
 await Promise.all(Array.from({ length: Math.min(suites.length, Math.max(2, os.availableParallelism() >> 1)) }, async () => { while (suites.length) if (await run(suites.shift())) failed = true; }));
-try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* encore ouvert quelque part */ }
+try { fs.unlinkSync(tmp); fs.rmSync(kept, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* encore ouvert quelque part */ }
 process.exit(failed ? 1 : 0);
