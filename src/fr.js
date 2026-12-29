@@ -279,6 +279,7 @@ export default {
   "Git couldn't merge the work of {0}. Git 2.38 or later is needed.": "Git n'a pas pu fusionner le travail de {0}. Il faut Git 2.38 ou plus récent.",
   "Git couldn't write in the folder {0}.": "Git n'a pas pu écrire dans le dossier {0}.",
   "The folder {0} keeps changing: try again in a moment.": "Le dossier {0} change sans arrêt : réessaie dans un instant.",
+  "{0} is still changing the same lines, and other finished work already waits there. Leave this task open and end your turn: close it once they are done.": "{0} modifie encore les mêmes lignes, et un autre travail fini y attend déjà. Laisse cette tâche ouverte et finis ton tour : ferme-la quand ce sera terminé.",
 
   // engines.js
   "Antigravity {0} is too old: it can restart your other conversations and drain your quota. Update it with “agy update”.": "Antigravity {0} est trop ancien : il peut relancer tes autres conversations et vider ton quota. Mets-le à jour avec « agy update ».",

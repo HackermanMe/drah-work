@@ -64,24 +64,34 @@ store.markRead("web", store.unread("web").map((m) => m.id));
 r = close("s", couleur, "web");
 assert.deepEqual([r.task.status, r.task.waits, r.clash], ["done", { files: ["page.js"], by: ["api"] }, undefined]);
 assert.deepEqual([read(shop, "page.js"), read(shop, "couleurs.js")], [lines("page, titre en cours", "remise"), null], "tout ou rien : le dossier n'a pas la moitié d'un travail");
-// Les autres, eux, ont déjà ce travail fini, et ce qu'ils finissent à leur tour s'appuie dessus : il attend avec lui.
+// Les autres, eux, ont déjà ce travail fini. Ce qu'ils finissent à leur tour, sans toucher à ces lignes, entre sans l'attendre.
 write(mobile, "ecran.js", "écran\n");
 r = close("s", seul, "mobile");
 assert.deepEqual([r.task.status, r.retest], ["doing", ["couleurs.js", "notes.md", "page.js"]], "il reteste avec ce que les autres ont fini");
 assert.deepEqual([read(mobile, "page.js"), read(mobile, "couleurs.js")], [lines("page en bleu", "remise"), "bleu\n"]);
 r = close("s", seul, "mobile");
-assert.deepEqual([r.task.status, r.task.waits?.by, read(shop, "ecran.js")], ["done", ["api"], null]);
+assert.deepEqual([r.task.status, r.task.waits, read(shop, "ecran.js")], ["done", undefined, "écran\n"]);
+assert.deepEqual([read(shop, "page.js"), read(shop, "couleurs.js"), see("s", couleur).waits.by], [lines("page, titre en cours", "remise"), null, ["api"]], "le travail bloqué, lui, attend toujours en entier");
+// Une tâche qui dépend de celle qui attend n'entre pas avant elle ; une tâche sur les lignes d'api attend pour elle-même ; la suivante passe encore.
+const theme = card("s", "Thème", "mobile", { depends_on: [couleur] }); go("s", theme, "mobile"); write(mobile, "theme.js", "importe couleurs.js\n");
+r = close("s", theme, "mobile"); assert.deepEqual([r.task.status, r.task.waits?.by, read(shop, "theme.js")], ["done", ["api"], null]);
+write(shop, "notes.md", lines("notes d'api", "remise de 10 %")); const note = card("s", "Note", "mobile"); go("s", note, "mobile"); write(mobile, "notes.md", lines("notes de mobile", "remise de 10 %"));
+r = close("s", note, "mobile"); assert.deepEqual([r.task.status, r.task.waits], ["done", { files: ["notes.md"], by: ["api"] }]);
+const libre = card("s", "Libre", "web"); store.markRead("web", store.unread("web").map((m) => m.id)); go("s", libre, "web"); write(web, "libre.js", "libre\n"); r = close("s", libre, "web"); if (r.retest) r = close("s", libre, "web");
+assert.deepEqual([r.task.status, r.task.waits, r.task.changes.files, read(shop, "libre.js"), read(shop, "theme.js")], ["done", undefined, 1, "libre\n", null]);
+const autre = mate("api", "neuf", "s"); assert.deepEqual([read(autre, "libre.js"), read(autre, "theme.js"), read(autre, "page.js")], ["libre\n", "importe couleurs.js\n", lines("page en bleu", "remise")], "un nouveau part de tout ce qui est fini");
 // L'utilisateur commite pendant ce temps : rien ne se perd, rien ne change pour ceux qui ont fini.
 write(shop, "LISEZMOI.md", "commité\n"); git(shop, "add", "-A"); git(shop, "commit", "-qm", "en passant");
 write(shop, "page.js", lines("page, titre final", "remise"));
 r = close("s", titre, "api");
-assert.deepEqual([r.task.status, r.clash], ["doing", ["page.js"]]);
+assert.deepEqual([r.task.status, r.clash], ["doing", ["notes.md", "page.js"]]); write(shop, "notes.md", lines("notes des deux", "remise de 10 %"));
 assert.match(read(shop, "page.js"), /<{7} [^\n]*\npage en bleu\n={7}\npage, titre final\n>{7} [^\n]*\nremise\n/, "d'abord les autres, puis lui");
-assert.deepEqual([read(shop, "couleurs.js"), read(shop, "ecran.js"), see("s", couleur).waits, see("s", seul).waits], ["bleu\n", "écran\n", null, null]);
+assert.deepEqual([read(shop, "couleurs.js"), read(shop, "ecran.js"), see("s", couleur).waits, see("s", seul).waits ?? null], ["bleu\n", "écran\n", null, null]);
+assert.deepEqual([read(shop, "theme.js"), read(shop, "libre.js"), see("s", theme).waits, see("s", note).waits], ["importe couleurs.js\n", "libre\n", null, null]);
 assert.deepEqual(close("s", titre, "api").clash, ["page.js"], "les marques y sont encore");
 write(shop, "page.js", lines("page en bleu, titre final", "remise"));
 r = close("s", titre, "api");
-assert.deepEqual([r.task.status, r.task.changes.files, kept()], ["done", 2, []], "son travail, et ce que l'utilisateur a écrit au même endroit ; ni celui de web, ni celui de mobile");
+assert.deepEqual([r.task.status, r.task.changes.files, kept()], ["done", 3, []], "son travail, et ce que l'utilisateur a écrit au même endroit ; ni celui de web, ni celui de mobile");
 assert.deepEqual(store.unread("web"), [], "web n'a pas été réveillé");
 
 // ---------- Commité pendant une tâche : ce n'est plus du brouillon, les autres le reçoivent ----------

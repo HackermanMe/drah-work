@@ -489,8 +489,8 @@ function diffText(d, only) {
 }
 
 // Dernière version de chaque note que cet agent connaît, à l'heure où il l'a lue ou écrite. Ce qui lui est livré avec ses messages compte aussi.
-const seen = new Map();
-const knownAt = (k) => { const a = me(); return Math.max(seen.get(k) || 0, HOSTED ? (a?.turn?.at(-1) || 0) / 1000 : a?.stateSince || 0); };
+const seen = new Map(); // nom → { at, v } : la version lue ou écrite ici en dernier. Deux heures peuvent être égales, pas deux versions.
+const turnAt = () => { const a = me(); return HOSTED ? (a?.turn?.at(-1) || 0) / 1000 : a?.stateSince || 0; };
 
 server.registerTool("drah_note", {
   description: "Shared notes of your project: contracts between services, ports, env vars. set writes the note (markdown, # title); with old, it replaces only that passage. Note \"decisions\": what the team voted and the human decided (read-only).",
@@ -511,8 +511,8 @@ server.registerTool("drah_note", {
     if (action === "set") return fail("This note is kept automatically (votes and the user's answers).");
     return text(votes.decisions(p).slice(0, 40).map((d) => `- ${d.ts.slice(0, 10)} · ${d.question.split("\n")[0].slice(0, 200)} → ${d.answer} (${d.by === "user" ? "the user" : d.by})`).join("\n") || "No decisions yet.");
   }
-  const name = store.slug(key), now = store.noteGet(p, key);
-  if (action === "get") { seen.set(name, Date.now()); return text(now ?? `Note “${key}” not found.`); }
+  const name = store.slug(key), v = store.noteVersion(p, name), now = store.noteGet(p, key), saw = (v) => seen.set(name, { at: Date.now(), v });
+  if (action === "get") { saw(v); return text(now ?? `Note “${key}” not found.`); }
   if (content === undefined) return fail("content required for set.");
   if (old) {
     const times = (now ?? "").split(old).length - 1;
@@ -520,14 +520,14 @@ server.registerTool("drah_note", {
     content = now.replace(old, () => content);
   } else {
     // Un coéquipier vient de la changer : la remplacer en entier effacerait son travail sans que personne le voie.
-    const last = store.noteMeta(p)[name], at = knownAt(name);
-    if (now !== null && at && last?.by !== ME && Date.parse(last?.at) > at) {
-      seen.set(name, Date.now());
-      return fail(`Nothing saved: ${last.by || "someone"} changed “${name}” after you read it (now v${last.v}).\n${store.noteChanges(p, name, at)}\nKeep that: replace only your passage (old), or set it all again with both.`);
+    const last = store.noteMeta(p)[name], turn = turnAt(), had = seen.get(name), read = had && had.at >= turn ? had.v : null;
+    if (now !== null && last?.by !== ME && (read !== null ? last?.v !== read : turn && Date.parse(last?.at) > turn)) {
+      saw(last.v);
+      return fail(`Nothing saved: ${last.by || "someone"} changed “${name}” after you read it (now v${last.v}).\n${store.noteChanges(p, name, turn, read)}\nKeep that: replace only your passage (old), or set it all again with both.`);
     }
   }
   const k = store.noteSet(p, key, content, ME);
-  seen.set(k, Date.now());
+  saw(store.noteVersion(p, k));
   const told = store.notifyContractChange(p, k, ME);
   return text(`Note “${k}” v${store.noteVersion(p, k)} saved.${told.length ? ` Notified automatically: ${told.join(", ")}.` : ""}${!old && content.length > LONG_NOTE ? ` It is long (${content.length} characters), and everyone who implements it reads it all: keep what both sides must agree on, one note per subject.` : ""}`);
 });

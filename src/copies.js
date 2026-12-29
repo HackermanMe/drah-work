@@ -13,7 +13,8 @@ const change = (fn) => store.mutate(FILE, {}, fn, undefined, 90_000); // une seu
 const read = () => { try { return store.readJson(FILE, {}); } catch { return {}; } };
 export const of = (name) => read()[name] || null;
 const fault = { read: (dir) => new Error(tr("Git couldn't read the folder {0}.", dir)), write: (dir) => new Error(tr("Git couldn't write in the folder {0}.", dir)),
-  merge: (name) => new Error(tr("Git couldn't merge the work of {0}. Git 2.38 or later is needed.", name)), busy: (dir) => new Error(tr("The folder {0} keeps changing: try again in a moment.", dir)) };
+  merge: (name) => new Error(tr("Git couldn't merge the work of {0}. Git 2.38 or later is needed.", name)), busy: (dir) => new Error(tr("The folder {0} keeps changing: try again in a moment.", dir)),
+  held: (by) => new Error(tr("{0} is still changing the same lines, and other finished work already waits there. Leave this task open and end your turn: close it once they are done.", by.join(", "))) };
 const within = (dir, p) => { const r = path.relative(dir, p); return !r.startsWith("..") && !path.isAbsolute(r); };
 const real = (p) => { try { return fs.realpathSync.native(p); } catch { return p; } };
 
@@ -45,13 +46,20 @@ function common(all, top) {
 }
 
 // Un travail fini (de base à « to ») entre dans le dossier. Si quelqu'un y écrit encore aux mêmes lignes, il attend que celui-là ait fini : le dernier
-// à finir accorde les deux, avec les siennes fraîches en tête. card : la fiche finie. null : le dossier vient de changer, à refaire.
-function enter(all, top, { live, open, base, left }, to, card) {
-  const key = `@${top}`, m = live === base ? { tree: to, clash: [] } : merge(top, base, live, to);
+// à finir accorde les deux, avec les siennes fraîches en tête. Un autre travail attend déjà : celui-ci entre sans lui s'il ne touche pas aux mêmes lignes
+// et n'en dépend pas. card : la fiche finie. null : le dossier vient de changer, à refaire.
+function enter(all, top, { live, open, base, tree, left }, to, card) {
+  const key = `@${top}`, wait = !left && all[key]?.to && all[key];
+  let m = live === base ? { tree: to, clash: [] } : merge(top, base, live, to), whole = !left;
   if (!m) throw fault.merge(card?.who || top);
+  if (m.clash.length && wait && !leans(card, wait.cards)) {
+    const own = merge(top, tree, base, to), fits = own && !own.clash.length && merge(top, base, live, own.tree);
+    if (fits) m = fits;
+    if (fits && !fits.clash.length) { to = own.tree; whole = false; }
+  }
   if (m.clash.length) {
-    if (left) throw fault.busy(top);
     const near = open.filter((d) => touches(top, d, m.clash)), by = [...new Set((near.length ? near : open).map((d) => d.who))];
+    if (left) throw by.length ? fault.held(by) : fault.busy(top);
     all[key] = { ...all[key], from: base, to, cards: [...(all[key]?.cards || []), ...(card ? [card] : [])] };
     if (card) store.setWait(card, { files: m.clash.slice(0, 20), by });
     return { files: 0, waits: by };
@@ -60,8 +68,13 @@ function enter(all, top, { live, open, base, left }, to, card) {
   const files = put(top, live, m.tree);
   if (!files) throw fault.write(top);
   advance(all, top, open, base, to);
-  if (!left) clear(all, key);
+  if (whole) clear(all, key);
   return { files: files.length };
+}
+// Sa tâche dépend d'une de celles qui attendent.
+function leans(card, cards = []) {
+  const on = card ? (store.tasks(card.project).find((t) => t.id === card.id)?.depends_on || []).map(Number) : [];
+  return cards.some((c) => c.project === card?.project && on.includes(c.id));
 }
 // Ce qui vient d'entrer n'est pas le travail de ceux qui écrivent là, ni de ceux dont la tâche attend d'être acceptée : leur point de départ avance d'autant.
 function advance(all, top, open, from, to) {

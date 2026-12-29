@@ -1002,9 +1002,9 @@ const patchText = (lines, around = 2) => {
   return lines.map(([s, l], i) => (keep[i] ? `${s}${l}` : keep[i - 1] ? "…" : null)).filter((l) => l !== null).join("\n");
 };
 
-// Ce que d'autres y ont changé depuis un instant donné : la version en place à ce moment-là est la première archivée après lui.
-export function noteChanges(project, key, at) {
-  const k = slug(key), d = noteDiff(project, k, versions(project, k).find((v) => fs.statSync(path.join(historyDir(project, k), `${v}.md`)).mtimeMs > at));
+// Ce que d'autres y ont changé depuis une version, ou depuis un instant donné : la version en place à ce moment-là est la première archivée après lui.
+export function noteChanges(project, key, at, from = null) {
+  const k = slug(key), d = noteDiff(project, k, from || versions(project, k).find((v) => fs.statSync(path.join(historyDir(project, k), `${v}.md`)).mtimeMs > at));
   return `\`\`\`diff\n${patchText(d.lines)}\n\`\`\``;
 }
 
