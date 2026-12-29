@@ -1,8 +1,8 @@
 // La colonne de gauche : les étages de l'immeuble, puis qui est à celui-ci et ce que chacun fait.
 import { useEffect, useState } from "react";
 import { cn } from "cn";
-import { Building2, CircleQuestionMark, Plus, Search, Settings2 } from "lucide-react";
-import { crewOf, getStore, useCrew, useStore, type Agent } from "@/lib/api";
+import { Building2, CircleQuestionMark, Copy, Plus, Search, Settings2 } from "lucide-react";
+import { actions, crewOf, getStore, useCrew, useStore, type Agent } from "@/lib/api";
 import { displayName, doing, isActive, isPaused, projectHue, projectLabel, type Tone } from "@/lib/util";
 import { ui, useUi } from "@/lib/ui";
 import { Gauge } from "./Engines";
@@ -10,7 +10,7 @@ import { Face } from "./Face";
 import { giveTo, lookAt } from "./Floor";
 import { addItems, agentItems, projectItems } from "./menus";
 import { MoreButton, openMenuAt } from "./Menu";
-import { Keys, Tip } from "./shared";
+import { confirmAction, copy, Keys, run, Tip } from "./shared";
 import { tr, trn } from "@/lib/i18n";
 
 export function useNow(ms = 30_000) { const [n, setN] = useState(Date.now); useEffect(() => { const t = setInterval(() => setN(Date.now()), ms); return () => clearInterval(t); }, [ms]); return n; }
@@ -69,6 +69,21 @@ const Title = ({ children, label, onAdd }: { children: string; label: string; on
     <Tip label={label}><button aria-label={label} onClick={(e) => onAdd(e.currentTarget)} className="grid size-6 place-items-center rounded-md text-rail-muted hover:bg-rail-on hover:text-rail-foreground"><Plus size={15} /></button></Tip></div>
 );
 
+// Une version plus récente : elle s'installe seule dès que personne ne travaille, ou tout de suite si l'utilisateur le demande.
+function Update() {
+  const u = useStore((s) => s.hub?.update), at = useStore((s) => s.hub?.agents.filter(isActive).length ?? 0);
+  if (!u) return null;
+  const now = async () => { if (!at || await confirmAction({ title: tr("Update now?"), description: trn(at, "{0} agent is working. It stops for a few seconds, then picks up where it was.", "{0} agents are working. They stop for a few seconds, then pick up where they were."), action: tr("Update") })) run(actions.update()); };
+  return (
+    <div className="arrive mb-2 rounded-[10px] bg-rail-on/60 px-2.5 py-2 text-[12.5px]" role="status">
+      <p className="font-medium">{u.step === "installing" ? tr("Installing version {0}…", u.version) : tr("Version {0} is ready", u.version)}</p>
+      {u.step === "waiting" && <p className="mt-0.5 text-pretty text-rail-muted">{tr("It installs itself as soon as the team takes a break.")} <button onClick={now} className="font-medium text-rail-foreground underline underline-offset-2">{tr("Now")}</button></p>}
+      {u.step === "installing" && <p className="mt-0.5 text-pretty text-rail-muted">{tr("The page comes back on its own.")}</p>}
+      {u.step === "manual" && <p className="mt-0.5 text-pretty text-rail-muted">{tr("To install it, in a terminal:")} <button onClick={() => copy(u.command!, tr("Command copied."))} title={tr("Copy")} className="mt-1.5 flex w-full items-center gap-2 rounded-md bg-rail px-2 py-1.5 text-left font-mono text-[11.5px] leading-snug text-rail-foreground"><span className="min-w-0 flex-1 wrap-break-word">{u.command}</span><Copy size={13} className="shrink-0 text-rail-muted" /></button></p>}
+    </div>
+  );
+}
+
 const LIST = "grid grid-cols-[minmax(0,1fr)] gap-0.5";
 export function Rail() {
   const hub = useStore((s) => s.hub), project = useStore((s) => s.project), crew = useCrew(), now = useNow(), view = useUi((u) => u.view);
@@ -88,6 +103,7 @@ export function Rail() {
         </>}
         {alone.length > 0 && <details className="mt-3"><summary className="rounded-md px-2 py-1 text-[12.5px] text-rail-muted hover:text-rail-foreground">{trn(alone.length, "{0} agent without a floor", "{0} agents without a floor")}</summary><ul className={cn(LIST, "mt-1")}>{alone.map((a) => <MateRow key={a.name} a={a} now={now} />)}</ul></details>}
       </div>
+      <Update />
       <div className="shrink-0 border-t border-rail-on pt-2"><Gauge /></div>
       <div className="flex shrink-0 items-center gap-1">
         <button onClick={() => ui.open("settings", "you")} data-menu="agent:user" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px] px-2 py-1 text-left text-[13px] font-medium hover:bg-rail-on/70"><Face name="user" size={28} /><span className="truncate">{displayName("user")}</span></button>

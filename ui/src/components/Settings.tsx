@@ -20,7 +20,7 @@ import { tr, trn, trx } from "@/lib/i18n";
 const IDLE = [{ id: "", label: tr("Never") }, ...[10, 30, 60, 120].map((n) => ({ id: String(n), label: n < 60 ? tr("After {0} minutes", n) : trn(n / 60, "After {0} hour", "After {0} hours") }))];
 const TABS: [SettingsTab, string, typeof Bot][] = [["you", tr("You and the screen"), UserRound], ["plans", tr("Plans"), Gauge], ["agents", tr("Agents"), Bot], ["phone", tr("Phone"), Smartphone], ["machines", tr("Other computers"), MonitorSmartphone]];
 const Part = ({ title, children }: { title?: string; children: ReactNode }) => <section className="grid gap-5 not-first:border-t not-first:pt-5">{title && <h3 className="text-[15px] font-semibold">{title}</h3>}{children}</section>;
-const Line = ({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) => <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><div className="min-w-0 flex-1 basis-44"><p className="text-sm font-medium">{label}</p>{hint && <p className="text-[12.5px] text-pretty text-muted-foreground">{hint}</p>}</div>{children}</div>;
+const Line = ({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) => <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><div className="min-w-0 flex-1 basis-44"><p className="text-sm font-medium">{label}</p>{hint && <p className="text-[12.5px] text-pretty text-muted-foreground">{hint}</p>}</div>{children}</div>;
 
 export function Settings() {
   const open = useUi((u) => u.dialog === "settings"), tab = useUi((u) => u.tab);
@@ -57,7 +57,7 @@ function You() {
         <Toggle label={tr("Tell me when I'm needed")} checked={d.notify} onChange={setNotify} hint={d.blocked ? tr("Blocked by the browser: allow notifications for this page.") : tr("Questions and permission requests from every floor, with the answers as buttons.")} />
         <Line label={tr("Desktop app")} hint={d.installed ? tr("Installed: you're in its window.") : d.canInstall ? tr("Its own window and icon.") : tr("In Chrome or Edge, click the install icon on the right of the address.")}>{d.canInstall && <Button variant="outline" size="sm" onClick={install}><Download />{tr("Install")}</Button>}</Line>
         {hub?.autostart != null && <Toggle label={tr("Start with Windows")} checked={hub.autostart} onChange={(on) => run(actions.autostart(on), on ? tr("Drah Work will start with Windows.") : tr("Automatic start is off."))} hint={tr("No window. The agents sleep until their next message.")} />}
-        <Line label={`Drah Work ${hub?.version ?? ""}`} hint={tr("The agents keep going even when this page is closed.")}><Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={stop}><Power />{tr("Stop everything")}</Button></Line>
+        <Line label={`Drah Work ${hub?.version ?? ""}`} hint={<>{tr("It updates itself when nobody is working.")} <a href={`https://github.com/HackermanMe/drah-work/releases/tag/v${hub?.version ?? ""}`} target="_blank" rel="noopener" className="font-medium text-primary hover:underline">{tr("What's new")}</a></>}><Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={stop}><Power />{tr("Stop everything")}</Button></Line>
       </Part>
     </>
   );

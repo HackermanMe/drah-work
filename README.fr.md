@@ -33,7 +33,9 @@ drah
 
 L'interface s'ouvre dans ton navigateur, en français ou en anglais. Ajoute un étage pour ton projet, installe un agent par dossier, puis écris-leur. La visite guidée (le point d'interrogation, en bas à gauche) montre le reste en deux minutes, sur un étage de démonstration.
 
-Pour mettre à jour, relance les deux mêmes lignes. Juste envie de jeter un œil ? `npx drah-work` l'ouvre sans l'installer, et `npx drah-work stop` le ferme.
+Il se met ensuite à jour tout seul : quand une nouvelle version sort, il attend que personne ne travaille, l'installe et redémarre en quelques secondes, avec toutes tes conversations là où tu les as laissées. Il n'accepte que les versions dont npm peut prouver qu'elles ont été fabriquées depuis ce dépôt. S'il ne peut pas se remplacer lui-même, selon l'installation, il t'affiche la commande à lancer. Pour couper tout ça : `DRAH_NO_UPDATE=1`.
+
+Juste envie de jeter un œil ? `npx drah-work` l'ouvre sans l'installer, et `npx drah-work stop` le ferme.
 
 <details>
 <summary><b>Tu utilisais agent-bridge, l'ancien nom</b></summary>

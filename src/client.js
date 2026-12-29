@@ -33,6 +33,13 @@ export function codeMark() {
   return h.digest("hex").slice(0, 12);
 }
 
+// Une version finale est plus récente que ses essais : 5.0.0 après 5.0.0-rc.1, ce qu'un simple tri de textes ne voit pas.
+export function newer(a, b) {
+  const [[x, pre], [y, other]] = [a, b].map((v) => { const [n, ...rest] = String(v).split("-"); return [n.split(".").map(Number), rest.join("-")]; });
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return pre && other ? pre.localeCompare(other, "en", { numeric: true }) > 0 : !pre && !!other;
+}
+
 export async function ping() {
   try { return await call("/api/ping", undefined, 1500); } catch { return null; }
 }
@@ -42,7 +49,7 @@ export async function ping() {
 // code : celui que la commande `drah` vient de lire ; à version égale, un moteur qui tourne avec un autre est remplacé aussi.
 export async function ensureDaemon({ wait = true, code = "" } = {}) {
   let p = await ping();
-  if (p && (p.version.localeCompare(VERSION, "en", { numeric: true }) < 0 || (code && p.version === VERSION && p.code !== code))) {
+  if (p && (newer(VERSION, p.version) || (code && p.version === VERSION && p.code !== code))) {
     try { await call("/api/shutdown", { version: VERSION }, 3000); } catch { /* déjà arrêté */ }
     for (let i = 0; i < 30 && (await ping()); i++) await new Promise((r) => setTimeout(r, 200));
     p = null;

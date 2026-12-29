@@ -24,6 +24,11 @@ const write = (name, text) => { store.send({ from: "user", to: [name], text }); 
 async function ask(name, text) { const n = said(name).length; write(name, text); await until(`réponse de ${name} à « ${text} »`, () => said(name).length > n && calm(name)); return said(name).at(-1); }
 const repo = (n) => { fs.mkdirSync(at(n)); return at(n); }, opt = (c, n) => { const i = c.args.indexOf(n); return i < 0 ? null : c.args[i + 1]; };
 
+// ---- Un modèle refusé se reconnaît, quel que soit le fournisseur : l'agent continue alors avec celui par défaut
+for (const t of ["There's an issue with the selected model (claude-x). It may not exist or you may not have access to it.", 'API Error: 400 {"error":{"message":"foo/bar is not a valid model ID","code":400}}', "API Error: 404 No endpoints found for foo/bar.",
+  'API Error: 404 {"type":"error","error":{"type":"not_found_error","message":"model: claude-x"}}', "The model `gpt-9.5` does not exist or you do not have access to it.", "No endpoints found that support tool use"]) assert.ok(runtime.explain("claude", t).model, t);
+for (const t of ["The file model.py was not found.", "API Error: 500 Internal server error", "API Error: 401 No auth credentials found"]) assert.ok(!runtime.explain("claude", t).model, t);
+
 // ---- La vraie liste de chaque outil, gardée pour le prochain démarrage
 assert.deepEqual(models.list("claude"), [{ id: "", label: "Default model" }], "avant la première réponse : rien d'inventé");
 let changed = 0;

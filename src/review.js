@@ -372,4 +372,5 @@ export function start() {
   setInterval(tick, 1500).unref();
   setTimeout(prune, 60_000).unref();
 }
+export const reviewing = () => active.size > 0;
 export function stopAll() { for (const p of active.values()) if (p?.pid) killTree(p); }

@@ -258,10 +258,10 @@ for (let left = 2; left >= 0; left--) try {
   const tool = async (name, args) => { const r = await client.callTool({ name, arguments: args }); return Object.assign(r.content[0].text, { err: !!r.isError, all: r.content }); };
   const target = store.allMessages().findLast((m) => m.from === "user" && store.isTalk(m));
   assert.match(String(await tool("drah_send", { to: "user", type: "react", text: "👀", reply_to: target.id })), /Reaction added/);
-  assert.equal(store.allMessages().at(-1).on, target.id);
+  assert.equal(store.allMessages().findLast((m) => m.type === "react").on, target.id); // un message de l'équipe peut arriver juste après
   fs.writeFileSync(path.join(dir, "export.csv"), "a,b"); fs.writeFileSync(path.join(dir, ".env"), "SECRET=1");
   await tool("drah_send", { to: "user", type: "done", text: "Export prêt", files: ["export.csv"] });
-  assert.ok(store.isAttachment(store.allMessages().at(-1).files[0]), "fichier montré à l'utilisateur : copié dans la discussion");
+  assert.ok(store.isAttachment(store.allMessages().findLast((m) => m.text === "Export prêt").files[0]), "fichier montré à l'utilisateur : copié dans la discussion");
   const before = store.allMessages().length;
   assert.match(String(await tool("drah_send", { to: "user", text: "Voilà", files: [".env"] })), /secret/);
   assert.equal(store.allMessages().length, before, "rien n'est envoyé");

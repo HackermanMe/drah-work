@@ -35,7 +35,7 @@ export function note(engine, info = {}) {
 }
 
 // Messages des quatre outils : « You've hit your weekly limit », « usage limit », « exhausted your quota », « Quota limit reached »…
-const LIMIT = /\b(hit|reached|exceeded|exhausted)\b[^.\n]{0,50}\b(limit|quota|capacity)\b|\b(limit|quota)\b[^.\n]{0,20}\b(reached|exceeded|exhausted)\b|RESOURCE_EXHAUSTED|out of (AI )?credits|credits? balance is too low|requires usage credits/i;
+const LIMIT = /\b(hit|reached|exceeded|exhausted)\b[^.\n]{0,50}\b(limit|quota|capacity)\b|\b(limit|quota)\b[^.\n]{0,20}\b(reached|exceeded|exhausted)\b|RESOURCE_EXHAUSTED|out of (AI )?credits|insufficient credits|credits? balance is too low|requires usage credits/i;
 export const isLimit = (text, failed = true) => (failed ? LIMIT : /^You(['’]ve| have) hit your [\w ]{0,20}limit/i).test(String(text || ""));
 
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];

@@ -170,7 +170,8 @@ export function explain(engine, text) {
   if (/can't be read|est illisible/.test(text)) return { why: text };
   if (/ENOENT|not recognized|introuvable/i.test(text)) return { why: e.install ? tr("{0} isn't installed on this computer. In a terminal: `{1}`", e.label, e.install) : e.own ? tr("The command of {0} can't be found on this computer. Check it in the settings.", e.label) : tr("{0} isn't installed on this computer. How to install it: {1}", e.label, e.site) };
   if (/\b(authenticat\w*|login|log in|logged (in|out)|sign in|signed (in|out)|credentials?|unauthori[sz]ed|401)\b/i.test(text)) return { account: true, why: tr("{0} isn't connected to your account. In a terminal, run `{1}`, sign in, then write to me again.", e.label, e.login) };
-  if (/(model|selection)[^.\n]{0,80}(not (recognized|found|available|supported)|invalid|unknown)|invalid model|unknown model|issue with the selected model/i.test(text)) return { model: true, why: tr("This model isn't available with your plan. Choose another one in my settings.") };
+  // Chaque fournisseur a sa formule (OpenRouter : « No endpoints found for… », « … is not a valid model ID ») ; un point dans un nom (« gpt-5.6 ») ne finit pas la phrase.
+  if (/\b(models?|selection)\b(?!\.\S)([^.\n]|\.(?=\S)){0,80}(not (recognized|found|available|supported|exist)|invalid|unknown)|(invalid|unknown|not a valid) model|no endpoints found|not_found_error[^\n]{0,40}\bmodel:|issue with the selected model/i.test(text)) return { model: true, why: tr("This model isn't available with your plan. Choose another one in my settings.") };
   return {};
 }
 
@@ -935,4 +936,6 @@ export function startDelivery() {
   flushQueue(); // messages arrivés pendant que le hub était arrêté
 }
 
+// Mise à jour : rien ne part pendant qu'elle s'installe. Relâché, tout ce qui attendait repart.
+export function hold(on) { closing = on; if (!on) flushQueue(); }
 export function stopAll() { closing = true; for (const h of hosted.values()) h.stop(); }

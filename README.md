@@ -33,7 +33,9 @@ drah
 
 The interface opens in your browser, in English or in French. Add a floor for your project, set up one agent per folder, then write to them. The guided tour (the question mark, bottom left) shows the rest in two minutes, on a demo floor.
 
-To update, run the same two lines again. Just want to look around? `npx drah-work` opens it without installing it, and `npx drah-work stop` closes it.
+It then keeps itself up to date: when a new version is out, it waits until nobody is working, installs it and restarts in a few seconds, with every conversation where you left it. It only accepts versions that npm can prove were built from this repository. If it can't replace itself, on some setups, it shows you the command to run instead. To turn this off, set `DRAH_NO_UPDATE=1`.
+
+Just want to look around? `npx drah-work` opens it without installing it, and `npx drah-work stop` closes it.
 
 <details>
 <summary><b>You used agent-bridge, the old name</b></summary>

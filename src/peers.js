@@ -267,11 +267,16 @@ function ensureServer() {
   const key = l ? `${l.host}:${l.port}` : null;
   if ((server?.key ?? null) === key) return;
   if (server) { server.close(); server = null; }
-  down = "";
-  if (!l) return;
+  if (!l) { down = ""; return; }
   const srv = http.createServer((req, res) => handle(req, res).catch(() => { try { res.writeHead(400); res.end(); } catch { /* déjà répondu */ } }));
   srv.key = key;
-  srv.on("error", (e) => { down = e.code === "EADDRINUSE" ? tr("port {0} is already used by another program", l.port) : e.message; console.log(new Date().toISOString(), `[relay] port ${key} unavailable: ${e.message}`); });
+  srv.on("error", (e) => {
+    const why = e.code === "EADDRINUSE" ? tr("port {0} is already used by another program", l.port) : e.message;
+    if (why !== down) console.log(new Date().toISOString(), `[relay] port ${key} unavailable: ${e.message}`);
+    down = why;
+    if (server === srv) server = null; // le port peut se libérer : nouvel essai au prochain passage
+  });
+  srv.on("listening", () => { down = ""; });
   srv.listen(l.port, l.host);
   server = srv;
 }

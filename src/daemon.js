@@ -10,6 +10,7 @@ import * as review from "./review.js";
 import * as votes from "./votes.js";
 import * as later from "./later.js";
 import * as life from "./life.js";
+import * as update from "./update.js";
 import { changes } from "./watch.js";
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -29,6 +30,7 @@ fs.writeFileSync(path.join(store.DIR, "daemon.pid"), String(process.pid));
 runtime.startDelivery();
 review.start();
 life.start();
+update.start();
 peers.start();
 changes.on("change", () => { try { votes.tick(); later.tick(); } catch (e) { log("[votes]", e.message); } });
 if (!process.env.DRAH_NO_TELEGRAM) startTelegram();

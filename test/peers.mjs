@@ -52,7 +52,12 @@ try {
   assert.match(cli(B, "link", "join", code), /Relié à « bureau »/);
   assert.throws(() => cli(B, "link", "join", code), /déjà utilisé/);
   run(B, `store.registerFolder(${JSON.stringify(dir("portable", "front"))}); store.joinProject("shop", ${JSON.stringify(dir("portable", "front"))});`);
+  // Un autre programme tient le port au démarrage : la liaison s'ouvre dès qu'il le rend.
+  const other = http.createServer().listen(PEER_PORT, "127.0.0.1");
+  await new Promise((r) => other.once("listening", r));
   startDaemon(A); startDaemon(B);
+  await until("port occupé signalé", () => logs.join("").includes("unavailable"));
+  other.close();
 
   // Les agents de l'autre machine apparaissent dans le projet.
   await until("front visible sur bureau", () => run(A, `const a = store.agent("front"); return a?.remote === "portable" && a.project === "shop";`));
@@ -134,7 +139,8 @@ try {
   assert.equal((await api(B, "/api/peers", { action: "join", code: "n'importe quoi" })).status, 400);
   // Bien signé mais en clair : refusé, par une ancienne liaison comme par une liaison chiffrée.
   const plain = async (secret) => { const ts = String(Date.now()), body = JSON.stringify({ machine: { id: conf.peers[0].id, name: "portable" }, events: { msgs: [{ rid: 987654, project: "shop", from: "front", to: ["back"], type: "info", text: "en clair" }] } });
-    const r = await fetch(`http://127.0.0.1:${PEER_PORT}/peer/sync`, { method: "POST", body, headers: { "x-bridge-ts": ts, "x-bridge-sig": crypto.createHmac("sha256", secret).update(`${ts}.${body}`).digest("base64url") } }); return [r.status, await r.text()]; };
+    const ask = () => fetch(`http://127.0.0.1:${PEER_PORT}/peer/sync`, { method: "POST", body, headers: { "x-bridge-ts": ts, "x-bridge-sig": crypto.createHmac("sha256", secret).update(`${ts}.${body}`).digest("base64url") } });
+    const r = await ask().catch(async () => { await new Promise((ok) => setTimeout(ok, 1500)); return ask(); }); return [r.status, await r.text()]; }; // le port vient de changer : le temps qu'il se rouvre
   const [stale, why] = await plain(made.s);
   assert.equal(stale, 403); assert.match(why, /non chiffrée/);
   assert.equal((await plain(conf.peers[0].secret))[0], 400, "liaison chiffrée : rien n'entre en clair");

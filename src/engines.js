@@ -109,7 +109,7 @@ export function pickOf(v) {
 
 // Une session sans les réglages de l'utilisateur garde quand même son fournisseur : sans lui, une clé ou un modèle d'ailleurs (GLM, Bedrock,
 // passerelle) ne marcherait que dans la moitié des sessions. Les variables passent par l'environnement : la ligne de commande se lit par tous.
-const PROVIDER = ["model", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh", "modelOverrides", "availableModels", "forceLoginMethod", "forceLoginOrgUUID"];
+const PROVIDER = ["model", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh", "modelOverrides", "availableModels", "enforceAvailableModels", "deniedModels", "forceLoginMethod", "forceLoginOrgUUID"];
 export function claudeSetup() {
   let s = {};
   try { s = JSON.parse(fs.readFileSync(path.join(CLAUDE_DIR, "settings.json"), "utf8")); } catch { /* aucun réglage */ }

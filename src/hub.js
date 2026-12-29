@@ -22,6 +22,7 @@ import * as models from "./models.js";
 import * as later from "./later.js";
 import { detectVerify } from "./detect.js";
 import * as presence from "./presence.js";
+import * as update from "./update.js";
 import { fileHeaders } from "./files.js";
 import { watch, changes } from "./watch.js";
 import { plan } from "./lines.js";
@@ -81,7 +82,7 @@ function state() {
     engine: a.engine || "claude", kept: Object.keys(a.kept || {}), limited: limitUntil(a), teams: !!a.teams, light: !!a.light, effort: a.effort || "", autocompact: a.autocompact || 0, budget: a.budget || 0, overBudget: runtime.overBudget(a), context: a.context || 0, start: a.start || 0, verify: a.verify || "", remote: a.remote || null, permissionMode: a.permissionMode || "auto", now: a.status === "busy" || a.status === "starting" ? a.now || "" : "", cost: a.cost || 0, turns: a.turns || 0,
   })).sort((a, b) => Number(b.lead) - Number(a.lead) || a.name.localeCompare(b.name));
   return {
-    version: VERSION,
+    version: VERSION, update: update.state(),
     lang: lang(),
     projects: Object.keys(projs).sort(),
     projectInfo: Object.fromEntries(Object.keys(projs).map((p) => [p, store.projectInfo(p, projs)])),
@@ -180,6 +181,7 @@ runtime.events.on("agent", (e) => {
   else soon ??= setTimeout(() => { soon = null; pump(); }, 25);
 });
 approvals.events.on("change", pump);
+update.events.on("change", pump);
 usage.events.on("hit", () => gauges());
 usage.events.on("change", () => { soon ??= setTimeout(() => { soon = null; pump(); }, 25); });
 hearing.events.on("listen", (job) => broadcast("listen", JSON.stringify(job))); // vocal de Telegram : une fenêtre ouverte l'écrit
@@ -334,6 +336,7 @@ async function handle(req, res) {
     case "POST /api/restart": // le code installé a changé : il prend la place de celui-ci
       spawn(process.execPath, [path.join(UI_DIR, "..", "..", "bin", "drah.js"), "start"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
       return json(res, 200, { ok: true });
+    case "POST /api/update": update.install(); return json(res, 200, {}); // sans attendre que l'équipe se pose
     case "POST /api/shutdown":
       if (!b.version) return json(res, 409, { error: tr("Drah Work has been updated: restart this session.") }); // session ouverte avec la 3.5
       json(res, 200, { ok: true });

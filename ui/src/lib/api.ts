@@ -63,7 +63,7 @@ export interface Peer { id: string; name: string | null; role: string; projects:
 export interface Folder { path: string; name: string; parent: string; known: boolean }
 export interface Inside { path: string; up: string | null; folders: Folder[]; disks: string[]; verify: string } // un dossier ouvert, ce qu'il contient, et la commande qui y vérifierait un travail
 export interface HubState {
-  version: string; lang: string; projects: string[]; projectInfo: Record<string, ProjectInfo>; agents: Agent[]; approvals: Approval[]; questions: { id: number; project: string | null; from: string }[];
+  version: string; update: { version: string; step: "waiting" | "installing" | "manual"; command?: string } | null; lang: string; projects: string[]; projectInfo: Record<string, ProjectInfo>; agents: Agent[]; approvals: Approval[]; questions: { id: number; project: string | null; from: string }[];
   autostart: boolean | null; // null : pas proposé sur ce système
   telegram: { configured: boolean; paired: boolean; group: boolean; bot: string | null; mirror: boolean; pairCode: string | null; humans?: { id: number; name: string; follows: string[] }[] };
   models: Option[]; engines: Engine[]; usage: Usage; engineModels: Record<string, Option[]>; permissionModes: Option[];
@@ -173,6 +173,9 @@ async function fillQuestions(list: HubState["questions"]) {
 // Branchements de l'application : notifications du bureau, animations de l'étage.
 export const hooks = { state: new Set<(hub: HubState) => void>(), message: new Set<(m: Message) => void>(), tasks: new Set<(now: Task[], before: Task[]) => void>(), listen: new Set<(job: Listen) => void>() };
 
+// Une version d'essai (5.0.0-rc.1) vient avant la version finale du même numéro.
+const older = (a: string, b: string) => { const [x, y] = [a, b].map((v) => v.split("-")[0]); return x === y ? a.includes("-") && !b.includes("-") : x.localeCompare(y, "en", { numeric: true }) < 0; };
+
 export function connect() {
   const es = new EventSource(`/api/events?t=${TOKEN}`);
   const on = <T,>(name: string, f: (data: T) => void) => es.addEventListener(name, (e) => { if (!S.stale || name === "state") f(JSON.parse((e as MessageEvent).data) as T); });
@@ -181,7 +184,7 @@ export function connect() {
   on<HubState>("state", (hub) => {
     const first = !S.hub, was = S.stale ?? S.hub?.version;
     if (was && (was !== hub.version || (S.hub && S.hub.lang !== hub.lang))) return location.reload(); // moteur mis à jour ou langue changée : une fenêtre ouverte depuis des jours suit
-    if (hub.version.localeCompare(VERSION, "en", { numeric: true }) < 0 || !hub.starts) return set({ stale: hub.version }); // sans numéro nouveau, c'est ce qui manque à son état qui le trahit
+    if (older(hub.version, VERSION) || !hub.starts) return set({ stale: hub.version }); // sans numéro nouveau, c'est ce qui manque à son état qui le trahit
     set({ hub, stale: null, ...agentsOf(hub.agents) });
     hooks.state.forEach((f) => f(hub));
     if (first) {
@@ -250,6 +253,7 @@ export const actions = {
   models: (engine: string) => api<{ error?: string }>("/api/models", { engine }), // ses modèles arrivent par le flux ; error : pourquoi il ne répond pas
   notebook: (name: string) => api<{ text: string; max: number; verify: string }>(`/api/notebook?agent=${encodeURIComponent(name)}`),
   shutdown: () => api("/api/shutdown", { version: VERSION }),
+  update: () => api("/api/update", {}),
   restart: () => api("/api/restart", {}),
   approve: (id: string, allow: boolean) => api("/api/approvals", { id, allow }),
   addTask: (t: Pick<Task, "title" | "assignee"> & Partial<Pick<Task, "details" | "depends_on" | "contract" | "with">>) => api<Task>("/api/tasks", { project: S.project, ...t }).then((t) => { reloadBoard(); return t; }),

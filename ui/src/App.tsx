@@ -25,7 +25,7 @@ import { addItems, itemsFor } from "@/components/menus";
 import { Palette, Shortcuts } from "@/components/Palette";
 import { Rail } from "@/components/Rail";
 import { Settings } from "@/components/Settings";
-import { ConfirmHost, IconAction, PixelObject } from "@/components/shared";
+import { ConfirmHost, IconAction, PixelObject, toast } from "@/components/shared";
 import { Tasks, TaskSheet } from "@/components/Tasks";
 import { Thread } from "@/components/Thread";
 import { Tray } from "@/components/Tray";
@@ -92,6 +92,16 @@ function Badge() {
   return null;
 }
 
+// Mise à jour faite pendant que la page était ouverte, ou fermée : le dire une fois.
+function Updated() {
+  const version = useStore((s) => s.hub?.version);
+  useEffect(() => {
+    if (!version) return;
+    try { const was = localStorage.getItem("bridge.version"); localStorage.setItem("bridge.version", version); if (was && was !== version) toast(tr("Drah Work is up to date: version {0}.", version)); } catch { /* stockage refusé */ }
+  }, [version]);
+  return null;
+}
+
 export default function App() {
   const ready = useStore((s) => !!s.hub), stale = useStore((s) => !!s.stale), connected = useStore((s) => s.connected), project = useStore((s) => s.project), hue = useStore((s) => projectHue(s.project));
   const view = useUi((u) => u.view), rail = useUi((u) => u.rail), drawer = useUi((u) => u.drawer), agent = useUi((u) => u.agent), theme = useUi((u) => u.theme), vivid = useUi((u) => u.vivid), calm = useUi((u) => u.calm);
@@ -136,7 +146,7 @@ export default function App() {
       </div>
       <Sheet open={!wide && drawer} onOpenChange={ui.drawer}><SheetContent side="left" showCloseButton={false} className="w-[272px] gap-0 border-0 p-0"><SheetTitle className="sr-only">{tr("Floors and team")}</SheetTitle><SheetDescription className="sr-only">{tr("Pick a project or a teammate")}</SheetDescription><Rail /></SheetContent></Sheet>
       <Sheet open={(!roomy || alone) && !!agent} onOpenChange={(v) => !v && ui.closeAgent()}><SheetContent showCloseButton={false} className="w-full gap-0 p-0 sm:max-w-[400px]"><SheetTitle className="sr-only">{tr("Agent profile")}</SheetTitle><SheetDescription className="sr-only">{tr("What it's doing, who it is, how it works")}</SheetDescription>{agent && <Guard key={agent} close={ui.closeAgent}><AgentSheet name={agent} /></Guard>}</SheetContent></Sheet>
-      <Guard close={() => { ui.closeTask(); ui.close(); ui.palette(false); }}><TaskSheet /><Dialogs /><Settings /><Palette /><Shortcuts /></Guard><MenuHost /><ConfirmHost /><Badge />
+      <Guard close={() => { ui.closeTask(); ui.close(); ui.palette(false); }}><TaskSheet /><Dialogs /><Settings /><Palette /><Shortcuts /></Guard><MenuHost /><ConfirmHost /><Badge /><Updated />
       <Toaster theme={dark ? "dark" : "light"} position="top-center" duration={2600} toastOptions={{ style: { fontFamily: "inherit" } }} />
     </TooltipProvider>
   );
