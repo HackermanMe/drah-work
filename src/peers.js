@@ -151,7 +151,7 @@ function outbound(projects, { offset, since }) {
     rid: m.id, ts: m.ts, project: m.project, from: outUser(m.from, me), to: m.to.map((t) => outUser(t, me)), type: m.type, text: m.text,
     ...(m.reply_to ? { reply_to: localToRid.get(m.reply_to) || m.reply_to } : {}), ...(m.skills ? { skills: m.skills } : {}),
     ...(m.options ? { options: m.options } : {}), ...(m.auto ? { auto: true } : {}),
-    ...(m.btw ? { btw: true } : {}), ...(m.quiet ? { quiet: m.quiet.map((q) => outUser(q, me)) } : {}),
+    ...(m.btw ? { btw: true } : {}), ...(m.fun ? { fun: true } : {}), ...(m.quiet ? { quiet: m.quiet.map((q) => outUser(q, me)) } : {}),
     ...(m.on ? { on: localToRid.get(m.on) || m.on } : {}), ...(m.off ? { off: true } : {}), ...(m.advice ? { advice: true } : {}), ...(Number.isInteger(m.choice) ? { choice: m.choice } : {}),
     ...(m.until ? { until: m.until } : {}), ...(m.wake ? { wake: m.wake.map((w) => outUser(w, me)) } : {}), ...(m.about ? { about: m.about } : {}), ...pack(m),
   }));
@@ -198,7 +198,7 @@ function ingest(peer, projects, ev) {
       ...(m.reply_to ? { reply_to: ridToLocal.get(m.reply_to) || m.reply_to } : {}),
       ...(Array.isArray(m.skills) ? { skills: m.skills.slice(0, 10).map((s) => clip(s, 80)) } : {}),
       ...(Array.isArray(m.options) ? { options: store.cleanChoices(m.options) } : {}), ...(m.auto ? { auto: true } : {}),
-      ...(m.btw ? { btw: true } : {}), ...(Array.isArray(m.quiet) ? { quiet: m.quiet.slice(0, 50).map((q) => inUser(name(q), me, peer)) } : {}),
+      ...(m.btw ? { btw: true } : {}), ...(m.fun ? { fun: true } : {}), ...(Array.isArray(m.quiet) ? { quiet: m.quiet.slice(0, 50).map((q) => inUser(name(q), me, peer)) } : {}),
       ...(m.on ? { on: ridToLocal.get(m.on) || m.on } : {}), ...(m.off ? { off: true } : {}), ...(m.advice ? { advice: true } : {}), ...(Number.isInteger(m.choice) ? { choice: m.choice } : {}),
       ...(m.until ? { until: clip(m.until, 40) } : {}), ...(Array.isArray(m.wake) ? { wake: m.wake.slice(0, 50).map((w) => inUser(name(w), me, peer)) } : {}), ...(files.length ? { files } : {}),
       ...(Number(m.about?.task) ? { about: { task: Number(m.about.task), ...(Number(m.about.after) ? { after: Number(m.about.after) } : {}), ...(m.about.whole === true ? { whole: true } : {}), ...(m.about.nudge === true ? { nudge: true } : {}) } } : m.about?.note ? { about: { note: store.slug(clip(m.about.note, 80)), v: Number(m.about.v) || 1 } } : {}),

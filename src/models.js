@@ -33,6 +33,13 @@ export function start(engine, level = "") {
   return { model: id, effort: now.efforts?.includes(more) ? more : id === model ? effort : "" };
 }
 
+// Le plus petit modèle de cet outil, pour ce qui ne demande que quelques phrases.
+export function light(engine) {
+  if (engine === "claude") return { model: "haiku", effort: "" };
+  const small = list(engine).find((m) => /flash|haiku|mini\b|lite|nano|luna|fast/i.test(m.id));
+  return { model: small?.ids?.low || small?.id || "", effort: small?.efforts?.includes("low") && !small.ids ? "low" : "" };
+}
+
 const LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"], LEVEL = new RegExp(`^(.+)-(${LEVELS.join("|")})$`);
 // Antigravity a un nom par niveau (« …-low », « …-high ») : une seule ligne par modèle, ses niveaux à part. Le premier donné par l'outil est pris d'abord,
 // sauf si c'est le plus faible : un agent ne démarre pas au plus bas sans que personne l'ait voulu.

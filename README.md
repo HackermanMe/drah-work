@@ -81,6 +81,10 @@ Two jobs have their own moment in a shared task. The **architect** writes the co
 
 **Your commits stay yours.** Drah Work commits nothing without you: the changes land in your folder. Happy with a finished task? “Commit to my branch” turns it into one commit, with its changes alone. Prefer a branch per task? Turn it on in the floor's settings: `drah-work/api/checkout-page` is ready for your pull request, and neither your branch nor your files moved. The Branches view, next to the task columns, draws it all like a subway map: your branch in the middle, each task leaving from it in its agent's color, and the finished ones one click away from your commits.
 
+### An office with some life in it
+
+Ask an agent how its day went: it answers seriously, from the work it really did. Then it may let slip a secret about a teammate, who answers back while the others laugh. Once in a while, a scene starts on its own. A small model writes each one in a single call, a fraction of a cent, and your agents' working conversations never see it.
+
 ### Vote on technical choices, leave you the rest
 
 Two good technical options? The agents concerned vote and apply the result, and you can change it in one click. Product, money, security and deletions always come to you: the question arrives with its answers ready, and the keys `1` to `4` pick one.

@@ -9,6 +9,7 @@ import * as peers from "./peers.js";
 import * as review from "./review.js";
 import * as votes from "./votes.js";
 import * as later from "./later.js";
+import * as life from "./life.js";
 import { changes } from "./watch.js";
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -27,6 +28,7 @@ for (const a of store.agents().filter((x) => x.hosted)) store.upsertAgent(a.name
 fs.writeFileSync(path.join(store.DIR, "daemon.pid"), String(process.pid));
 runtime.startDelivery();
 review.start();
+life.start();
 peers.start();
 changes.on("change", () => { try { votes.tick(); later.tick(); } catch (e) { log("[votes]", e.message); } });
 if (!process.env.DRAH_NO_TELEGRAM) startTelegram();

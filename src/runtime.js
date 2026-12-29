@@ -145,12 +145,12 @@ function handover(r) {
   const { from, since, long, next, lost } = r.handover, line = (m) => `- ${m.from === "user" ? "the user" : m.from} → ${m.to.map((t) => (t === "user" ? "the user" : t)).join(", ")}: ${short(m.text, 280)}`;
   // Nouvelle tâche sans rapport : seul ce que l'utilisateur lui a dit récemment peut encore servir.
   if (next) {
-    const said = store.allMessages().filter((m) => store.isTalk(m) && !m.about && !m.auto && (m.from === r.name ? m.to.includes("user") : m.from === "user" && m.to.includes(r.name)) && Date.now() - Date.parse(m.ts) < 864e5).slice(-4);
+    const said = store.allMessages().filter((m) => store.isTalk(m) && !m.fun && !m.about && !m.auto && (m.from === r.name ? m.to.includes("user") : m.from === "user" && m.to.includes(r.name)) && Date.now() - Date.parse(m.ts) < 864e5).slice(-4);
     return `This is a new task, in a new conversation. You are still ${r.name}. Work from earlier tasks may still be uncommitted in the folder: leave it as it is.${said.length ? `
 Your latest exchanges with the user, already handled:
 ${said.map(line).join("\n")}` : ""}\n\n---\n\n`;
   }
-  const talk = store.allMessages().filter((m) => store.isTalk(m) && (m.from === r.name || m.to.includes(r.name)) && (!since || Date.parse(m.ts) > since)).slice(-10);
+  const talk = store.allMessages().filter((m) => store.isTalk(m) && !m.fun && (m.from === r.name || m.to.includes(r.name)) && (!since || Date.parse(m.ts) > since)).slice(-10);
   const tasks = r.project ? store.tasks(r.project).filter((t) => t.assignee === r.name && t.status !== "done").slice(0, 8) : [];
   const notes = r.project ? store.noteList(r.project).slice(0, 12).map((n) => n.key) : [];
   return [long ? `Your previous conversation had grown too long to be reread at every step: it was closed. You are still ${r.name}: continue the work, don't start it over.` : lost ? `Your previous conversation can't be opened again. You are still ${r.name}: continue the work, don't start it over.` : since ? `You are back at your desk: while you were away, ${engineOf(from).label} worked in this folder in your place.` : `You are taking over from ${engineOf(from).label} as ${r.name}. Continue the work, don't start it over.`,
@@ -795,7 +795,7 @@ export function setEngine(name, engine, { relay = false } = {}) {
 // Autres abonnements utilisables tout de suite sur cet ordinateur.
 export const otherEngines = (engine) => allEngines().filter((e) => e.id !== engine && installed(e.id) && !usage.refused(e.id) && !usage.limitOf({ engine: e.id }));
 // Celui à qui il reste le plus. Quota inconnu : à moitié plein. Un outil au défaut connu (sa note) passe en dernier : Codex sous Windows, Gemini CLI, fermé aux comptes personnels.
-const freest = (engine) => {
+export const freest = (engine) => {
   const used = (e) => { const w = (usage.state().plans[e.id] || []).filter((x) => !x.group); return (w.length ? Math.max(...w.map((x) => x.used)) : 0.5) + (e.note ? 1 : 0); };
   return otherEngines(engine).sort((a, b) => used(a) - used(b))[0]?.id;
 };
@@ -853,11 +853,12 @@ export const awaiting = new Map();
 
 // Livraison : chaque message adressé à un agent hébergé lui est transmis ; un agent en pause est relancé.
 const waitingStart = new Set();
+export const chat = { holds: () => false }; // un message de bavardage ne réveille personne : life.js y répond
 let closing = false;
 export function flushQueue(only) {
   if (closing) return;
   for (const a of store.agents().filter((x) => x.hosted && (!only || x.name === only))) {
-    const unread = store.unread(a.name).filter((m) => !awaiting.get(a.name)?.has(m.from));
+    const unread = store.unread(a.name).filter((m) => !awaiting.get(a.name)?.has(m.from) && !chat.holds(m));
     if (!unread.length) continue;
     if (overBudget(a) || usage.limitOf(a)) continue; // ses messages l'attendent, l'utilisateur est prévenu
     const h = get(a.name), { msgs, card } = dueNow(a, unread, h);

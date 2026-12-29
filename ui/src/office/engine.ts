@@ -17,7 +17,7 @@ export interface Overlay { place?: (id: string, x: number, y: number, shown: boo
 
 type Stance = "assis" | "debout" | "dos" | "tasse" | "sofa" | "dort" | "attend" | "vote" | "relit" | "visite" | "parti" | "fete";
 export interface Spot { x: number; y: number; pose: Stance }
-export interface Body { a: Actor; p: Person; sig: string; x: number; y: number; left: boolean; path: { x: number; y: number }[]; spot: Spot; key: string; until: number; shown: boolean; seed: number; visit?: { to: string; until: number }; dx?: number; dy?: number }
+export interface Body { a: Actor; p: Person; sig: string; x: number; y: number; left: boolean; path: { x: number; y: number }[]; spot: Spot; key: string; until: number; shown: boolean; seed: number; visit?: { to: string; until: number }; laugh?: number; dx?: number; dy?: number }
 
 const TOOL: Record<Tool, RGB> = { code: rgb("#7cc4ff"), commande: rgb("#ffb36b"), lecture: rgb("#8df0d0"), message: rgb("#ffe58a") };
 const GLYPH: Record<string, string[]> = { "0": ["###", "#.#", "#.#", "#.#", "###"], "1": [".#.", "##.", ".#.", ".#.", "###"], "2": ["##.", "..#", ".#.", "#..", "###"], "3": ["##.", "..#", ".#.", "..#", "##."], "4": ["#.#", "#.#", "###", "..#", "..#"], "5": ["###", "#..", "##.", "..#", "##."], "6": [".##", "#..", "###", "#.#", "###"], "7": ["###", "..#", ".#.", ".#.", ".#."], "8": ["###", "#.#", "###", "#.#", "###"], "9": ["###", "#.#", "###", "..#", "##."], v: ["...", "#.#", "#.#", "#.#", ".#."], z: ["...", "###", ".#.", "#..", "###"], "?": ["##.", "..#", ".#.", "...", ".#."] };
@@ -149,6 +149,8 @@ export class Office {
     for (let i = 0; i < 26; i++) this.bits.push({ x: b.x, y: b.y - 26, vx: (Math.random() - 0.5) * 56, vy: -24 - Math.random() * 34, hue: Math.random() * 360, t: 0 });
     this.plan(true);
   }
+  // Une blague lui a plu : il sautille un instant.
+  laugh(id: string) { const b = this.bodies.get(id); if (!b || this.calm) return; b.laugh = this.now + 2600; this.plan(true); }
   // Le chat aime bien les caresses. Vrai s'il était sous le pointeur.
   pet(cssX: number, cssY: number) {
     const x = cssX / this.scale + this.camera, y = cssY / this.scale, c = this.cat;
@@ -261,7 +263,7 @@ export class Office {
       if (c.x !== c.to && t > c.love) { const s = (dt / 1000) * 16; c.left = c.to < c.x; c.x = Math.abs(c.to - c.x) <= s ? c.to : c.x + Math.sign(c.to - c.x) * s; }
     }
     this.draw(t);
-    this.plan(moving || this.planes.length > 0 || this.bits.length > 0 || t < c.love);
+    this.plan(moving || this.planes.length > 0 || this.bits.length > 0 || t < c.love || [...this.bodies.values()].some((b) => (b.laugh ?? 0) > t));
   };
 
   // ---------- Dessin ----------
@@ -404,7 +406,7 @@ export class Office {
     const T = t + b.seed, blink = T % 3600 < 150, idle: Pose = blink ? "blink" : "stand";
     if (b.path.length) return { pose: `walk${Math.floor(T / 115) % 4}` as Pose, dy: 0, flip: b.left };
     const still = (pose: Pose, dy = 0) => ({ pose, dy, flip: false });
-    if (["assis", "tasse", "sofa", "dos"].includes(b.spot.pose) && this.fete?.joy?.(this, t)) return still("cheer", -Math.abs(Math.sin(T / 150)) * 3);
+    if (["assis", "tasse", "sofa", "dos"].includes(b.spot.pose) && ((b.laugh ?? 0) > t || this.fete?.joy?.(this, t))) return still("cheer", -Math.abs(Math.sin(T / 150)) * 3);
     switch (b.spot.pose) {
       case "assis": return b.a.status === "travail" ? still(Math.floor(T / 170) % 2 ? "type1" : "type2", Math.floor(T / 2300) % 5 === 0 ? 1 : 0) : still(idle, 1);
       case "dort": return still("sleep", Math.floor(t / 1100) % 2 ? 3 : 3.5);

@@ -26,7 +26,7 @@ export interface Back { engine: string; agents: string[] }
 export interface Usage { plans: Record<string, Quota[]>; refused: Record<string, string>; limits: Limit[]; back: Back[] }
 export interface Message {
   id: number; ts: string; project: string | null; from: string; by?: string; to: string[]; type: string; text: string;
-  reply_to?: number; skills?: string[]; files?: string[]; btw?: boolean; auto?: boolean; options?: Choice[]; voice?: Voice; until?: string;
+  reply_to?: number; skills?: string[]; files?: string[]; btw?: boolean; auto?: boolean; fun?: boolean; options?: Choice[]; voice?: Voice; until?: string;
   on?: number; off?: boolean; choice?: number; advice?: boolean; via?: string; down?: string; about?: { task?: number; after?: number; whole?: boolean; nudge?: boolean; note?: string; v?: number };
 }
 export type TaskStatus = "todo" | "doing" | "review" | "blocked" | "done";

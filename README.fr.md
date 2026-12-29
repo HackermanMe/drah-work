@@ -81,6 +81,10 @@ Deux métiers ont leur moment dans une tâche à plusieurs. L'**architecte** éc
 
 **Tes commits restent les tiens.** Drah Work ne commite rien sans toi : les changements arrivent dans ton dossier. Une tâche terminée te convient ? « Commiter sur ma branche » en fait un commit, avec ses seuls changements. Tu préfères une branche par tâche ? Allume-le dans les réglages de l'étage : `drah-work/api/page-de-paiement` attend ta pull request, et ni ta branche ni tes fichiers n'ont bougé. La vue Branches, à côté des colonnes de tâches, dessine le tout comme un plan de métro : ta branche au milieu, chaque tâche qui en part à la couleur de son agent, et les tâches prêtes à un clic de tes commits.
 
+### Un bureau où il se passe des choses
+
+Demande à un agent comment s'est passée sa journée : il répond sérieusement, d'après le travail qu'il a vraiment fait. Puis il laisse parfois échapper un secret sur un collègue, qui réplique pendant que les autres rient. De temps en temps, une scène part toute seule. Un petit modèle l'écrit en un seul appel, pour une fraction de centime, et les conversations de travail de tes agents n'en voient rien.
+
 ### Voter sur la technique, te laisser le reste
 
 Deux bonnes solutions techniques ? Les agents concernés votent et appliquent le résultat, et tu peux le changer d'un clic. Le produit, l'argent, la sécurité et les suppressions te reviennent toujours : la question arrive avec ses réponses prêtes, et les touches `1` à `4` y répondent.

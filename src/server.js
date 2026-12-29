@@ -392,7 +392,7 @@ server.registerTool("drah_history", {
   },
 }, async ({ limit, with: w, search, id }) => {
   const p = project();
-  let msgs = store.allMessages().filter((m) => store.isTalk(m) && (p ? m.project === p : m.from === ME || m.to.includes(ME)));
+  let msgs = store.allMessages().filter((m) => store.isTalk(m) && !m.fun && (p ? m.project === p : m.from === ME || m.to.includes(ME)));
   if (id !== undefined) { const m = store.messageAt(id); return m && msgs.includes(m) ? text(store.fmt(m)) : fail(`Message #${id} not found.`); }
   if (w) msgs = msgs.filter((m) => m.from === w || m.to.includes(w));
   if (search) msgs = msgs.filter((m) => m.text.toLowerCase().includes(search.toLowerCase()));

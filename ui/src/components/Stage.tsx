@@ -124,14 +124,15 @@ export function LiveStage({ project, tasks, notes, ...p }: { project: string | n
     const onMessage = (m: Message) => {
       if ((m.project || null) !== project || m.auto) return;
       if (m.type === "react") {
-        const who = m.off ? undefined : m.to[0] ?? "user", id = ++n.current;
+        const who = m.off ? undefined : m.fun ? m.from : m.to[0] ?? "user", id = ++n.current;
+        if (m.fun) office.current?.laugh(m.from);
         if (who) { setPuffs((l) => [...l.slice(-6), { id, who, emoji: m.text }]); later(() => setPuffs((l) => l.filter((x) => x.id !== id)), 1900); }
         return;
       }
       if (m.type === "ballot" || m.type === "verdict") return;
       say(m.from, plain(m.text).slice(0, 90));
       office.current?.follow(m.from === "user" ? m.to[0] : m.from);
-      for (const to of new Set(m.to)) if (m.type === "question" && m.to.length === 1) office.current?.visit(m.from, to); else office.current?.send(m.from, to);
+      for (const to of new Set(m.to)) if ((m.type === "question" || (m.fun && to !== "user")) && m.to.length === 1) office.current?.visit(m.from, to); else office.current?.send(m.from, to);
     };
     const onTasks = (now: Task[], before: Task[]) => { for (const t of now) if (t.status === "done" && before.some((b) => b.id === t.id && b.status !== "done")) office.current?.cheer(t.assignee); };
     hooks.message.add(onMessage);

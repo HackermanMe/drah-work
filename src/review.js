@@ -125,8 +125,8 @@ ${rules()}`;
 // Lance le relecteur et rend sa réponse structurée. Rejette avec une phrase lisible par l'utilisateur.
 // Son modèle n'est pas dans cette offre : le même outil relit avec celui par défaut.
 const read = (id, o, who = runtime.post("review")) => attempt(id, o, who).catch((e) => { if (!who.model || !runtime.explain(who.engine, e.message).model) throw e; return attempt(id, o, { engine: who.engine, model: "", effort: "" }); });
-function attempt(id, { cwd, dirs: also = [], prompt, schema }, { engine, model, effort }) {
-  const dirs = [...new Set(also)], c = reviewCommand({ engine, model, effort }, { dirs, schema });
+export function attempt(id, { cwd, dirs: also = [], prompt, schema, system, timeout = TIMEOUT }, { engine, model, effort }) {
+  const dirs = [...new Set(also)], c = reviewCommand({ engine, model, effort }, { dirs, schema, system });
   const env = { ...process.env, ...c.env };
   for (const k of Object.keys(env)) if (k.startsWith("DRAH_") && k !== "DRAH_REVIEW_OUT") delete env[k]; // ce n'est pas un agent de l'équipe
   env.DRAH_REVIEWER = "1";
@@ -136,7 +136,7 @@ function attempt(id, { cwd, dirs: also = [], prompt, schema }, { engine, model, 
     active.set(id, proc);
     let out = "", err = "", r = null;
     proc.stderr.on("data", (d) => { err = (err + d).slice(-1000); });
-    const full = c.engine === "claude" ? prompt : `${prompt}
+    const full = c.engine === "claude" ? prompt : system ? `${system}\n\n---\n\n${prompt}` : `${prompt}
 
 End with a single JSON object, no other text, matching this schema:
 ${JSON.stringify(schema)}`;
@@ -147,7 +147,7 @@ ${JSON.stringify(schema)}`;
       proc.stdin.on("error", () => { /* processus déjà terminé */ });
       proc.stdin.end(c.encode ? c.encode(full) : full);
     }
-    const timer = setTimeout(() => { proc.late = true; killTree(proc); }, TIMEOUT);
+    const timer = setTimeout(() => { proc.late = true; killTree(proc); }, timeout);
     const failure = () => err.split("\n").filter((l) => l.trim() && !/^\s*(warning|at |ripgrep is not)/i.test(l)).join(" ").trim();
     proc.on("error", (e) => { clearTimeout(timer); reject(new Error(tr("Could not launch the reviewer: {0}", e.message))); });
     proc.on("close", (code) => {

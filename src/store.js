@@ -54,7 +54,7 @@ function peek(f, fallback) {
 }
 const peekOrNull = (f) => { try { return peek(f, null); } catch { return null; } };
 
-const writeJson = (f, v) => {
+export const writeJson = (f, v) => {
   const tmp = `${f}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(v, null, 2), { flush: true }); // sur le disque avant le rename : pas de fichier vide après une coupure
   for (let i = 0; i < 40; i++) {
@@ -334,10 +334,10 @@ export function mentionsIn(text, project) {
 // quiet : destinataires déjà servis autrement (réponse /btw rendue directement) — visibles dans le fil, sans réveil.
 // wake : seuls ces destinataires sont réveillés, les autres liront le message à leur prochain tour.
 // about : tâche ou contrat annoncé, que l'interface résume en une ligne au lieu d'afficher tout le texte. via : écrit depuis Telegram.
-// back : tâche renvoyée avec des remarques. fresh : nouveau sujet, sans suite avec ce qui précède.
-const MORE = ["on", "off", "choice", "until", "wake", "voice", "advice", "about", "via", "down", "back", "fresh"];
+// fun : vie de l'étage, jamais remis aux agents.  back : tâche renvoyée avec des remarques. fresh : nouveau sujet, sans suite avec ce qui précède.
+const MORE = ["on", "off", "choice", "until", "wake", "voice", "advice", "about", "via", "down", "back", "fresh", "fun"];
 export function send({ from, to, text, type = "request", reply_to = null, skills = [], files = [], project = null, quiet = [], btw = false, by = null, options = [], auto = false, ...more }) {
-  const direct = [].concat(to || []), said = quiet.length || !isTalk({ type }) || type === "vote" ? [] : mentionsIn(text, project);
+  const direct = [].concat(to || []), said = quiet.length || more.fun || !isTalk({ type }) || type === "vote" ? [] : mentionsIn(text, project);
   const recipients = [...new Set([...direct, ...said])].filter((t) => t && t !== from);
   more.wake ??= woken({ from, to: recipients, type, reply_to }, direct.filter((t) => t !== from));
   const msg = { id: nextId(), ts: new Date().toISOString(), project, from, to: recipients, type, text,
@@ -409,7 +409,7 @@ export function receive(m) {
 // Garde-fou anti-boucle : trop de messages entre agents sans intervention humaine.
 export function loopGuard(project) {
   const since = Date.now() - LOOP_WINDOW_MS;
-  const recent = allMessages().filter((m) => m.project === project && isTalk(m) && Date.parse(m.ts) > since);
+  const recent = allMessages().filter((m) => m.project === project && isTalk(m) && !m.fun && Date.parse(m.ts) > since);
   const lastUser = recent.findLastIndex((m) => m.from === "user");
   return recent.slice(lastUser + 1).length >= LOOP_MAX;
 }
@@ -502,7 +502,7 @@ const clip = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
 export function formatDelivery(name, msgs) {
   const body = msgs.filter((m) => m.type !== "react").map((m) => {
     // Réponse à une décision : la question est rappelée, un simple « Oui » se comprend même après un changement de session.
-    const first = m.reply_to ? allMessages().find((x) => x.id === m.reply_to) : null, asked = m.from === "user" && first?.type === "help" ? first : null;
+    const first = m.reply_to ? allMessages().find((x) => x.id === m.reply_to) : null, asked = m.from === "user" && (first?.type === "help" || first?.fun) ? first : null;
     const from = m.from === "user" ? (m.by ? `the human ${m.by}` : "the user (human)") : m.from;
     const extra = [m.reply_to && `in reply to ${first?.from === name ? "your message" : "message"} #${refOf(m.reply_to)}${asked ? ` “${clip(asked.text.replace(/\s+/g, " "), 160)}”` : ""}`, m.skills?.length && `skills to use: ${m.skills.join(", ")}`,
       m.voice && "voice note transcribed automatically: a word may be wrong", m.via === "telegram" && "written from their phone: answer briefly", m.files?.length && `attached files (open them with the Read tool, images are displayed): ${m.files.join(", ")}`,
