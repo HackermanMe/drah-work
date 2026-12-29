@@ -9,7 +9,7 @@ import * as presence from "./presence.js";
 import * as approvals from "./approvals.js";
 import * as usage from "./usage.js";
 import { installed } from "./engines.js";
-import { light } from "./models.js";
+import { light, off } from "./models.js";
 import { attempt } from "./review.js";
 import { language } from "./i18n.js";
 
@@ -109,7 +109,7 @@ ${scene}` };
 
 // Qui l'écrit : un petit modèle d'un abonnement libre. Claude d'abord, parce qu'il démarre vite ; sinon celui auquel il reste le plus.
 const writer = () => {
-  const engine = installed("claude") && !usage.refused("claude") && !usage.limitOf({ engine: "claude", model: "haiku" }) ? "claude" : runtime.freest("claude");
+  const engine = installed("claude") && !off("claude") && !usage.refused("claude") && !usage.limitOf({ engine: "claude", model: "haiku" }) ? "claude" : runtime.freest("claude");
   return engine && { engine, ...light(engine) };
 };
 

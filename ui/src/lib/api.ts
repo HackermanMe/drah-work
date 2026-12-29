@@ -54,11 +54,11 @@ export interface Activity {
   text?: string; summary?: string; tool?: string; input?: Record<string, unknown>; id?: string; ok?: boolean; cost?: number; ms?: number; from?: string[]; sub?: string;
 }
 export interface Approval { id: string; agent: string; tool: string; summary: string; detail: string; ts: string }
-export interface Option { id: string; label: string; hint?: string; group?: string; efforts?: string[]; ids?: Record<string, string>; full?: string; installed?: boolean; reviewer?: boolean }
+export interface Option { id: string; label: string; hint?: string; group?: string; efforts?: string[]; ids?: Record<string, string>; full?: string; real?: string; tool?: string; installed?: boolean; reviewer?: boolean }
 export interface AgentOptions { model?: string; permissionMode?: string; effort?: string; autocompact?: number; budget?: number; role?: string; light?: boolean; teams?: boolean; label?: string; color?: string; icon?: string; look?: string; job?: string; instructions?: string; verify?: string }
 export interface ProjectInfo { label: string; color: string; icon: string; instructions: string; review?: "auto" | ""; mood: string; votes: "auto" | "advice" | "off"; branches?: boolean }
 export interface Me { label: string; look: string; color: string }
-export interface Settings { defaults: Required<Pick<AgentOptions, "model" | "permissionMode" | "effort" | "autocompact" | "light">>; leadModel: string; leadEffort: string; reviewModel: string; reviewEffort: string; language: string; idleMinutes: number; awayOnly: boolean; relay: boolean; me: Me; others: Record<string, Start>; tools: Required<Tool>[] }
+export interface Settings { defaults: Required<Pick<AgentOptions, "model" | "permissionMode" | "effort" | "autocompact" | "light">>; leadModel: string; leadEffort: string; reviewModel: string; reviewEffort: string; language: string; idleMinutes: number; awayOnly: boolean; relay: boolean; me: Me; others: Record<string, Start>; tools: Required<Tool>[]; startEngine: string; allowed: Record<string, string[]> } // allowed : modèles permis par outil ; absent : tous, vide : aucun
 export interface Peer { id: string; name: string | null; role: string; projects: string[]; url: string | null; sealed: boolean; ok?: boolean; at?: number; error?: string }
 export interface Folder { path: string; name: string; parent: string; known: boolean }
 export interface Inside { path: string; up: string | null; folders: Folder[]; disks: string[]; verify: string } // un dossier ouvert, ce qu'il contient, et la commande qui y vérifierait un travail
@@ -69,7 +69,7 @@ export interface HubState {
   models: Option[]; engines: Engine[]; usage: Usage; engineModels: Record<string, Option[]>; permissionModes: Option[];
   contextLimits: number[]; autoContext: number; settings: Settings; machine: string; peers: Peer[];
   usualEngine: string; starts: Record<string, Record<string, Start>>; jobLevels: Record<string, string>; // outil proposé d'emblée ; réglage de départ de chacun, selon le niveau que demande un métier
-  roles: { lead: string; review: string }; // outils qui tiennent ces postes ici, même si celui des réglages n'est pas installé
+  roles: Record<"lead" | "review", Start & { engine: string }>; // qui tient ces postes ici, même si le choix des réglages n'est pas installé ou plus permis
 }
 
 const TOKEN = document.querySelector<HTMLMetaElement>('meta[name="drah-token"]')?.content || "";
@@ -249,7 +249,7 @@ export const actions = {
   readUsage: () => api("/api/usage", {}),
   limits: (body: { engine: string; scope?: string; action: "wait" | "retry" | "switch" | "back" | "stay"; to?: string }) => api("/api/limits", body),
   team: (action: "start" | "stop" | "interrupt", project = S.project) => api("/api/team", { project, action }),
-  saveSettings: (patch: { defaults?: Partial<Settings["defaults"]>; leadModel?: string; reviewModel?: string; language?: string; idleMinutes?: number; awayOnly?: boolean; relay?: boolean; leadEffort?: string; reviewEffort?: string; me?: Partial<Me>; others?: Record<string, Start>; tools?: Tool[] }) => api<Settings>("/api/settings", patch),
+  saveSettings: (patch: { defaults?: Partial<Settings["defaults"]>; leadModel?: string; reviewModel?: string; language?: string; idleMinutes?: number; awayOnly?: boolean; relay?: boolean; leadEffort?: string; reviewEffort?: string; me?: Partial<Me>; others?: Record<string, Start>; tools?: Tool[]; startEngine?: string; allowed?: Record<string, string[] | null> }) => api<Settings>("/api/settings", patch),
   models: (engine: string) => api<{ error?: string }>("/api/models", { engine }), // ses modèles arrivent par le flux ; error : pourquoi il ne répond pas
   notebook: (name: string) => api<{ text: string; max: number; verify: string }>(`/api/notebook?agent=${encodeURIComponent(name)}`),
   shutdown: () => api("/api/shutdown", { version: VERSION }),

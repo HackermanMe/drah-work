@@ -96,7 +96,7 @@ function state() {
     contextLimits: runtime.CONTEXT_LIMITS, autoContext: runtime.AUTO_CONTEXT,
     settings: store.settings(),
     models: offered.claude, engineModels: offered, starts: perEngine((id) => Object.fromEntries(["", "high", "strong"].map((l) => [l, models.start(id, l)]))), jobLevels: models.JOB_LEVEL,
-    roles: { lead: runtime.post("lead").engine, review: runtime.post("review").engine },
+    roles: { lead: runtime.post("lead"), review: runtime.post("review") },
     permissionModes: said(runtime.PERMISSION_MODES),
     machine: peers.machine().name,
     peers: peers.status(),
@@ -385,6 +385,7 @@ async function handle(req, res) {
       else if (b.action === "engine") { try { runtime.setEngine(a.name, b.engine); } catch (e) { return json(res, 400, { error: e.message }); } }
       else if (b.action === "settings") {
         const patch = runtime.cleanOptions(b);
+        if (patch.model !== undefined) Object.assign(patch, models.fit(a.engine || "claude", { model: patch.model, effort: patch.effort ?? a.effort }));
         store.upsertAgent(a.name, patch);
         if (patch.budget !== undefined) runtime.flushQueue(a.name); // budget relevé : reprend les messages en attente
         const { instructions, ...rest } = patch;
@@ -424,7 +425,7 @@ async function handle(req, res) {
       try { return json(res, 200, { autostart: autostart.setAutostart(!!b.on) }); }
       catch (e) { return json(res, 400, { error: e.message }); }
     case "POST /api/settings": {
-      const { leadModel, leadEffort, reviewModel, reviewEffort, language, idleMinutes, awayOnly, relay, defaults, others, tools, me } = b;
+      const { leadModel, leadEffort, reviewModel, reviewEffort, language, idleMinutes, awayOnly, relay, defaults, others, tools, me, startEngine } = b;
       const kept = Object.fromEntries(Object.entries(others || {}).filter(([id]) => isEngine(id) && id !== "claude").map(([id, o]) => { const { model = "", effort = "" } = runtime.cleanOptions(o || {}); return [id, { model, effort }]; }));
       if (Array.isArray(tools)) { // agents branchés par l'utilisateur : un nom et la commande qui les met à l'écoute
         const bad = tools.find((t) => !String(t?.name || "").trim() || !String(t?.command || "").trim());
@@ -432,10 +433,13 @@ async function handle(req, res) {
         const gone = store.settings().tools.filter((t) => !tools.some((x) => x.id === t.id)), used = store.agents().find((a) => gone.some((t) => t.id === a.engine));
         if (used) return json(res, 400, { error: tr("{0} still uses it: give it another tool first.", used.label || used.name) });
       }
+      const allowed = b.allowed && Object.fromEntries(Object.entries(b.allowed).filter(([id]) => isEngine(id)).map(([id, l]) => [id, Array.isArray(l) ? [...new Set(l.filter((x) => typeof x === "string" && x && x.length <= 120))].slice(0, 200) : null]));
+      if (allowed && !engines().some((e) => e.installed && ({ ...store.settings().allowed, ...allowed })[e.id]?.length !== 0)) return json(res, 400, { error: tr("Keep at least one model: without it, nobody can work.") });
       const ids = new Set(), idOf = (t) => { const base = /^x-[a-z0-9-]{1,40}$/.test(t.id) ? t.id : `x-${store.slug(t.name) || "agent"}`.slice(0, 40); let id = base; for (let i = 2; ids.has(id); i++) id = `${base}-${i}`; ids.add(id); return id; };
       const saved = store.saveSettings({ ...(typeof leadModel === "string" ? { leadModel } : {}), ...(typeof reviewModel === "string" ? { reviewModel } : {}), ...Object.fromEntries(Object.entries({ leadEffort, reviewEffort }).filter(([, v]) => runtime.cleanEffort(v) !== undefined)), ...(["", "en", "fr"].includes(language) ? { language } : {}), ...(Number(idleMinutes) >= 0 && idleMinutes != null ? { idleMinutes: Number(idleMinutes) } : {}),
-        ...(typeof awayOnly === "boolean" ? { awayOnly } : {}), ...(typeof relay === "boolean" ? { relay } : {}), ...(me ? { me: runtime.cleanProfile(me) } : {}), ...(defaults ? { defaults: runtime.cleanOptions(defaults) } : {}), ...(others ? { others: kept } : {}),
+        ...(typeof awayOnly === "boolean" ? { awayOnly } : {}), ...(typeof relay === "boolean" ? { relay } : {}), ...(me ? { me: runtime.cleanProfile(me) } : {}), ...(defaults ? { defaults: runtime.cleanOptions(defaults) } : {}), ...(others ? { others: kept } : {}), ...(allowed ? { allowed } : {}), ...(startEngine === "" || isEngine(startEngine) ? { startEngine } : {}),
         ...(Array.isArray(tools) ? { tools: tools.slice(0, 20).map((t) => ({ id: idOf(t), name: String(t.name).trim().slice(0, 40), command: String(t.command).trim().slice(0, 400) })) } : {}) });
+      if (allowed) runtime.comply();
       reread(); found.at = 0; // les noms des outils suivent la langue
       return json(res, 200, saved);
     }

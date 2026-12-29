@@ -24,15 +24,23 @@ export function Setup({ e, why, className }: { e: Engine; why?: string; classNam
       <p className="text-pretty">{e.own && !e.installed ? tr("Its command wasn't found on this computer: {0}", e.login) : why || (e.installed ? tr("{0} isn't connected to your account. In a terminal:", e.label)
         : !e.install ? tr("Install {0} from its site, then sign in, in a terminal:", e.label) : e.plan ? tr("You need {0}. In {1}, install {2} then sign in:", e.plan, where, e.label) : tr("In {0}, install {1} then sign in:", where, e.label))}</p>
       {!e.installed && e.install && <Code text={e.install} className="bg-card" />}
-      {!e.own && <Code text={e.login} className="bg-card" />}
-      {!e.own && <p className="text-[12.5px] text-muted-foreground">{tr("Then come back to this page, it will show up on its own.")}{!e.installed && e.site && <> <a href={e.site} target="_blank" rel="noopener" className="inline-flex items-center gap-0.5 font-medium text-primary hover:underline">{tr("Its site")}<ArrowUpRight size={13} /></a></>}</p>}
+      {!e.own && e.login && <Code text={e.login} className="bg-card" />}
+      {!e.own && <p className="text-[12.5px] text-muted-foreground">{tr("Then come back to this page, it will show up on its own.")}{(!e.installed || why) && e.site && <> <a href={e.site} target="_blank" rel="noopener" className="inline-flex items-center gap-0.5 font-medium text-primary hover:underline">{tr("Its site")}<ArrowUpRight size={13} /></a></>}</p>}
     </div>
   );
 }
 
+// Ces modèles n'ont pas d'outil à eux : OpenCode les fait travailler et garde la clé. Un modèle local se déclare dans ses réglages, sans connexion.
+const VIA = [["glm", "GLM"], ["deepseek", "DeepSeek"], ["openrouter", "OpenRouter"], ["local", "Ollama, LM Studio"]];
+function Via({ id, name }: { id: string; name: string }) {
+  const e = useStore((s) => s.hub?.engines)?.find((x) => x.id === "opencode"), local = id === "local";
+  return e ? <div className="grid gap-2"><Setup e={{ ...e, site: "https://opencode.ai/docs/providers/", login: local ? "" : e.login }} why={local ? tr("A model on your computer works through OpenCode. Install it, then add your model as its site explains. Each agent can have its own.") : tr("{0} works through OpenCode, which keeps your key. Install it, then sign in, in a terminal. Each agent can have its own model.", name)} />
+    <p className="text-[12.5px] text-pretty text-muted-foreground">{tr("Already set up in Claude Code? Nothing to add: all your Claude agents use it.")}</p></div> : null;
+}
+
 // Un agent qu'on ne voit pas dans la liste : l'un de ceux que Drah Work connaît, ou n'importe quel autre, par la commande qui le met à l'écoute.
-function Another({ onAdded }: { onAdded?: (id: string) => void }) {
-  const all = useStore((s) => s.hub?.engines) ?? NONE, tools = useStore((s) => s.hub?.settings.tools), others = all.filter((e) => e.acp && !e.own && !e.installed), [id, setId] = useState(""), [name, setName] = useState(""), [command, setCommand] = useState(""), [busy, setBusy] = useState(false), e = others.find((x) => x.id === id);
+export function Another({ onAdded }: { onAdded?: (id: string) => void }) {
+  const all = useStore((s) => s.hub?.engines) ?? NONE, tools = useStore((s) => s.hub?.settings.tools), others = all.filter((e) => e.acp && !e.own && !e.installed), [id, setId] = useState(""), [name, setName] = useState(""), [command, setCommand] = useState(""), [busy, setBusy] = useState(false), e = others.find((x) => x.id === id), via = VIA.find(([v]) => v === id);
   const add = async () => {
     setBusy(true);
     const r = await run(actions.saveSettings({ tools: [...(tools ?? []), { name, command }] }), tr("{0} is added.", name.trim()));
@@ -41,8 +49,9 @@ function Another({ onAdded }: { onAdded?: (id: string) => void }) {
   };
   return (
     <div className="grid gap-3">
-      <Pick label={tr("Another agent")} value={id} onChange={setId} placeholder={tr("Which one do you use?")} options={[...others.map((x) => ({ id: x.id, label: x.name, group: tr("Known by Drah Work") })), { id: "own", label: tr("It isn't in this list"), group: tr("Any other") }]} />
+      <Pick label={tr("Another agent")} value={id} onChange={setId} placeholder={tr("Which one do you use?")} options={[...VIA.map(([v, label]) => ({ id: v, label: v === "local" ? tr("On your computer: {0}", label) : label, group: tr("Models without their own tool") })), ...others.map((x) => ({ id: x.id, label: x.name, group: tr("Known by Drah Work") })), { id: "own", label: tr("It isn't in this list"), group: tr("Any other") }]} />
       {e && <Setup e={e} />}
+      {via && <Via key={id} id={id} name={via[1]} />}
       {id === "own" && <div className="arrive grid gap-3 rounded-xl bg-muted p-3">
         <p className="text-[13.5px] text-pretty">{tr("Any agent that speaks the Agent Client Protocol works. Its documentation gives the command, often its name followed by acp.")}</p>
         <Field label={tr("Its name")}>{(x) => <Input id={x} value={name} maxLength={40} onChange={(ev) => setName(ev.target.value)} className="bg-card" />}</Field>
@@ -53,7 +62,13 @@ function Another({ onAdded }: { onAdded?: (id: string) => void }) {
   );
 }
 
-// Avec quoi un nouvel agent travaille. why : l'outil choisi a répondu qu'il ne peut pas.
+// Sous le modèle choisi : ce qu'il reste de cet abonnement, ou comment reconnecter son outil.
+export function EngineNote({ id, why }: { id: string; why?: string }) {
+  const e = useEngines().find((x) => x.id === id), refused = useStore((s) => s.hub?.usage.refused), plan = useStore((s) => s.hub?.usage.plans[id]), note = e && [shareText(plan), e.note].filter(Boolean).join(" ");
+  return !e ? null : why || missing(e, refused) ? <Setup e={e} why={why} /> : note ? <p className="-mt-2 text-[12.5px] text-pretty text-muted-foreground">{note}</p> : null;
+}
+
+// Aucun outil sur cet ordinateur : lequel ajouter, et comment. why : l'outil choisi a répondu qu'il ne peut pas.
 const tile = "rounded-xl px-3 py-2 text-left ring-1 ring-border transition-shadow hover:ring-input data-[state=checked]:bg-mine data-[state=checked]:ring-2 data-[state=checked]:ring-primary";
 export function EnginePicker({ value, onChange, why }: { value: string; onChange: (id: string) => void; why?: string }) {
   const list = useEngines(), refused = useStore((s) => s.hub?.usage.refused), plans = useStore((s) => s.hub?.usage.plans), e = list.find((x) => x.id === value), note = e && [shareText(plans?.[e.id]), e.note].filter(Boolean).join(" ");

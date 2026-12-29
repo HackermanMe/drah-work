@@ -9,7 +9,7 @@ import { actions, useStore, type DiffFile, type Finding, type Task, type TaskDif
 import { ago, displayName, money } from "@/lib/util";
 import { acts } from "./acts";
 import { canLand } from "./Tasks";
-import { everyModel, Field, modelIn, run } from "./shared";
+import { everyModel, Field, modelIn, postOf, run } from "./shared";
 import { tr, trn, trx } from "@/lib/i18n";
 
 export const isReviewing = (t: Task) => t.review?.state === "queued" || t.review?.state === "running";
@@ -119,8 +119,8 @@ function RemarkBox({ value, fresh, onSave, onCancel }: { value: string; fresh: b
 // ---------- Panneau ----------
 const CONTRACT = { respecte: [tr("respected"), "text-ok"], ecart: [tr("not respected"), "text-destructive"], incertain: [tr("can't be checked from here"), "text-muted-foreground"] } as const;
 export function useReviewerName(id?: string) {
-  const hub = useStore((s) => s.hub), model = id ?? hub?.settings.reviewModel ?? "";
-  return modelIn(everyModel(hub), model)?.label ?? model;
+  const hub = useStore((s) => s.hub), model = id ?? postOf(hub, "review").model;
+  return modelIn(everyModel(hub, false, true), model)?.label ?? model;
 }
 
 export function ReviewPane({ task: t, onClose }: { task: Task; onClose: () => void }) {

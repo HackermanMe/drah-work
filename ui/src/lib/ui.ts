@@ -5,7 +5,7 @@ import { store, stored } from "./util";
 
 export type View = "chat" | "board" | "branches" | "notes" | "journal" | "tower" | "guide";
 export type Dialog = "launch" | "problem" | "project" | "project-edit" | "settings" | "keys";
-export type SettingsTab = "you" | "plans" | "agents" | "phone" | "machines";
+export type SettingsTab = "you" | "plans" | "models" | "agents" | "phone" | "machines";
 export type Theme = "light" | "dark" | "system";
 export interface Write { text?: string; select?: string; to?: string[]; voice?: boolean; n: number }
 
@@ -47,6 +47,8 @@ export const ui = {
   project: (p: string, view?: View) => { if (p !== getStore().project) { set({ agent: null, replyTo: null, tray: false, search: false }); selectProject(p); } if (view) ui.go(view); else set({ drawer: false }); },
   open: (dialog: Dialog, tab?: SettingsTab, folder = "") => set({ dialog, folder, drawer: false, tray: false, ...(tab ? { tab } : {}) }),
   close: () => set({ dialog: null }),
+  // Les réglages ouverts depuis l'installation d'un agent y ramènent, avec son dossier.
+  back: () => set({ dialog: U.dialog === "settings" && U.folder ? "launch" : null }),
   tab: (tab: SettingsTab) => set({ tab }),
   openAgent: (agent: string, agentTab = "live") => set({ agent, agentTab, drawer: false, tray: false }),
   closeAgent: () => set({ agent: null }),

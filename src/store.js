@@ -1111,8 +1111,8 @@ export function activity(name, limit = 200) {
 
 const SETTINGS = path.join(DIR, "settings.json");
 // « opus », « sonnet » : raccourcis de Claude Code, toujours le plus récent, ou celui d'un autre fournisseur s'il a dit lequel.
-// defaults : nouveaux agents, avec le modèle de Claude ; others : modèle et effort de départ des autres outils ; tools : agents branchés par l'utilisateur.
-const DEFAULTS = { defaults: { model: "sonnet", permissionMode: "auto", effort: "", autocompact: 0, light: true }, others: {}, tools: [], leadModel: "opus", leadEffort: "", reviewModel: "sonnet", reviewEffort: "", language: "", idleMinutes: 0, awayOnly: false, relay: false, me: { label: "", look: "", color: "" } };
+// defaults : nouveaux agents, avec le modèle de Claude ; others : modèle et effort de départ des autres outils ; startEngine : l'outil des nouveaux agents ; allowed : modèles permis, outil par outil (absent : tous ; liste vide : aucun) ; tools : agents branchés par l'utilisateur.
+const DEFAULTS = { defaults: { model: "sonnet", permissionMode: "auto", effort: "", autocompact: 0, light: true }, others: {}, tools: [], allowed: {}, startEngine: "", leadModel: "opus", leadEffort: "", reviewModel: "sonnet", reviewEffort: "", language: "", idleMinutes: 0, awayOnly: false, relay: false, me: { label: "", look: "", color: "" } };
 let current = null; // l'état de l'équipe consulte les réglages des dizaines de fois d'affilée : ils ne sont relus qu'au calcul suivant
 export function settings() {
   if (current) return current;
@@ -1123,7 +1123,8 @@ export function settings() {
 }
 export function saveSettings(patch) {
   const cur = settings();
-  writeJson(SETTINGS, { ...cur, ...patch, defaults: { ...cur.defaults, ...patch.defaults }, others: { ...cur.others, ...patch.others }, me: { ...cur.me, ...patch.me } });
+  const allowed = Object.fromEntries(Object.entries({ ...cur.allowed, ...patch.allowed }).filter(([, l]) => l)); // null : de nouveau tous
+  writeJson(SETTINGS, { ...cur, ...patch, allowed, defaults: { ...cur.defaults, ...patch.defaults }, others: { ...cur.others, ...patch.others }, me: { ...cur.me, ...patch.me } });
   current = null;
   return settings();
 }

@@ -81,7 +81,7 @@ export const overBudget = (a) => !!a?.budget && (a.cost || 0) >= a.budget;
 const lightEnv = () => ({ CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: "1", CLAUDE_CODE_DISABLE_WORKFLOWS: "1", ...(gitBash() ? { CLAUDE_CODE_USE_POWERSHELL_TOOL: "0" } : {}) });
 // Sans objet ici, quel que soit le profil : ses questions, ses rappels et ses coéquipiers passent par Drah Work, et personne ne regarde son terminal.
 const NOT_HERE = ["AskUserQuestion", "ScheduleWakeup", "ReportFindings"];
-const LIGHT = (settings) => ["--strict-mcp-config", "--setting-sources", "project,local", ...(Object.keys(settings).length ? ["--settings", JSON.stringify(settings)] : []), "--add-dir", store.ATTACHMENTS];
+const LIGHT = ["--strict-mcp-config", "--setting-sources", "project,local", "--add-dir", store.ATTACHMENTS];
 // Serveur MCP de cette version : remplace l'entrée « drah » de la config utilisateur dans les sessions hébergées.
 const SERVER = path.join(path.dirname(fileURLToPath(import.meta.url)), "server.js");
 // alwaysLoad : outils disponibles d'emblée, sans l'appel ToolSearch que chaque agent faisait en début de session.
@@ -220,6 +220,7 @@ class Hosted {
     this.state = "stopped"; // stopped | starting | idle | busy
     this.now = "";
     this.pending = []; // origine des messages du tour en cours
+    this.refusedModels = new Set(); // modèles que son abonnement n'a pas
     this.open = []; // tâches à plusieurs qu'il lui restait à conclure en le commençant
     this.sentToUser = false;
     this.buf = "";
@@ -312,7 +313,7 @@ class Hosted {
     fs.writeFileSync(promptFile, `${hostedPrompt(r)}${r.lead ? `\n\n${LEAD_PROMPT(r.project)}` : teams ? `\n\n${TEAMS_PROMPT}` : ""}${repoRules(r)}${copyRules(r)}${custom(r)}`);
     this.refresh = false;
     this.first = !r.sessionId;
-    const bare = r.lead || r.light, own = claudeSetup();
+    const bare = r.lead || r.light, own = claudeSetup(), only = models.limits(), seen = { ...(bare ? own.settings : {}), ...only.settings };
     const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
       "--permission-mode", r.permissionMode || "auto", "--permission-prompt-tool", "mcp__drah__drah_permission",
       "--append-system-prompt-file", promptFile, "--name", this.name, "--mcp-config", MCP_CONFIG,
@@ -323,13 +324,13 @@ class Hosted {
       ...(r.effort ? ["--effort", r.effort] : []),
       "--autocompact", String(limitOfContext(r)),
       ...(teams ? ["--teammate-mode", "in-process"] : []),
-      ...(bare ? LIGHT(own.settings) : []),
+      ...(bare ? LIGHT : []), ...(Object.keys(seen).length ? ["--settings", JSON.stringify(seen)] : []),
       ...(r.lead ? ["--tools", "Read,Grep,Glob,ToolSearch"] : [])]; // le chef découpe : ni commandes ni modifications
     fs.mkdirSync(store.ATTACHMENTS, { recursive: true });
     store.upsertAgent(this.name, { sessionId, hosted: true, ...(r.sessionId ? {} : { sessionCost: 0 }) });
     this.setState("starting", tr("Starting…"));
     this.log({ kind: "system", text: r.sessionId ? tr("Resuming its session") : tr("Starting a new session") });
-    const env = { ...(bare ? lightEnv() : {}), ...process.env, ...(bare ? own.env : {}), DRAH_HOSTED: "1", DRAH_AGENT: this.name, ...(teams ? { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: "1" } : {}) };
+    const env = { ...(bare ? lightEnv() : {}), ...process.env, ...(bare ? own.env : {}), ...only.env, DRAH_HOSTED: "1", DRAH_AGENT: this.name, ...(teams ? { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: "1" } : {}) };
     delete env.DRAH_CHANNELS;
     if (!teams) delete env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS;
     const bin = resolveBin("claude"), proc = spawn(bin.cmd, [...bin.pre, ...args], { cwd: r.cwd, env, shell: bin.shell, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
@@ -532,10 +533,11 @@ class Hosted {
     if (this.killed || !this.pending.length) return; // interrompu par l'utilisateur
     const ask = this.pending.find((p) => p.fromUser), r = this.record, engine = r?.engine || "claude", { why, account, model } = explain(engine, String(text || "")), detail = short(text, 240);
     if (account) usage.answered(engine, why);
-    if (model && r.model) { // modèle absent de cette offre : le travail continue avec celui par défaut, au lieu de s'arrêter là
-      store.upsertAgent(this.name, { model: "", effort: "" });
+    const next = model && r.model && models.fit(engine, {}, [...this.refusedModels.add(r.model)]);
+    if (next) { // modèle absent de cette offre : le travail continue avec celui par défaut ou un autre permis, au lieu de s'arrêter là
+      store.upsertAgent(this.name, next);
       store.markUnread(this.name, this.pending.map((m) => m.id));
-      store.send({ from: this.name, to: ["user"], type: "info", project: r.project || null, text: tr("The model “{0}” isn't available with your plan: I'm going on with the default one. You can choose another in my settings.", r.model) });
+      store.send({ from: this.name, to: ["user"], type: "info", project: r.project || null, text: next.model ? tr("The model “{0}” isn't available with your plan: I'm going on with “{1}”. You can choose another in my settings.", r.model, next.model) : tr("The model “{0}” isn't available with your plan: I'm going on with the default one. You can choose another in my settings.", r.model) });
       if (!this.turnMode) this.restart();
       return;
     }
@@ -744,14 +746,17 @@ export function liveState(name) {
   return h ? { runState: h.state, now: h.now, typing: h.typing, draft: h.draft } : { runState: "stopped", now: "", typing: null, draft: null };
 }
 
-// L'outil proposé d'emblée : Claude s'il est là, sinon le premier installé sans réserve à signaler.
-export const usualEngine = () => { const here = allEngines().filter((e) => installed(e.id)); return (here.find((e) => !e.note) || here[0] || { id: "claude" }).id; };
+// L'outil proposé d'emblée : celui choisi dans les réglages, sinon Claude s'il est là, sinon le premier installé sans réserve à signaler.
+export const usualEngine = () => { const here = allEngines().filter((e) => installed(e.id) && !models.off(e.id)), chosen = store.settings().startEngine; return (here.find((e) => e.id === chosen) || here.find((e) => !e.note) || here[0] || { id: "claude" }).id; };
+
+const usable = (engine) => { if (!isEngine(engine)) throw new Error(tr("Unknown tool.")); if (models.off(engine)) throw new Error(tr("{0} is turned off in the settings, under Models.", engineOf(engine).name)); };
 
 // Lancer un agent depuis l'interface : un dossier suffit. Sans modèle choisi : le réglage de départ de cet outil, relevé selon le métier.
 export function launch({ cwd, project, role = "", engine = usualEngine(), teams = false, light = false, start = true, ...options }) {
-  if (!isEngine(engine)) throw new Error(tr("Unknown tool."));
+  usable(engine);
   const name = store.registerFolder(cwd);
   const r = store.agent(name), o = cleanOptions(options);
+  if (o.model !== undefined) Object.assign(o, models.fit(engine, o));
   const { model, permissionMode = "auto", effort = "", autocompact = 0, budget = 0, job = "", verify = r.verify || "" } = o.model === undefined ? { ...models.start(engine, models.JOB_LEVEL[o.job]), ...o } : o;
   store.upsertAgent(name, {
     ...cleanProfile(options), effort, autocompact, budget, job, verify,
@@ -778,10 +783,10 @@ export async function launchCopy({ cwd, as = "", track = false, ...options }) {
 export function setEngine(name, engine, { relay = false } = {}) {
   const r = store.agent(name), from = r?.engine || "claude", h = get(name);
   if (!r?.hosted || r.remote) throw new Error(tr("This agent doesn't run in Drah Work on this machine."));
-  if (!isEngine(engine)) throw new Error(tr("Unknown tool."));
+  if (from !== engine) usable(engine);
   if (from === engine) { if (h.swap) { h.swap = null; h.again = true; } return; } // changement annulé avant d'être appliqué
   const apply = () => {
-    const now = store.card(name), kept = { ...now.kept }, old = kept[engine], begin = old || models.start(engine, now.lead ? "strong" : models.JOB_LEVEL[now.job]);
+    const now = store.card(name), kept = { ...now.kept }, old = kept[engine], begin = old ? models.fit(engine, old) : models.start(engine, now.lead ? "strong" : models.JOB_LEVEL[now.job]);
     kept[from] = { sessionId: now.sessionId || null, sessionCost: now.sessionCost ?? 0, model: now.model || "", effort: now.effort || "", at: Date.now() };
     delete kept[engine];
     store.upsertAgent(name, { engine, kept, model: begin.model || "", effort: begin.effort || "", sessionId: old?.sessionId || null, sessionCost: old?.sessionCost ?? 0, modelUsed: "", context: 0,
@@ -794,7 +799,7 @@ export function setEngine(name, engine, { relay = false } = {}) {
 }
 
 // Autres abonnements utilisables tout de suite sur cet ordinateur.
-export const otherEngines = (engine) => allEngines().filter((e) => e.id !== engine && installed(e.id) && !usage.refused(e.id) && !usage.limitOf({ engine: e.id }));
+export const otherEngines = (engine) => allEngines().filter((e) => e.id !== engine && installed(e.id) && !models.off(e.id) && !usage.refused(e.id) && !usage.limitOf({ engine: e.id }));
 // Celui à qui il reste le plus. Quota inconnu : à moitié plein. Un outil au défaut connu (sa note) passe en dernier : Codex sous Windows, Gemini CLI, fermé aux comptes personnels.
 export const freest = (engine) => {
   const used = (e) => { const w = (usage.state().plans[e.id] || []).filter((x) => !x.group); return (w.length ? Math.max(...w.map((x) => x.used)) : 0.5) + (e.note ? 1 : 0); };
@@ -805,8 +810,19 @@ export const freest = (engine) => {
 // n'est pas sur cet ordinateur, un autre abonnement au même niveau. Rien ne suppose que Claude soit là.
 export function post(kind) {
   const s = store.settings(), choice = { ...pickOf(s[`${kind}Model`]), effort: s[`${kind}Effort`] };
-  const to = installed(choice.engine) || (kind === "review" && process.env.DRAH_REVIEW_BIN) ? null : freest(choice.engine); // DRAH_REVIEW_BIN : faux relecteur des tests
-  return to ? { engine: to, ...models.start(to, kind === "lead" ? "strong" : "") } : choice;
+  const to = (installed(choice.engine) && !models.off(choice.engine)) || (kind === "review" && process.env.DRAH_REVIEW_BIN) ? null : freest(choice.engine); // DRAH_REVIEW_BIN : faux relecteur des tests
+  return to ? { engine: to, ...models.start(to, kind === "lead" ? "strong" : "") } : { engine: choice.engine, ...models.fit(choice.engine, choice) };
+}
+
+// L'utilisateur vient de changer ce qu'il permet : les agents déjà en place suivent, avec le réglage de départ. Les sessions Claude ouvertes
+// repartent dès qu'elles ont fini, pour que leurs sous-agents suivent aussi.
+export function comply() {
+  for (const a of store.agents().filter((x) => x.hosted && !x.remote)) {
+    const engine = a.engine || "claude", h = get(a.name);
+    if (models.off(engine)) { setEngine(a.name, usualEngine()); continue; }
+    if (!models.permits(engine, a.model || "")) store.upsertAgent(a.name, models.fit(engine, { model: a.model || "", effort: a.effort || "" }));
+    if (engine === "claude" && h.proc) h.applyPrompt();
+  }
 }
 
 // Abonnements : part utilisée, limites atteintes (avec les agents qui attendent) et agents à remettre sur leur outil d'origine.

@@ -123,11 +123,13 @@ Claude pour le serveur, Gemini pour le site, ChatGPT pour les tests : l'abonneme
 | Gemini entreprise | [Gemini CLI](https://github.com/google-gemini/gemini-cli) | un compte professionnel ou une clé |
 | Un autre | GitHub Copilot, Cursor, OpenCode, Qwen Code, Kimi Code, Grok Build, Mistral Vibe, Cline, goose, Kiro, Junie, Factory Droid, Auggie, Kilo, Qoder, Devin, CodeBuddy, IBM Bob, Muse Code | celui que tu y utilises déjà |
 
-Le tien n'y est pas ? S'il parle l'[Agent Client Protocol](https://agentclientprotocol.com), donne son nom et la commande qui le lance : Réglages → Abonnements → Un autre agent. Chaque outil garde ta connexion et tes clés : Drah Work ne te les demande pas. Pour un modèle qui tourne sur ton ordinateur, passe par un outil qui sait s'en servir, comme OpenCode.
+Le tien n'y est pas ? S'il parle l'[Agent Client Protocol](https://agentclientprotocol.com), donne son nom et la commande qui le lance : Réglages → Abonnements → Un autre agent. Chaque outil garde ta connexion et tes clés : Drah Work ne te les demande pas. GLM, DeepSeek, OpenRouter ou un modèle sur ton ordinateur (Ollama, LM Studio) passent par [OpenCode](https://opencode.ai/docs/providers/), où chaque agent peut avoir son propre modèle. Si tu en as déjà branché un dans Claude Code, tous tes agents Claude s'en servent.
 
 L'un d'eux atteint sa limite ? Rien n'est perdu. Les agents reprennent tout seuls quand elle repart, ou continuent tout de suite sur un autre. Active « continuer avec un autre » dans Réglages → Abonnements et ça se fait tout seul : pratique avec des comptes gratuits, et sans abonnement Claude.
 
-La liste des modèles vient de chaque outil, anciens compris. Chaque modèle n'apparaît qu'une fois, et son effort se règle sur une seule barre. Claude Code est branché sur un autre fournisseur (GLM, Bedrock, une passerelle) ? Ses modèles y sont aussi, et « Un autre modèle… » accepte n'importe quel nom. Si ton compte n'a pas le modèle demandé, l'agent continue avec celui par défaut et te le dit.
+La liste des modèles vient de chaque outil, anciens compris. Chaque modèle n'apparaît qu'une fois, et son effort se règle sur une seule barre. Claude Code est branché sur un autre fournisseur (GLM, Bedrock, une passerelle) ? Ses modèles y sont aussi, et « Un autre modèle… » accepte n'importe quel nom. Si ton compte n'a pas le modèle demandé, l'agent continue avec un autre et te le dit.
+
+Dans Réglages → Modèles, tu choisis le modèle de départ des nouveaux agents, du chef et du relecteur, et les modèles autorisés. Les autres ne servent jamais, même quand un abonnement est épuisé, et les aides que Claude lance dans un agent suivent la même règle. Laisse un outil sur « Tous » et ses nouveaux modèles sont là dès leur sortie. Les outils autres que Claude Code gèrent eux-mêmes les petits modèles qu'ils utilisent de leur côté.
 
 ![Une carte ambre : l'abonnement Claude est à sa limite, api et mobile reprendront à 10:30. Attendre, passer sur ChatGPT, utilisé à 41 %, ou passer sur Gemini, utilisé à 34 %.](docs/img/fr/limit.webp)
 

@@ -17,13 +17,13 @@ const crewNames = () => { const { hub, project } = getStore(); return crewOf(hub
 
 export const engineItems = (a: Agent): Item[] => {
   const { engines = [], usage } = getStore().hub ?? {}, now = a.engine || "claude";
-  return upFront(engines).map((e) => ({ label: e.name, on: e.id === now, hint: e.id === now ? undefined : !e.installed ? tr("to add…") : usage?.refused[e.id] ? tr("to reconnect") : usage?.limits.some((l) => l.engine === e.id) ? tr("limit reached") : usedText(usage?.plans[e.id]) || e.label, run: () => (e.installed ? acts.engine(a, e.id) : ui.open("settings", "plans")) }));
+  return upFront(engines).filter((e) => e.id === now || !getStore().hub?.settings.allowed[e.id] || getStore().hub!.settings.allowed[e.id].length).map((e) => ({ label: e.name, on: e.id === now, hint: e.id === now ? undefined : !e.installed ? tr("to add…") : usage?.refused[e.id] ? tr("to reconnect") : usage?.limits.some((l) => l.engine === e.id) ? tr("limit reached") : usedText(usage?.plans[e.id]) || e.label, run: () => (e.installed ? acts.engine(a, e.id) : ui.open("settings", "plans")) }));
 };
 
 export function agentItems(name: string): Item[] {
   const { hub } = getStore(), a = hub?.agents.find((x) => x.name === name);
   if (name === "user") return [{ label: tr("Change my character"), icon: PenLine, run: () => { ui.dress(true); ui.open("settings", "you"); } }, { label: tr("See what's waiting for me"), icon: BellRing, run: () => ui.tray(true) }];
-  if (name === "relecteur") return [{ label: tr("Choose its model"), icon: SlidersHorizontal, run: () => ui.open("settings", "agents") }];
+  if (name === "relecteur") return [{ label: tr("Choose its model"), icon: SlidersHorizontal, run: () => ui.open("settings", "models") }];
   if (!a) return [];
   const talk: Item[] = [{ label: tr("Write to {0}", displayName(name)), icon: MessageCircle, run: () => ui.write({ to: [name] }) }, { label: tr("Give it a task"), icon: ListPlus, run: () => ui.openTask(null, { assignee: name }) }];
   if (!isLocal(a)) return [...talk, "-", { label: tr("Its profile"), icon: UserRound, run: () => ui.openAgent(name) }];

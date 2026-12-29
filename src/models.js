@@ -21,23 +21,51 @@ export function list(engine) {
 // Un modèle enregistré peut être un raccourci, son nom complet, ou le nom d'un de ses niveaux d'effort.
 const find = (l, id) => l.find((m) => m.id === id) || l.find((m) => (m.id && m.full === id) || Object.values(m.ids || {}).includes(id));
 
+// ---------- Les modèles que l'utilisateur permet ----------
+
+// Outil coupé : personne ne s'en sert, même en relais.
+export const off = (engine) => store.settings().allowed[engine]?.length === 0;
+export function permits(engine, model) {
+  const allowed = store.settings().allowed[engine];
+  return !allowed || allowed.includes(find(list(engine), model)?.id ?? model);
+}
+// Un réglage ramené à ce qui est permis : le même, sinon celui de départ de cet outil, sinon le premier permis. « Par défaut » laisse l'outil décider :
+// il devient le modèle que ce nom désigne aujourd'hui. not : ceux que cette offre vient de refuser ; null quand il ne reste rien.
+export function fit(engine, { model = "", effort = "" }, not = []) {
+  const allowed = store.settings().allowed[engine], l = list(engine);
+  if (!allowed) return not.includes(model) ? (not.includes("") ? null : { model: "", effort: "" }) : { model, effort };
+  if (permits(engine, model) && !not.includes(model)) return { model, effort };
+  const s = store.settings(), main = l[0], first = (engine === "claude" ? s.defaults : s.others[engine])?.model || "", real = l.find((m) => m.id && ((main.full && m.full === main.full) || (main.real && m.label === main.real)))?.id;
+  const next = [...(model ? [] : [real]), first, real, ...allowed].find((id) => id && permits(engine, id) && !not.includes(id));
+  return next ? { model: next, effort: "" } : not.length ? null : { model, effort };
+}
+// Claude Code applique la même limite à ses propres sous-agents. Son petit modèle de service (résumés de pages…) suit aussi, s'il n'est pas permis.
+export function limits() {
+  const allowed = store.settings().allowed.claude;
+  if (!allowed?.length) return { settings: {}, env: {} };
+  const l = list("claude"), names = [...new Set(allowed.flatMap((id) => { const { full } = l.find((m) => m.id === id) || {}; return full?.startsWith("claude-") ? [full] : [id, full].filter(Boolean); }))];
+  const { model } = start("claude"), small = permits("claude", "haiku") ? "" : find(l, model)?.full || model;
+  return { settings: { availableModels: names, enforceAvailableModels: true }, env: small ? { ANTHROPIC_DEFAULT_HAIKU_MODEL: small } : {} };
+}
+
 // Ce qu'un métier demande à son modèle : « strong », celui des chefs d'équipe (peu de tours, mais des décisions que toute l'équipe suit) ; « high », plus de réflexion.
 export const JOB_LEVEL = { architect: "strong", security: "strong", tests: "high" };
 // Réglage de départ d'un agent, dans les limites de ce que son outil propose : celui que l'utilisateur a choisi pour cet outil, relevé selon le niveau demandé.
 export function start(engine, level = "") {
   const s = store.settings(), l = list(engine), lead = pickOf(s.leadModel), { model = "", effort = "" } = engine === "claude" ? s.defaults : s.others[engine] || {};
-  if (!level) return { model, effort };
+  if (!level) return fit(engine, { model, effort });
   const id = level !== "strong" ? model : lead.engine === engine ? lead.model : engine === "claude" ? "opus" : model, now = find(l, id) || l[0];
   const more = LEVELS.indexOf(effort) > LEVELS.indexOf("high") ? effort : "high", leveled = now.ids ? now : !now.id && !now.efforts?.length && l.find((m) => m.ids?.[more]);
-  if (leveled) return { model: leveled.ids[more] || id, effort: "" };
-  return { model: id, effort: now.efforts?.includes(more) ? more : id === model ? effort : "" };
+  if (leveled) return fit(engine, { model: leveled.ids[more] || id, effort: "" });
+  return fit(engine, { model: id, effort: now.efforts?.includes(more) ? more : id === model ? effort : "" });
 }
 
 // Le plus petit modèle de cet outil, pour ce qui ne demande que quelques phrases.
 export function light(engine) {
-  if (engine === "claude") return { model: "haiku", effort: "" };
-  const small = list(engine).find((m) => /flash|haiku|mini\b|lite|nano|luna|fast/i.test(m.id));
-  return { model: small?.ids?.low || small?.id || "", effort: small?.efforts?.includes("low") && !small.ids ? "low" : "" };
+  if (engine === "claude") return permits(engine, "haiku") ? { model: "haiku", effort: "" } : start(engine);
+  const small = list(engine).find((m) => permits(engine, m.id) && /flash|haiku|mini\b|lite|nano|luna|fast/i.test(m.id));
+  if (!small) return start(engine);
+  return { model: small.ids?.low || small.id, effort: small.efforts?.includes("low") && !small.ids ? "low" : "" };
 }
 
 const LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"], LEVEL = new RegExp(`^(.+)-(${LEVELS.join("|")})$`);

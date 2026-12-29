@@ -32,7 +32,7 @@ const refused = async (p) => { try { await p; } catch (e) { return e.message; } 
 // ---- Ce que l'interface reçoit : l'outil présent d'abord, et rien qui suppose Claude
 let s = await call("/api/state");
 assert.equal(s.usualEngine, "opencode");
-assert.deepEqual(s.roles, { lead: "opencode", review: "opencode" }, "chef et relecteur avec l'outil présent");
+assert.deepEqual([s.roles.lead.engine, s.roles.review.engine], ["opencode", "opencode"], "chef et relecteur avec l'outil présent");
 assert.deepEqual(s.engines.filter((e) => e.installed).map((e) => e.id), ["opencode"]);
 assert.deepEqual(Object.keys(s.engineModels).sort(), ["claude", "opencode"]);
 assert.ok(s.engines.length > 15 && s.engines.every((e) => e.name && e.label && (e.install || e.site || e.login)), "chaque agent connu dit comment l'installer");

@@ -18,7 +18,7 @@ import { Mainly } from "./Floor";
 import { TurnCard } from "./Journal";
 import { MoreButton, openMenuAt } from "./Menu";
 import { agentItems, engineItems } from "./menus";
-import { contextOptions, Field, IconAction, modeHint, ModelField, Pick, run, Tip, Toggle } from "./shared";
+import { contextOptions, Field, IconAction, modeHint, ModelField, offered, Pick, run, Tip, Toggle } from "./shared";
 import { jobOf, JOBS } from "@/lib/jobs";
 import { LOCALE, tr, trn, trx } from "@/lib/i18n";
 
@@ -128,7 +128,7 @@ function Options({ a, profile }: { a: Agent; profile?: boolean }) {
           <Field label={tr("Standing instructions")} hint={tr("On top of its folder's own instructions (CLAUDE.md, AGENTS.md…) and the floor's.")}>{(id) => <Textarea id={id} value={draft.instructions} maxLength={4000} className="max-h-72 min-h-28" onChange={(e) => put({ instructions: e.target.value })} placeholder={tr("Write a test for every route. Don't touch the migrations without asking me.")} />}</Field>
         </> : <>
           <Subscription a={a} />
-          <ModelField label={tr("Model")} hint={draft.model !== saved.model && a.context > 40_000 ? tr("The new model will read its whole conversation again: {0} tokens. If the topic is over, clear its memory first.", tokens(a.context)) : undefined} model={draft.model} effort={draft.effort} onChange={put} options={hub?.engineModels[engine] ?? []} />
+          <ModelField label={tr("Model")} hint={draft.model !== saved.model && a.context > 40_000 ? tr("The new model will read its whole conversation again: {0} tokens. If the topic is over, clear its memory first.", tokens(a.context)) : undefined} model={draft.model} effort={draft.effort} onChange={put} options={offered(hub, engine)} only={!!hub?.settings.allowed[engine]} onManage={() => ui.open("settings", "models")} />
           <Field label={tr("What it does without asking")} hint={modeHint(hub, draft.permissionMode, engine)}>{(id) => <Pick id={id} value={draft.permissionMode} onChange={(permissionMode) => put({ permissionMode })} options={hub?.permissionModes || []} />}</Field>
           {!a.lead && <Field label={tr("Check before a task is done")} hint={<>{tr("This command runs in its folder when it says it has finished. If it fails, the task stays open and the agent gets the error.")}{suggested && suggested !== draft.verify && <> <button type="button" onClick={() => put({ verify: suggested })} className="font-medium text-primary hover:underline">{tr("Use {0}", suggested)}</button></>}</>}>{(id) => <Input id={id} value={draft.verify} maxLength={200} onChange={(e) => put({ verify: e.target.value })} placeholder={suggested || "npm test"} spellCheck={false} autoComplete="off" className="font-mono" />}</Field>}
           {claude && <Field label={tr("Budget, in dollars")} hint={tr("Once reached, it stops and tells you.")}>{(id) => <Input id={id} type="number" min="0" step="0.5" inputMode="decimal" value={draft.budget || ""} onChange={(e) => put({ budget: Math.max(0, Number(e.target.value) || 0) })} placeholder={tr("No limit")} />}</Field>}

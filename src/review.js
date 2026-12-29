@@ -9,6 +9,7 @@ import { createParser, engineOf, reviewCommand } from "./engines.js";
 import { converse } from "./acp.js";
 import { killTree } from "./home.js";
 import * as usage from "./usage.js";
+import * as models from "./models.js";
 import { language, tr, when } from "./i18n.js";
 
 const ME = store.REVIEWER;
@@ -124,10 +125,10 @@ ${rules()}`;
 
 // Lance le relecteur et rend sa réponse structurée. Rejette avec une phrase lisible par l'utilisateur.
 // Son modèle n'est pas dans cette offre : le même outil relit avec celui par défaut.
-const read = (id, o, who = runtime.post("review")) => attempt(id, o, who).catch((e) => { if (!who.model || !runtime.explain(who.engine, e.message).model) throw e; return attempt(id, o, { engine: who.engine, model: "", effort: "" }); });
+const read = (id, o, who = runtime.post("review")) => attempt(id, o, who).catch((e) => { if (!who.model || !runtime.explain(who.engine, e.message).model) throw e; const next = models.fit(who.engine, {}, [who.model]); if (!next) throw e; return attempt(id, o, { engine: who.engine, ...next }); });
 export function attempt(id, { cwd, dirs: also = [], prompt, schema, system, timeout = TIMEOUT }, { engine, model, effort }) {
-  const dirs = [...new Set(also)], c = reviewCommand({ engine, model, effort }, { dirs, schema, system });
-  const env = { ...process.env, ...c.env };
+  const dirs = [...new Set(also)], limits = models.limits(), c = reviewCommand({ engine, model, effort }, { dirs, schema, system, limits });
+  const env = { ...process.env, ...c.env, ...(c.engine === "claude" ? limits.env : {}) };
   for (const k of Object.keys(env)) if (k.startsWith("DRAH_") && k !== "DRAH_REVIEW_OUT") delete env[k]; // ce n'est pas un agent de l'équipe
   env.DRAH_REVIEWER = "1";
   return new Promise((resolve, reject) => {

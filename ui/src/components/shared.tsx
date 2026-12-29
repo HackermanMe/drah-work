@@ -67,6 +67,8 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
   const id = useId();
   return <div className="grid gap-1.5"><Label htmlFor={id}>{label}</Label>{children(id)}{hint && <p className="text-[12.5px] text-muted-foreground">{hint}</p>}</div>;
 }
+// Un même modèle existe chez plusieurs outils : une fois la liste refermée, on voit encore chez lequel.
+const withName = (o?: Option) => (o?.tool ? <>{o.label} <span className="text-muted-foreground">{o.tool}</span></> : undefined);
 // Radix interdit la valeur vide, utilisée ici pour « par défaut ».
 const NONE = "__none";
 export function Pick({ id, value, onChange, options, placeholder, disabled, label }: {
@@ -78,7 +80,7 @@ export function Pick({ id, value, onChange, options, placeholder, disabled, labe
   const row = (o: Option) => <SelectItem key={o.id} value={o.id || NONE} disabled={o.installed === false}>{o.label}{o.installed === false && tr(" (not installed)")}</SelectItem>;
   return (
     <Select value={value || (empty ? NONE : "")} onValueChange={(v) => onChange(v === NONE ? "" : v)} disabled={disabled}>
-      <SelectTrigger id={id} className="w-full" aria-label={label}><SelectValue placeholder={placeholder} /></SelectTrigger>
+      <SelectTrigger id={id} className="w-full" aria-label={label}><SelectValue placeholder={placeholder}>{groups.length > 1 ? withName(all.find((o) => o.id === value)) : undefined}</SelectValue></SelectTrigger>
       <SelectContent position="popper">
         {groups.length > 1 ? groups.map((g) => <SelectGroup key={g ?? ""}>{g && <SelectLabel>{g}</SelectLabel>}{all.filter((o) => o.group === g).map(row)}</SelectGroup>) : all.map(row)}
       </SelectContent>
@@ -86,27 +88,27 @@ export function Pick({ id, value, onChange, options, placeholder, disabled, labe
   );
 }
 // Certains agents donnent accès à cent modèles : au-delà d'une quinzaine, on cherche au lieu de faire défiler.
-function Search({ id, value, onChange, options, onOther }: { id?: string; value: string; onChange: (v: string) => void; options: Option[]; onOther: () => void }) {
+function Search({ id, label, value, onChange, options, onOther, onManage }: { id?: string; label?: string; value: string; onChange: (v: string) => void; options: Option[]; onOther?: () => void; onManage?: () => void }) {
   const [open, setOpen] = useState(false), groups = [...new Set(options.map((o) => o.group))], choose = (f: () => void) => { setOpen(false); f(); };
   return (
     <Popover open={open} onOpenChange={setOpen} modal>
-      <PopoverTrigger asChild><button id={id} type="button" role="combobox" aria-expanded={open} className="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-input px-3 text-left text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30 dark:hover:bg-input/50"><span className="truncate">{options.find((o) => o.id === value)?.label ?? value}</span><ChevronDown size={16} className="shrink-0 text-muted-foreground opacity-50" /></button></PopoverTrigger>
+      <PopoverTrigger asChild><button id={id} aria-label={label} type="button" role="combobox" aria-expanded={open} className="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-input px-3 text-left text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30 dark:hover:bg-input/50"><span className="truncate">{withName(options.find((o) => o.id === value)) ?? options.find((o) => o.id === value)?.label ?? value}</span><ChevronDown size={16} className="shrink-0 text-muted-foreground opacity-50" /></button></PopoverTrigger>
       <PopoverContent align="start" className="w-(--radix-popover-trigger-width) p-0">
         <Command><CommandInput placeholder={tr("Find a model")} /><CommandList className="max-h-72">
           <CommandEmpty>{tr("No model by that name.")}</CommandEmpty>
           {groups.map((g) => <CommandGroup key={g ?? ""} heading={g}>{options.filter((o) => o.group === g).map((o) => <CommandItem key={o.id} value={`${o.label} ${o.id} ${g ?? ""}`} onSelect={() => choose(() => onChange(o.id))}><span className="min-w-0 flex-1 truncate">{o.label}</span>{o.id === value && <Check />}</CommandItem>)}</CommandGroup>)}
-          <CommandGroup forceMount><CommandItem forceMount value={OTHER} onSelect={() => choose(onOther)}>{tr("Another model…")}</CommandItem></CommandGroup>
+          {(onOther || onManage) && <CommandGroup forceMount>{onOther && <CommandItem forceMount value={OTHER} onSelect={() => choose(onOther)}>{tr("Another model…")}</CommandItem>}{onManage && <CommandItem forceMount value={MANAGE} onSelect={() => choose(onManage)}>{tr("Models and tools…")}</CommandItem>}</CommandGroup>}
         </CommandList></Command>
       </PopoverContent>
     </Popover>
   );
 }
 // Un modèle de la liste donnée par l'outil, ou n'importe quel autre, écrit comme l'outil l'attend (GLM, une version précise…).
-const OTHER = "__other";
-export function ModelPick({ id, value, onChange, options }: { id?: string; value: string; onChange: (v: string) => void; options: Option[] }) {
-  const [typing, setTyping] = useState(false);
-  if (!typing && options.length > 15) return <Search id={id} value={value} onChange={onChange} options={options} onOther={() => setTyping(true)} />;
-  if (!typing) return <Pick id={id} value={value} onChange={(v) => (v === OTHER ? setTyping(true) : onChange(v))} options={[...options, { id: OTHER, label: tr("Another model…"), group: options.at(-1)?.group }]} />;
+const OTHER = "__other", MANAGE = "__manage";
+export function ModelPick({ id, value, onChange, options, only, onManage, label }: { id?: string; label?: string; value: string; onChange: (v: string) => void; options: Option[]; only?: boolean; onManage?: () => void }) { // only : rien d'autre que cette liste
+  const [typing, setTyping] = useState(false), last = options.at(-1)?.group;
+  if (!typing && options.length > 15) return <Search id={id} label={label} value={value} onChange={onChange} options={options} onOther={only ? undefined : () => setTyping(true)} onManage={onManage} />;
+  if (!typing) return <Pick id={id} label={label} value={value} onChange={(v) => (v === OTHER ? setTyping(true) : v === MANAGE ? onManage?.() : onChange(v))} options={[...options, ...(only ? [] : [{ id: OTHER, label: tr("Another model…"), group: last }]), ...(onManage ? [{ id: MANAGE, label: tr("Models and tools…"), group: last }] : [])]} />;
   return <Input id={id} autoFocus defaultValue={value} spellCheck={false} autoComplete="off" placeholder={tr("Its exact name, for example glm-5")} onBlur={(e) => { setTyping(false); onChange(e.target.value.trim()); }}
     onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setTyping(false); } }} />;
 }
@@ -114,7 +116,8 @@ export function ModelPick({ id, value, onChange, options }: { id?: string; value
 export const modelIn = (options: Option[], model: string) => options.find((o) => o.id === model) ?? options.find((o) => (o.id && o.full === model) || Object.values(o.ids ?? {}).includes(model));
 const LEVEL: Record<string, string> = { none: tr("No thinking"), minimal: tr("Minimal"), low: tr("Low"), medium: tr("Medium"), high: tr("High"), xhigh: tr("Very high"), max: tr("Max"), ultra: tr("Ultra") };
 // Les niveaux que ce modèle accepte, du plus rapide au plus poussé, sur une seule ligne. Automatique : son outil décide.
-function Effort({ levels, value, onChange, auto }: { levels: string[]; value: string; onChange: (v: string) => void; auto: boolean }) {
+export const levelName = (l: string) => (l ? LEVEL[l] ?? l : tr("Automatic"));
+export function Effort({ levels, level: value, setLevel: onChange, auto }: { levels: string[]; level: string; setLevel: (v: string) => void; auto: boolean }) {
   const at = levels.indexOf(value), id = useId();
   return (
     <div className="grid gap-1.5">
@@ -127,32 +130,36 @@ function Effort({ levels, value, onChange, auto }: { levels: string[]; value: st
     </div>
   );
 }
-// Un modèle, puis son effort : un modèle n'apparaît qu'une fois, même quand son outil lui donne un nom par niveau.
-export function ModelField({ label, hint, model, effort, options, onChange }: { label: string; hint?: ReactNode; model: string; effort: string; options: Option[]; onChange: (v: { model: string; effort: string }) => void }) {
+// Le modèle choisi dans une liste et ses niveaux : changer de modèle garde l'effort s'il l'accepte.
+export function useModel({ model, effort, options, onChange }: { model: string; effort: string; options: Option[]; onChange: (v: Start) => void }) {
   const now = modelIn(options, model), level = (now?.ids && Object.entries(now.ids).find(([, id]) => id === model)?.[0]) || effort;
-  const pick = (v: string) => { const o = options.find((x) => x.id === v); onChange({ model: o?.ids?.[level] ?? v, effort: !o?.ids && o?.efforts?.includes(level) ? level : "" }); };
+  return { value: now?.id ?? model, level, levels: now?.efforts ?? [], auto: !now?.ids,
+    pick: (v: string) => { const o = options.find((x) => x.id === v); onChange({ model: o?.ids?.[level] ?? v, effort: !o?.ids && o?.efforts?.includes(level) ? level : "" }); },
+    setLevel: (v: string) => onChange(now?.ids ? { model: now.ids[v], effort: "" } : { model, effort: v }) };
+}
+// Un modèle, puis son effort : un modèle n'apparaît qu'une fois, même quand son outil lui donne un nom par niveau.
+export function ModelField({ label, hint, model, effort, options, only, onManage, onChange }: { label: string; hint?: ReactNode; model: string; effort: string; options: Option[]; only?: boolean; onManage?: () => void; onChange: (v: { model: string; effort: string }) => void }) {
+  const m = useModel({ model, effort, options, onChange });
   return (
     <>
-      <Field label={label} hint={hint}>{(id) => <ModelPick id={id} value={now?.id ?? model} onChange={pick} options={options} />}</Field>
-      {!!now?.efforts?.length && <Effort levels={now.efforts} value={level} auto={!now.ids} onChange={(v) => onChange(now.ids ? { model: now.ids[v], effort: "" } : { model, effort: v })} />}
+      <Field label={label} hint={hint}>{(id) => <ModelPick id={id} value={m.value} onChange={m.pick} options={options} only={only} onManage={onManage} />}</Field>
+      {!!m.levels.length && <Effort {...m} />}
     </>
   );
 }
 // Réglage de départ d'un agent, selon son outil et ce que son métier demande : le moteur l'a déjà calculé.
 export const startOf = (hub: HubState | null, engine: string, job = ""): Start => hub?.starts[engine]?.[hub.jobLevels[job] ?? ""] ?? { model: "", effort: "" };
-// Les modèles de tous les outils installés : « antigravity:gemini-… ». Un modèle Claude s'écrit seul.
-export const everyModel = (hub: HubState | null, reviewing = false): Option[] => (hub?.engines ?? []).filter((e) => e.installed && (!reviewing || e.reviewer)).flatMap((e) => {
-  const own = (id: string) => (e.id === "claude" ? id : id ? `${e.id}:${id}` : e.id);
-  return (hub?.engineModels[e.id] ?? []).map((m) => ({ ...m, ...(m.ids ? { ids: Object.fromEntries(Object.entries(m.ids).map(([l, id]) => [l, own(id)])) } : {}), id: own(m.id), label: m.id || e.id === "claude" ? m.label : tr("{0}, default model", e.name), group: toolName(e) }));
-});
-// Qui tient un poste ici, écrit comme dans les réglages : le modèle choisi ou, si son outil n'est pas sur cet ordinateur, celui qui le remplace.
-export function postOf(hub: HubState | null, kind: "lead" | "review"): Start {
-  if (!hub) return { model: "", effort: "" };
-  const chosen = { model: hub.settings[`${kind}Model`], effort: hub.settings[`${kind}Effort`] }, engine = hub.roles[kind], of = chosen.model.split(":")[0];
-  if (engine === (hub.engines.some((e) => e.id === of) ? of : "claude")) return chosen;
-  const { model, effort } = hub.starts[engine]?.[kind === "lead" ? "strong" : ""] ?? { model: "", effort: "" };
-  return { model: model ? `${engine}:${model}` : engine, effort };
-}
+// Ce que l'utilisateur permet : tout, sauf s'il a choisi (Réglages, Modèles). Un nom qu'il a écrit lui-même n'est dans aucune liste.
+export const isOff = (hub: HubState | null, engine: string) => hub?.settings.allowed[engine]?.length === 0;
+export const offered = (hub: HubState | null, engine: string): Option[] => { const l = hub?.engineModels[engine] ?? [], only = hub?.settings.allowed[engine]; return only ? only.map((id) => l.find((m) => m.id === id) ?? { id, label: id }) : l; };
+// Un modèle écrit avec son outil : « antigravity:gemini-… ». Un modèle Claude s'écrit seul.
+export const withTool = (engine: string, id: string) => (engine === "claude" ? id : id ? `${engine}:${id}` : engine);
+export const splitTool = (hub: HubState | null, v: string): [string, string] => { const [e, ...m] = v.split(":"); return hub?.engines.some((x) => x.id === e) ? [e, m.join(":")] : ["claude", v]; };
+// Les modèles permis de tous les outils installés. all : même ceux qui ne le sont plus, pour nommer un choix passé.
+export const everyModel = (hub: HubState | null, reviewing = false, all = false): Option[] => (hub?.engines ?? []).filter((e) => e.installed && (!reviewing || e.reviewer)).flatMap((e) =>
+  (all ? hub?.engineModels[e.id] ?? [] : offered(hub, e.id)).map((m) => ({ ...m, ...(m.ids ? { ids: Object.fromEntries(Object.entries(m.ids).map(([l, id]) => [l, withTool(e.id, id)])) } : {}), id: withTool(e.id, m.id), label: m.id || e.id === "claude" ? m.label : tr("{0}, default model", e.name), group: toolName(e), ...(m.id ? { tool: e.name } : {}) })));
+// Qui tient un poste ici, écrit comme dans les réglages : le modèle choisi ou celui qui le remplace, si son outil n'est pas là ou n'est plus permis.
+export const postOf = (hub: HubState | null, kind: "lead" | "review"): Start => { const p = hub?.roles[kind]; return p ? { model: withTool(p.engine, p.model), effort: p.effort } : { model: "", effort: "" }; };
 export const toolName = (e: { name: string; label: string }) => (e.name === e.label ? e.name : tr("{0}, with {1}", e.name, e.label));
 
 export function Toggle({ label, hint, checked, onChange, disabled }: { label: string; hint?: ReactNode; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {

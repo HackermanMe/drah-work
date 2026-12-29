@@ -1,7 +1,7 @@
 // Réglages : toi, les agents, ton téléphone, les autres machines. Tout s'applique aussitôt.
 import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "cn";
-import { Bot, ChevronRight, Copy, Download, ExternalLink, Gauge, Lock, MonitorSmartphone, Power, Smartphone, UserRound, X } from "lucide-react";
+import { Bot, ChevronRight, Copy, Download, ExternalLink, Gauge, Layers, Lock, MonitorSmartphone, Power, Smartphone, UserRound, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -11,26 +11,27 @@ import { install, setNotify, useDesktop } from "@/lib/desktop";
 import { canWriteVoices, keepWriting, speechMode, writesVoices, type Mode } from "@/lib/speech";
 import { ago, displayName, projectLabel } from "@/lib/util";
 import { ui, useUi, type SettingsTab } from "@/lib/ui";
+import { Models } from "./Models";
 import { Character } from "./Character";
 import { Plans } from "./Engines";
-import { Choose, Code, confirmAction, contextOptions, copy, everyModel, Field, IconAction, modeHint, ModelField, Pick, postOf, run, toast, Toggle } from "./shared";
+import { Choose, Code, confirmAction, contextOptions, copy, Field, IconAction, modeHint, Pick, run, toast, Toggle } from "./shared";
 import { FETES } from "@/office/fetes";
 import { tr, trn, trx } from "@/lib/i18n";
 
 const IDLE = [{ id: "", label: tr("Never") }, ...[10, 30, 60, 120].map((n) => ({ id: String(n), label: n < 60 ? tr("After {0} minutes", n) : trn(n / 60, "After {0} hour", "After {0} hours") }))];
-const TABS: [SettingsTab, string, typeof Bot][] = [["you", tr("You and the screen"), UserRound], ["plans", tr("Plans"), Gauge], ["agents", tr("Agents"), Bot], ["phone", tr("Phone"), Smartphone], ["machines", tr("Other computers"), MonitorSmartphone]];
+const TABS: [SettingsTab, string, typeof Bot][] = [["you", tr("You and the screen"), UserRound], ["plans", tr("Plans"), Gauge], ["models", tr("Models"), Layers], ["agents", tr("Agents"), Bot], ["phone", tr("Phone"), Smartphone], ["machines", tr("Other computers"), MonitorSmartphone]];
 const Part = ({ title, children }: { title?: string; children: ReactNode }) => <section className="grid gap-5 not-first:border-t not-first:pt-5">{title && <h3 className="text-[15px] font-semibold">{title}</h3>}{children}</section>;
 const Line = ({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) => <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><div className="min-w-0 flex-1 basis-44"><p className="text-sm font-medium">{label}</p>{hint && <p className="text-[12.5px] text-pretty text-muted-foreground">{hint}</p>}</div>{children}</div>;
 
 export function Settings() {
   const open = useUi((u) => u.dialog === "settings"), tab = useUi((u) => u.tab);
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && ui.close()}>
+    <Dialog open={open} onOpenChange={(v) => !v && ui.back()}>
       <DialogContent className="h-[min(680px,92dvh)] gap-0 overflow-hidden p-0 sm:max-w-3xl">
         <Tabs orientation="vertical" value={tab} onValueChange={(v) => ui.tab(v as SettingsTab)} className="min-h-0 min-w-0 flex-1 gap-0 max-sm:flex-col">
           <div className="flex min-w-0 shrink-0 flex-col bg-muted/60 p-3 max-sm:pr-12 sm:w-52"><DialogTitle className="px-2 pt-1 pb-3 max-sm:hidden">{tr("Settings")}</DialogTitle><DialogDescription className="sr-only">{tr("Saved as soon as you change them")}</DialogDescription>
             <TabsList className="h-fit w-full bg-transparent p-0 [scrollbar-width:none] max-sm:fade-x max-sm:flex-row! max-sm:justify-start max-sm:overflow-x-auto max-sm:px-5 sm:items-stretch">{TABS.map(([id, label, Icon]) => <TabsTrigger key={id} value={id} ref={id === tab ? (e) => e?.scrollIntoView({ block: "nearest", inline: "center" }) : undefined} className="h-9 flex-none justify-start gap-2.5 rounded-lg px-2.5 data-[state=active]:bg-card max-sm:w-auto!"><Icon className="max-sm:hidden" />{label}</TabsTrigger>)}</TabsList></div>
-          {([["you", <You key="y" />], ["plans", <Plans key="s" />], ["agents", <Agents key="a" />], ["phone", <Phone key="p" />], ["machines", <Machines key="m" />]] as [SettingsTab, ReactNode][]).map(([id, view]) => <TabsContent key={id} value={id} className="relative grid min-h-0 auto-rows-max content-start gap-5 overflow-y-auto px-6 py-5">{view}</TabsContent>)}
+          {([["you", <You key="y" />], ["plans", <Plans key="s" />], ["models", <Models key="o" />], ["agents", <Agents key="a" />], ["phone", <Phone key="p" />], ["machines", <Machines key="m" />]] as [SettingsTab, ReactNode][]).map(([id, view]) => <TabsContent key={id} value={id} className="relative grid min-h-0 auto-rows-max content-start gap-5 overflow-y-auto px-6 py-5">{view}</TabsContent>)}
         </Tabs>
       </DialogContent>
     </Dialog>
@@ -65,16 +66,13 @@ function You() {
 
 function Agents() {
   const hub = useStore((s) => s.hub), s = hub?.settings, save = (p: Parameters<typeof actions.saveSettings>[0]) => run(actions.saveSettings(p)), def = (p: Partial<Saved["defaults"]>) => save({ defaults: p });
-  const lead = postOf(hub, "lead"), reviewer = postOf(hub, "review"), tools = hub?.engines.filter((e) => e.installed) ?? [], claude = tools.some((e) => e.id === "claude");
+  const claude = !!hub?.engines.some((e) => e.id === "claude" && e.installed);
   return (
     <>
       <Part>
         <Field label={tr("Put an idle agent to sleep")} hint={tr("Frees the computer's memory. It wakes up on its own at the next message.")}>{(id) => <Pick id={id} value={s?.idleMinutes ? String(s.idleMinutes) : ""} onChange={(v) => save({ idleMinutes: Number(v) || 0 })} options={IDLE} />}</Field>
-        <ModelField label={tr("The team lead's model")} hint={tr("Splitting work and following it up takes a good model. A team lead already in place keeps its own.")} model={lead.model} effort={lead.effort} onChange={(v) => save({ leadModel: v.model, leadEffort: v.effort })} options={everyModel(hub)} />
-        <ModelField label={tr("The reviewer's model")} hint={tr("A different model from your agents' catches other mistakes. It reads, it touches nothing.")} model={reviewer.model} effort={reviewer.effort} onChange={(v) => save({ reviewModel: v.model, reviewEffort: v.effort })} options={everyModel(hub, true)} />
       </Part>
       <Part title={tr("For the next agents")}>
-        {tools.map((e) => { const now = e.id === "claude" ? s!.defaults : s!.others[e.id]; return <ModelField key={e.id} label={tools.length > 1 ? tr("Model with {0}", e.name) : tr("Model")} model={now?.model ?? ""} effort={now?.effort ?? ""} onChange={(v) => (e.id === "claude" ? def(v) : save({ others: { [e.id]: v } }))} options={hub?.engineModels[e.id] ?? []} />; })}
         <Field label={tr("What they do without asking")} hint={modeHint(hub, s?.defaults.permissionMode, claude ? "claude" : hub?.usualEngine)}>{(id) => <Pick id={id} value={s?.defaults.permissionMode || ""} onChange={(permissionMode) => def({ permissionMode })} options={hub?.permissionModes || []} />}</Field>
         <details className="group"><summary className="flex w-fit list-none items-center gap-1 rounded text-[13.5px] font-medium text-muted-foreground hover:text-foreground"><ChevronRight size={15} className="transition-transform group-open:rotate-90" />{tr("Advanced")}</summary><div className="mt-4 grid gap-5">
           <Field label={tr("Compact their memory at")}>{(id) => <Pick id={id} value={s?.defaults.autocompact ? String(s.defaults.autocompact) : ""} onChange={(v) => def({ autocompact: Number(v) || 0 })} options={contextOptions(hub)} />}</Field>

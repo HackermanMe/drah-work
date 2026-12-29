@@ -109,7 +109,7 @@ export function pickOf(v) {
 
 // Une session sans les réglages de l'utilisateur garde quand même son fournisseur : sans lui, une clé ou un modèle d'ailleurs (GLM, Bedrock,
 // passerelle) ne marcherait que dans la moitié des sessions. Les variables passent par l'environnement : la ligne de commande se lit par tous.
-const PROVIDER = ["model", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh", "modelOverrides", "availableModels", "enforceAvailableModels", "deniedModels", "forceLoginMethod", "forceLoginOrgUUID"];
+const PROVIDER = ["model", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh", "modelOverrides", "availableModels", "enforceAvailableModels", "forceLoginMethod", "forceLoginOrgUUID"];
 export function claudeSetup() {
   let s = {};
   try { s = JSON.parse(fs.readFileSync(path.join(CLAUDE_DIR, "settings.json"), "utf8")); } catch { /* aucun réglage */ }
@@ -236,7 +236,7 @@ export function turnCommand(engine, { cwd, server, env, model, effort, compact, 
 
 // Commande du relecteur : lecture seule, sans les outils d'équipe ni les hooks.
 // system : quelques phrases à écrire, sans rien lire ; ces consignes remplacent alors celles de Claude Code, bien plus longues.
-export function reviewCommand({ engine, model, effort = "" }, { dirs = [], schema, system }) {
+export function reviewCommand({ engine, model, effort = "" }, { dirs = [], schema, system, limits = { settings: {}, env: {} } }) {
   const fake = process.env.DRAH_REVIEW_BIN, { acp } = engineOf(engine); // fake, pour les tests : faux relecteur
   if (acp) { const { cmd, pre, shell } = resolveBin(engine); return { engine, cmd, shell, args: [...pre, ...acp], acp: true }; }
   if (engine === "antigravity") {
@@ -248,7 +248,7 @@ export function reviewCommand({ engine, model, effort = "" }, { dirs = [], schem
   if (engine === "gemini") { const { cmd, pre, shell } = resolveBin("gemini"); return { engine: "gemini", cmd, shell, args: [...pre, "-o", "stream-json", "--skip-trust", "--approval-mode", "plan", ...(model ? ["-m", model] : []), ...(dirs.length ? ["--include-directories", dirs.join(",")] : [])] }; }
   if (engine === "codex") { const { cmd, pre, shell } = resolveBin("codex"); return { engine: "codex", cmd, shell, args: [...pre, "exec", "--json", "--ephemeral", "--skip-git-repo-check", "-c", 'sandbox_mode="read-only"', "-c", 'approval_policy="never"', ...(effort ? ["-c", `model_reasoning_effort=${JSON.stringify(effort)}`] : []), ...(model ? ["-m", model] : []), "-"] }; }
   const setup = claudeSetup();
-  const args = ["-p", "--output-format", "json", "--strict-mcp-config", "--setting-sources", "project,local", "--settings", JSON.stringify({ ...setup.settings, disableAllHooks: true }), "--no-session-persistence",
+  const args = ["-p", "--output-format", "json", "--strict-mcp-config", "--setting-sources", "project,local", "--settings", JSON.stringify({ ...setup.settings, ...limits.settings, disableAllHooks: true }), "--no-session-persistence",
     ...(system ? ["--tools", "", "--system-prompt", system, "--max-budget-usd", "0.2"] : ["--tools", "Read,Grep,Glob", "--json-schema", JSON.stringify(schema), "--max-budget-usd", "2"]), ...(model ? ["--model", model] : []), ...(effort ? ["--effort", effort] : []), ...(dirs.length ? ["--add-dir", ...dirs] : [])];
   const { cmd, pre, shell } = fake ? { cmd: process.execPath, pre: [fake] } : resolveBin("claude");
   return { engine: "claude", env: setup.env, cmd, shell, args: [...pre, ...args] };

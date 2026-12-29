@@ -13,10 +13,10 @@ import { EXTRA, HAIR, OUTFIT, SKIN, TONE } from "@/office/people";
 import { MOODS, thumbnail, type MoodId } from "@/office/rooms";
 import { sceneOf } from "@/office/scene";
 import { Body, Hues } from "./Character";
-import { EnginePicker } from "./Engines";
+import { EngineNote, EnginePicker } from "./Engines";
 import { AttachmentStrip, useAttachments } from "./Files";
 import { Stage } from "./Stage";
-import { Choose, confirmAction, contextOptions, everyModel, Field, IconAction, Key, modeHint, ModelField, modelIn, Pick, postOf, run, startOf, Toggle } from "./shared";
+import { Choose, confirmAction, contextOptions, everyModel, Field, IconAction, Key, modeHint, ModelField, modelIn, Pick, postOf, run, splitTool, startOf, Toggle, withTool } from "./shared";
 import { jobOf, JOBS } from "@/lib/jobs";
 import { tr, trn } from "@/lib/i18n";
 
@@ -127,7 +127,7 @@ function Launch() {
   const hub = useStore((s) => s.hub), project = useStore((s) => s.project), started = useStore((s) => s.talk.list.length > 0), here = crewOf(hub, project).filter((a) => !a.lead).length;
   const [cwd, setCwd] = useState(() => getUi().folder), [engine, setEngine] = useState(() => hub?.usualEngine ?? "claude"), [busy, setBusy] = useState(false), [o, setO] = useState<AgentOptions>(() => ({ ...hub?.settings.defaults, budget: 0, role: "", instructions: "", teams: false, look: "", color: "" }));
   const [chosen, setChosen] = useState<Start | null>(null), [asking, setAsking] = useState(false), [why, setWhy] = useState(""); // modèle choisi à la main ; l'outil dit-il ce qu'il propose, ou pourquoi il ne peut pas
-  const put = (p: AgentOptions) => setO((x) => ({ ...x, ...p })), claude = engine === "claude", tool = hub?.engines.find((e) => e.id === engine), ready = !!tool?.installed, job = jobOf(o.job), begin = chosen ?? startOf(hub, engine, job?.id), owner = hub?.agents.find((a) => !a.remote && (a.hosted || a.status !== "offline") && samePath(a.cwd, cwd)), name = owner ? `${owner.copyOf?.name ?? owner.name}-${job?.id || 2}` : nameOf(cwd), ok = whole(cwd), acp = ready && !!tool?.acp, [proof, setProof] = useState({ cmd: "", on: true }), alone = !owner;
+  const put = (p: AgentOptions) => setO((x) => ({ ...x, ...p })), claude = engine === "claude", tool = hub?.engines.find((e) => e.id === engine), ready = !!tool?.installed, some = !!hub?.engines.some((e) => e.installed), job = jobOf(o.job), begin = chosen ?? startOf(hub, engine, job?.id), owner = hub?.agents.find((a) => !a.remote && (a.hosted || a.status !== "offline") && samePath(a.cwd, cwd)), name = owner ? `${owner.copyOf?.name ?? owner.name}-${job?.id || 2}` : nameOf(cwd), ok = whole(cwd), acp = ready && !!tool?.acp, [proof, setProof] = useState({ cmd: "", on: true }), alone = !owner;
   useEffect(() => { // la commande de ses tests, d'après ce que le dossier déclare lui-même
     let on = true;
     const got = (cmd: string) => { if (on) setProof((p) => ({ ...p, cmd })); }, t = setTimeout(() => (ok && alone ? actions.inside(cwd.trim()).then((r) => got(r.verify), () => got("")) : got("")), 250);
@@ -160,9 +160,10 @@ function Launch() {
           <FolderPick cwd={cwd} onChange={setCwd} />
           {owner && <p className="arrive flex items-start gap-2 rounded-xl bg-mine px-3.5 py-2.5 text-[13.5px] text-pretty"><Copy size={15} className="mt-0.5 shrink-0" />{tr("{0} already works in this folder. This agent gets its own git copy: neither gets in the other's way, and its finished work comes back here.", displayName(owner.name))}</p>}
           {ok && name && <div className="arrive flex items-end gap-4 overflow-hidden rounded-xl bg-muted pr-3 pl-4"><Body name={name} hue={o.color ? Number(o.color) : autoHue(name)} look={o.look} loop="salut" scale={2.5} className="-mb-0.5" /><div className="min-w-0 flex-1 self-center py-3"><p className="truncate text-[15px] font-semibold">{o.label || name}</p><p className="text-[13px] text-muted-foreground">{tr("Ready to move in")}</p></div><IconAction label={tr("Another character")} variant="outline" className="mb-3 self-center" onClick={() => put({ look: writeLook({ skin: Math.floor(Math.random() * SKIN.length), tone: Math.floor(Math.random() * TONE.length), hair: any(HAIR), extra: any(EXTRA), outfit: any(OUTFIT) }) })}><Dices /></IconAction></div>}
-          <div className="grid gap-1.5"><p className="text-sm font-medium">{tr("It works with")}</p><EnginePicker value={engine} why={why} onChange={(v) => { setEngine(v); setChosen(null); }} /></div>
+          {!some && <div className="grid gap-1.5"><p className="text-sm font-medium">{tr("It works with")}</p><EnginePicker value={engine} why={why} onChange={(v) => { setEngine(v); setChosen(null); }} /></div>}
           <Field label={tr("Job")} hint={job && (job.id === "architect" ? tr("On a shared task, it writes the contract before the work is split.") : job.id === "tests" ? tr("On a shared task, it checks the whole at the end and says whether it's good.") : job.role)}>{(id) => <Pick id={id} value={o.job ?? ""} onChange={(v) => { const j = jobOf(v); put({ job: v, role: j?.role ?? "", instructions: j?.instructions ?? "" }); setChosen(null); }} options={[{ id: "", label: tr("Guessed from the folder") }, ...JOBS]} />}</Field>
-          {ready && <ModelField label={tr("Model")} hint={asking ? tr("Asking {0} what it offers…", tool!.label) : undefined} model={begin.model} effort={begin.effort} onChange={setChosen} options={hub?.engineModels[engine] ?? []} />}
+          {ready && <><ModelField label={tr("Model")} hint={asking ? tr("Asking {0} what it offers…", tool!.label) : !chosen && !job ? tr("Your starting model.") : undefined} model={withTool(engine, begin.model)} effort={begin.effort} options={everyModel(hub)} only={!!hub?.settings.allowed.claude || !hub?.engines.some((e) => e.id === "claude" && e.installed)} onManage={() => ui.open("settings", "models", cwd.trim())}
+            onChange={(v) => { const [to, model] = splitTool(hub, v.model); setEngine(to); setChosen({ model, effort: v.effort }); }} /><EngineNote id={engine} why={why} /></>}
           <Field label={tr("What it does without asking")} hint={modeHint(hub, o.permissionMode, engine)}>{(id) => <Pick id={id} value={o.permissionMode || ""} onChange={(permissionMode) => put({ permissionMode })} options={hub?.permissionModes || []} />}</Field>
           {proof.cmd && <Toggle label={tr("Check its work with {0}", proof.cmd)} checked={proof.on} onChange={(on) => setProof((p) => ({ ...p, on }))} hint={tr("This command runs in its folder when it says it has finished. If it fails, the task stays open and the agent gets the error.")} />}
           <details className="group"><summary className="flex w-fit list-none items-center gap-1 rounded text-[13.5px] font-medium text-muted-foreground hover:text-foreground"><ChevronRight size={15} className="transition-transform group-open:rotate-90" />{tr("Advanced")}</summary>
@@ -184,7 +185,7 @@ function Launch() {
 
 function Problem() {
   const hub = useStore((s) => s.hub), crew = useCrew(), [text, setText] = useState(""), [busy, setBusy] = useState(false), at = useAttachments();
-  const lead = crew.find((a) => a.lead), model = lead?.model || postOf(hub, "lead").model, label = lead?.engine && lead.engine !== "claude" ? engineName(lead.engine) : modelIn(everyModel(hub), model)?.label || model, alone = !crew.some((a) => !a.lead);
+  const lead = crew.find((a) => a.lead), model = lead?.model || postOf(hub, "lead").model, label = lead?.engine && lead.engine !== "claude" ? engineName(lead.engine) : modelIn(everyModel(hub, false, true), model)?.label || model, alone = !crew.some((a) => !a.lead);
   const submit = async () => {
     if (!text.trim() || busy || at.uploading) return;
     setBusy(true);
