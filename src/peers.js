@@ -36,11 +36,12 @@ export function machine() {
 
 // ---------- Appairage ----------
 
-// drah2 : échanges chiffrés. Un code drah1, créé par une version d'avant, continue de marcher, seulement signé.
+// drah2 : échanges chiffrés, toujours. Les codes drah1 et bridge1 des versions d'avant ne l'étaient pas : ni eux ni leurs liaisons ne servent plus.
 const encode = (o) => `drah2.${Buffer.from(JSON.stringify(o)).toString("base64url")}`;
 const decode = (code) => {
-  const m = /^(drah2|drah1|bridge1)\.([A-Za-z0-9_-]+)$/.exec(String(code).trim());
-  try { return { ...JSON.parse(Buffer.from(m[2], "base64url").toString("utf8")), sealed: m[1] === "drah2" }; } catch { throw new Error(tr("Invalid pairing code.")); }
+  const text = String(code).trim();
+  if (/^(drah1|bridge1)\./.test(text)) throw new Error(tr("This code comes from an older version that doesn't encrypt. Update Drah Work on the other computer and ask for a new code."));
+  try { return JSON.parse(Buffer.from(/^drah2\.([A-Za-z0-9_-]+)$/.exec(text)[1], "base64url").toString("utf8")); } catch { throw new Error(tr("Invalid pairing code.")); }
 };
 
 // Adresses de cet ordinateur, la plus probable d'abord : le réseau de la maison ou du bureau, puis Tailscale et les VPN. Les cartes des machines virtuelles ne mènent nulle part.
@@ -68,7 +69,7 @@ export function join(code) {
   if (c.peers.some((x) => x.secret === d.s)) throw new Error(tr("This code is already used on this machine."));
   const projects = d.p.map((p) => store.slug(p));
   for (const p of projects) if (!store.projects()[p]) store.createProject(p);
-  const rec = { role: "guest", url: d.u.replace(/\/+$/, ""), secret: d.s, sealed: d.sealed, projects, id: null, name: store.slug(d.m || "hote"), created: new Date().toISOString() };
+  const rec = { role: "guest", url: d.u.replace(/\/+$/, ""), secret: d.s, sealed: true, projects, id: null, name: store.slug(d.m || "hote"), created: new Date().toISOString() };
   c.peers.push(rec);
   saveConfig(c);
   return rec;
@@ -90,12 +91,10 @@ const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(Strin
 // AES-256-GCM, avec une clé tirée du secret : lisible seulement par les deux machines, même sur un réseau partagé.
 const keyOf = (rec) => Buffer.from(crypto.hkdfSync("sha256", rec.secret, "", "drah-link", 32));
 function seal(rec, text) {
-  if (!rec.sealed) return text;
   const iv = crypto.randomBytes(12), c = crypto.createCipheriv("aes-256-gcm", keyOf(rec), iv);
   return Buffer.concat([iv, c.update(text, "utf8"), c.final(), c.getAuthTag()]).toString("base64");
 }
 function unseal(rec, text) {
-  if (!rec.sealed) return text;
   const b = Buffer.from(text, "base64"), d = crypto.createDecipheriv("aes-256-gcm", keyOf(rec), b.subarray(0, 12));
   d.setAuthTag(b.subarray(-16));
   return Buffer.concat([d.update(b.subarray(12, -16)), d.final()]).toString("utf8");
@@ -225,8 +224,9 @@ function ingest(peer, projects, ev) {
 // ---------- Côté hôte : le port ouvert ----------
 
 const live = new Map(); // secret → { ok, at, error }
+const clear = () => tr("link from an older version, not encrypted: remove it and make a new code");
 export const status = () => config().peers.map((p) => { const l = live.get(p.secret), late = p.role === "host" && l && Date.now() - l.at > 30_000; // l'invité vient à nous : sans nouvelles de lui, il est éteint ou hors réseau
-  return { id: p.secret.slice(0, 8), name: p.name, role: p.role, projects: p.projects, url: p.url || null, ...l, ...(late ? { ok: false } : {}), ...(p.role === "host" && down ? { ok: false, error: down } : {}) }; });
+  return { id: p.secret.slice(0, 8), name: p.name, role: p.role, projects: p.projects, url: p.url || null, sealed: !!p.sealed, ...l, ...(late ? { ok: false } : {}), ...(p.role === "host" && down ? { ok: false, error: down } : {}), ...(p.sealed ? {} : { ok: false, error: clear() }) }; });
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -247,6 +247,7 @@ async function handle(req, res) {
   const c = config();
   const rec = c.peers.find((p) => p.role === "host" && same(sign(p.secret, ts, raw), sig));
   if (!rec) return deny(401, "signature");
+  if (!rec.sealed) return deny(403, clear());
   const body = JSON.parse(unseal(rec, raw));
   if (!body.machine?.id) return deny(400, "machine");
   if (rec.id && rec.id !== body.machine.id) return deny(403, tr("this code belongs to another machine"));
@@ -299,7 +300,7 @@ async function exchange(rec) {
 
 function tick() {
   try { ensureServer(); } catch (e) { console.log(new Date().toISOString(), "[relay]", e.message); }
-  for (const rec of config().peers.filter((p) => p.role === "guest")) {
+  for (const rec of config().peers.filter((p) => p.role === "guest" && p.sealed)) {
     if (busy.has(rec.secret)) continue;
     busy.add(rec.secret);
     exchange(rec)

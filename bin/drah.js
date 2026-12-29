@@ -280,7 +280,7 @@ switch (cmd) {
       if (c.listen) console.log(tr("Listening on {0}:{1}", c.listen.host, c.listen.port));
       for (const p of c.peers) {
         const l = live.find((x) => x.name === p.name && x.role === p.role);
-        const st = !l?.at ? tr("never synced") : l.ok ? tr("synced {0} s ago", Math.round((Date.now() - l.at) / 1000)) : tr("error: {0}", l.error);
+        const st = l?.error ? tr("error: {0}", l.error) : l?.at ? tr("synced {0} s ago, encrypted", Math.round((Date.now() - l.at) / 1000)) : tr("never synced");
         console.log(`  ${p.role === "host" ? "⇠" : "⇢"} ${(p.name || tr("(waiting for the guest)")).padEnd(24)} ${p.projects.join(", ").padEnd(16)} ${st}`);
       }
     }

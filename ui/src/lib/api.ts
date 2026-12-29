@@ -59,7 +59,7 @@ export interface AgentOptions { model?: string; permissionMode?: string; effort?
 export interface ProjectInfo { label: string; color: string; icon: string; instructions: string; review?: "auto" | ""; mood: string; votes: "auto" | "advice" | "off"; branches?: boolean }
 export interface Me { label: string; look: string; color: string }
 export interface Settings { defaults: Required<Pick<AgentOptions, "model" | "permissionMode" | "effort" | "autocompact" | "light">>; leadModel: string; leadEffort: string; reviewModel: string; reviewEffort: string; language: string; idleMinutes: number; awayOnly: boolean; relay: boolean; me: Me; others: Record<string, Start>; tools: Required<Tool>[] }
-export interface Peer { id: string; name: string | null; role: string; projects: string[]; url: string | null; ok?: boolean; at?: number; error?: string }
+export interface Peer { id: string; name: string | null; role: string; projects: string[]; url: string | null; sealed: boolean; ok?: boolean; at?: number; error?: string }
 export interface Folder { path: string; name: string; parent: string; known: boolean }
 export interface Inside { path: string; up: string | null; folders: Folder[]; disks: string[]; verify: string } // un dossier ouvert, ce qu'il contient, et la commande qui y vérifierait un travail
 export interface HubState {

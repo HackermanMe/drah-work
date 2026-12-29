@@ -117,7 +117,7 @@ try {
   assert.ok(clear.test(JSON.stringify({ project: "shop" })) && !clear.test("x9ShOpQ+/shop/a=="), "le contrôle voit un texte en clair, pas le hasard");
   assert.deepEqual(heard.map((x) => x.match(clear)?.[0]).filter(Boolean), [], "échanges chiffrés");
 
-  // Depuis l'interface : inviter, rejoindre, retirer. Un code fait par une version d'avant marche encore.
+  // Depuis l'interface : inviter, rejoindre, retirer. Un code ou une liaison d'une version d'avant, non chiffrés, sont refusés.
   const api = async (e, route, body) => { const r = await fetch(`http://127.0.0.1:${e.DRAH_PORT}${route}`, { method: body ? "POST" : "GET", headers: { "content-type": "application/json", "x-bridge-token": fs.readFileSync(path.join(e.DRAH_DIR, "token"), "utf8").trim() }, body: body && JSON.stringify(body) }); return { status: r.status, ...(await r.json()) }; };
   run(A, `store.createProject("Appli mobile");`);
   assert.equal((await api(A, "/api/peers", { action: "offer", project: "appli-mobile", address: "" })).status, 400);
@@ -129,11 +129,27 @@ try {
   delete conf.peers.at(-1).sealed;
   fs.writeFileSync(file, JSON.stringify(conf));
   const old = `drah1.${Buffer.from(JSON.stringify({ ...made, u: `http://127.0.0.1:${PEER_PORT}` })).toString("base64url")}`;
-  assert.deepEqual((await api(B, "/api/peers", { action: "join", code: old })).projects, ["appli-mobile"]);
+  const no = await api(B, "/api/peers", { action: "join", code: old });
+  assert.equal(no.status, 400); assert.match(no.error, /nouveau code/);
   assert.equal((await api(B, "/api/peers", { action: "join", code: "n'importe quoi" })).status, 400);
-  await until("ancien code accepté", () => run(A, `return JSON.parse((await import("node:fs")).readFileSync(${JSON.stringify(file)}, "utf8")).peers.at(-1).name;`) === "portable");
+  // Bien signé mais en clair : refusé, par une ancienne liaison comme par une liaison chiffrée.
+  const plain = async (secret) => { const ts = String(Date.now()), body = JSON.stringify({ machine: { id: conf.peers[0].id, name: "portable" }, events: { msgs: [{ rid: 987654, project: "shop", from: "front", to: ["back"], type: "info", text: "en clair" }] } });
+    const r = await fetch(`http://127.0.0.1:${PEER_PORT}/peer/sync`, { method: "POST", body, headers: { "x-bridge-ts": ts, "x-bridge-sig": crypto.createHmac("sha256", secret).update(`${ts}.${body}`).digest("base64url") } }); return [r.status, await r.text()]; };
+  const [stale, why] = await plain(made.s);
+  assert.equal(stale, 403); assert.match(why, /non chiffrée/);
+  assert.equal((await plain(conf.peers[0].secret))[0], 400, "liaison chiffrée : rien n'entre en clair");
+  assert.ok(!run(A, `return store.allMessages().some((m) => m.text === "en clair");`));
+  // L'invité d'une ancienne liaison n'envoie plus rien.
+  let calls = 0; const trap = http.createServer((q, r) => { calls++; r.end(); }); await new Promise((r) => trap.listen(0, "127.0.0.1", r));
+  const mineFile = path.join(B.DRAH_DIR, "peers.json"), kept = fs.readFileSync(mineFile, "utf8"), more = JSON.parse(kept);
+  more.peers.push({ role: "guest", url: `http://127.0.0.1:${trap.address().port}`, secret: "ancien-secret", projects: ["shop"], id: null, name: "vieux" });
+  fs.writeFileSync(mineFile, JSON.stringify(more));
+  await new Promise((r) => setTimeout(r, 1500));
+  const stopped = Object.values(await api(B, "/api/peers")).find((p) => p?.name === "vieux");
+  assert.deepEqual([calls, stopped.ok, stopped.sealed], [0, false, false]); assert.match(stopped.error, /non chiffrée/);
+  fs.writeFileSync(mineFile, kept); trap.close();
   const linked = Object.values(await api(A, "/api/peers")).filter((p) => p?.projects);
-  assert.deepEqual(linked.map((p) => [p.role, p.projects[0], p.ok]), [["host", "shop", true], ["host", "appli-mobile", true]]);
+  assert.deepEqual(linked.map((p) => [p.role, p.projects[0], p.ok]), [["host", "shop", true], ["host", "appli-mobile", false]]);
   assert.equal((await api(A, "/api/peers", { action: "remove", id: linked[1].id })).status, 200);
   assert.equal(Object.values(await api(A, "/api/peers")).filter((p) => p?.projects).length, 1);
 

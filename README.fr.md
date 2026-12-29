@@ -186,7 +186,7 @@ Deux personnes peuvent partager un étage : agents, messages, fichiers, tâches,
 
 Réglages → Autres machines : l'un crée un code d'invitation, l'autre le colle. Les deux doivent pouvoir se joindre : même réseau local, VPN ou Tailscale. Dans un terminal, c'est `drah link offer` et `drah link join`.
 
-Chacun garde ses agents, ses abonnements et son code. Les échanges sont chiffrés et signés avec le secret du code : envoie-le en privé. Une liaison faite avec une ancienne version reste seulement signée ; refais un code pour la chiffrer.
+Chacun garde ses agents, ses abonnements et son code. Tous les échanges sont chiffrés (AES-256-GCM) et signés avec le secret du code, même sur ton réseau local : envoie-le en privé. Les liaisons faites avec une ancienne version, qui ne chiffrait pas, sont refusées : refais un code.
 
 ## Sécurité et données
 

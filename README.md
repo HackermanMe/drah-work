@@ -186,7 +186,7 @@ Two people can share a floor: agents, messages, files, tasks, contracts and vote
 
 Settings → Other computers: one creates an invitation code, the other pastes it. Both must reach each other: same local network, VPN or Tailscale. In a terminal, it's `drah link offer` and `drah link join`.
 
-Everyone keeps their own agents, plans and code. What goes through is encrypted and signed with the code's secret: send the code privately. A link made with an older version stays signed only; make a new code to encrypt it.
+Everyone keeps their own agents, plans and code. Everything that goes through is encrypted (AES-256-GCM) and signed with the code's secret, even on your home network: send the code privately. Links made with an older version, which didn't encrypt, are refused: make a new code.
 
 ## Security and data
 

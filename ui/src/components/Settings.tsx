@@ -1,7 +1,7 @@
 // Réglages : toi, les agents, ton téléphone, les autres machines. Tout s'applique aussitôt.
 import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "cn";
-import { Bot, ChevronRight, Copy, Download, ExternalLink, Gauge, MonitorSmartphone, Power, Smartphone, UserRound, X } from "lucide-react";
+import { Bot, ChevronRight, Copy, Download, ExternalLink, Gauge, Lock, MonitorSmartphone, Power, Smartphone, UserRound, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -158,7 +158,7 @@ function Machines() {
   return (
     <>
       <Part><p className="text-pretty">{trx("This computer is called {0}. Connect another one to share a floor: chat, tasks and contracts. Each agent works on its own computer.", <strong className="font-semibold">{hub?.machine}</strong>)}</p>
-        {!!hub?.peers.length && <ul className="divide-y rounded-xl ring-1 ring-border">{hub.peers.map((p, i) => <li key={i} className="flex items-center gap-3 px-3.5 py-2.5"><span className={cn("size-2 shrink-0 rounded-full", p.ok ? "bg-ok" : p.name ? "bg-destructive" : "bg-idle")} /><div className="min-w-0 flex-1"><p className="truncate font-medium">{p.name || tr("Invitation pending")}</p><p className="truncate text-[12.5px] text-muted-foreground">{p.projects.join(", ")}{p.error ? `, ${p.error}` : p.at ? tr(", seen {0}", ago(p.at)) : ""}</p></div><span className="text-[12.5px] text-muted-foreground">{p.ok ? tr("connected") : p.name ? tr("unreachable") : ""}</span><IconAction label={tr("Remove this link")} onClick={() => drop(p)}><X /></IconAction></li>)}</ul>}</Part>
+        {!!hub?.peers.length && <ul className="divide-y rounded-xl ring-1 ring-border">{hub.peers.map((p, i) => <li key={i} className="flex items-center gap-3 px-3.5 py-2.5"><span className={cn("size-2 shrink-0 rounded-full", p.ok ? "bg-ok" : p.name ? "bg-destructive" : "bg-idle")} /><div className="min-w-0 flex-1"><p className="truncate font-medium">{p.name || tr("Invitation pending")}</p><p className={cn("text-[12.5px] text-muted-foreground", p.sealed ? "truncate" : "text-pretty")}>{p.projects.join(", ")}{p.error ? `, ${p.error}` : p.at ? tr(", seen {0}", ago(p.at)) : ""}</p></div><span className="flex shrink-0 items-center gap-1.5 text-[12.5px] text-muted-foreground">{!p.sealed ? tr("stopped") : p.ok ? <><Lock className="size-3.5 text-ok" />{tr("connected, encrypted")}</> : p.name ? tr("unreachable") : ""}</span><IconAction label={tr("Remove this link")} onClick={() => drop(p)}><X /></IconAction></li>)}</ul>}</Part>
       <Part title={tr("Invite a computer")}><Invite /></Part>
       <Part title={tr("Join a computer")}><Join /></Part>
     </>

@@ -54,7 +54,7 @@ export default {
   "No links. “drah link offer <project>” on one machine, then “drah link join <code>” on the other.": "Aucun lien. « drah link offer <projet> » sur une machine, puis « drah link join <code> » sur l'autre.",
   "Listening on {0}:{1}": "Écoute sur {0}:{1}",
   "never synced": "jamais synchronisé",
-  "synced {0} s ago": "synchronisé il y a {0} s",
+  "synced {0} s ago, encrypted": "synchronisé il y a {0} s, chiffré",
   "error: {0}": "erreur : {0}",
   "(waiting for the guest)": "(en attente de l'invité)",
   "Usage: drah delete-project <project> (see “drah agents”)": "Usage : drah delete-project <projet> (voir « drah agents »)",
@@ -168,6 +168,8 @@ export default {
   // peers.js
   "port {0} is already used by another program": "le port {0} est déjà pris par un autre programme",
   "Invalid pairing code.": "Code d'appairage invalide.",
+  "This code comes from an older version that doesn't encrypt. Update Drah Work on the other computer and ask for a new code.": "Ce code vient d'une ancienne version qui ne chiffre pas. Mets Drah Work à jour sur l'autre ordinateur et demande un nouveau code.",
+  "link from an older version, not encrypted: remove it and make a new code": "liaison d'une ancienne version, non chiffrée : retire-la et refais un code",
   "Incomplete pairing code.": "Code d'appairage incomplet.",
   "This code is already used on this machine.": "Ce code est déjà utilisé sur cette machine.",
   "{0}\n\n({1} attached file(s) stayed on the machine {2})": "{0}\n\n({1} fichier(s) joint(s) restés sur la machine {2})",
