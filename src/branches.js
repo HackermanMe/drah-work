@@ -27,11 +27,12 @@ function family(t, all) {
 
 // Pose ces changements l'un après l'autre sur un commit : { steps: [{ id, tree, message }], tree }, ou { clash } si l'un repose sur des lignes qui n'y sont pas.
 // whole : ce qui n'est pas encore commité et dont il a besoin vient alors juste avant, dans un commit à part.
+export const startOf = (t) => (t.with?.length && t.own) || t.base; // une tâche à plusieurs : le pilote ne compte que ce qu'il y a fait lui-même
 function chain(top, onto, list, whole = false) {
   const steps = [];
   let tree = treeOf(top, onto);
   for (const x of list) {
-    const from = (x.with?.length && x.own) || x.base, to = x.end.sub ? graft(top, from.tree, x.end.tree, x.end.sub) : x.end.tree, apply = () => to && merge(top, from.tree, tree, to);
+    const from = startOf(x), to = x.end.sub ? graft(top, from.tree, x.end.tree, x.end.sub) : x.end.tree, apply = () => to && merge(top, from.tree, tree, to);
     let m = apply();
     if (m?.clash.length && whole && from.head) {
       const w = merge(top, from.head, tree, from.tree);

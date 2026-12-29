@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { DIR as HOME, isCopy } from "./home.js";
 
 const DIR = path.join(HOME, "snapshots");
-const OBJECTS = path.join(DIR, "objects");
+export const OBJECTS = path.join(DIR, "objects");
 const EMPTY = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"; // arbre vide de git : dépôt sans aucun commit
 // Secrets : jamais copiés ni montrés à un relecteur, même s'ils ne sont pas ignorés par git.
 export const SECRETS = [".env", ".env.local", ".env.*.local", "*.pem", "*.key", "id_rsa", "id_ed25519",

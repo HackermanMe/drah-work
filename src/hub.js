@@ -24,6 +24,7 @@ import { detectVerify } from "./detect.js";
 import * as presence from "./presence.js";
 import { fileHeaders } from "./files.js";
 import { watch, changes } from "./watch.js";
+import { plan } from "./lines.js";
 import { PORT, HUB_URL, TOKEN, VERSION, codeMark } from "./client.js";
 import { CLAUDE_JSON } from "./home.js";
 import { lang, reread, tr } from "./i18n.js";
@@ -303,7 +304,8 @@ async function handle(req, res) {
       return json(res, 200, store.allMessages().filter((m) => (m.project || null) === proj(q("project")) && m.id < before).slice(-limit));
     }
     if (p === "/api/tasks") return json(res, 200, store.tasks(proj(q("project"))));
-    if (p === "/api/diff") return json(res, 200, await review.taskDiff(proj(q("project")), q("id")));
+    if (p === "/api/branches") return json(res, 200, await plan(proj(q("project"))));
+    if (p === "/api/diff") return json(res, 200, await review.taskDiff(proj(q("project")), q("id"), q("own") === "1"));
     if (p === "/api/notes") return json(res, 200, store.noteList(proj(q("project"))).map((n) => ({ ...n, content: store.noteGet(proj(q("project")), n.key) })));
     if (p === "/api/notes/diff") return json(res, 200, store.noteDiff(proj(q("project")), q("key"), q("from")));
     if (p === "/api/decisions") return json(res, 200, votes.decisions(proj(q("project"))));

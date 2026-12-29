@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 
 const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "drah-branches-"))), at = (...p) => path.join(tmp, ...p);
 Object.assign(process.env, { DRAH_DIR: at("data"), DRAH_LANG: "en", DRAH_NO_SCOPE: "1", DRAH_NO_TELEGRAM: "1", DRAH_NO_DAEMON: "1", DRAH_PORT: String(20000 + (process.pid % 20000)), CLAUDE_CONFIG_DIR: at("claude") });
-const store = await import("../src/store.js"), copies = await import("../src/copies.js"), branches = await import("../src/branches.js");
+const store = await import("../src/store.js"), copies = await import("../src/copies.js"), branches = await import("../src/branches.js"), { plan } = await import("../src/lines.js");
 const git = (cwd, ...a) => execFileSync("git", a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(), lines = (...l) => `${l.join("\n")}\n`;
 const write = (d, f, s) => { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), s); };
 const repo = (name, files) => {
@@ -73,12 +73,20 @@ assert.deepEqual([see("s", t2).branch.name, files(site, b2), git(site, "show", `
 // ---- Commiter sur sa branche : un commit, le dossier ne bouge pas, la branche de la tâche s'efface
 const dossier = () => fs.readdirSync(site, { recursive: true }).filter((f) => !/^\.git($|[\\/])/.test(f) && fs.statSync(path.join(site, f)).isFile()).sort().map((f) => [f, fs.readFileSync(path.join(site, f), "utf8")]), avant = dossier();
 assert.throws(() => branches.land("s", t3), /page\.txt/, "elle repose sur la première, qui n'y est pas encore");
+// Le plan : ce qui reste à commiter, sans la tâche qui n'a rien changé, et rien ne bouge chez lui
+const intact = mine(site), vu = await plan("s");
+assert.deepEqual([vu.left, vu.repos.map((r) => [r.top, r.name, r.branch, r.dirty > 0, r.log.map((l) => l.title)]), vu.homes], [[rien, t1, t2, t3, t4, t5], [[path.resolve(site), "site", "main", true, ["départ"]]], { api: path.resolve(site), web: path.resolve(site) }]);
+assert.deepEqual(mine(site), intact);
 const fait = branches.land("s", t1);
 assert.deepEqual([fait, git(site, "log", "-1", "--format=%s"), git(site, "branch", "--list", b1), see("s", t1).landed, see("s", t1).branch], [{ branch: "main", commits: 1 }, "Bas de page : numéros", "", "main", null]);
 assert.deepEqual(dossier(), avant);
 assert.deepEqual([git(site, "diff", "--cached", "--name-only"), git(site, "diff", "--name-only")], ["prepare.txt", "page.txt\nprix.txt"], "ce qui était préparé le reste ; le reste du travail attend son tour");
 assert.deepEqual(branches.land("s", t3), { branch: "main", commits: 1 });
 assert.deepEqual([git(site, "diff", "--name-only"), git(site, "show", "main:page.txt").split("\n").at(-1), branches.land("s", t3).commits], ["prix.txt", "ligne 20, page 1 sur 2", 0], "déjà commitée : rien de plus");
+assert.deepEqual([(await plan("s")).left, (await plan("s")).repos[0].log.map((l) => l.task)], [[rien, t2, t4, t5], [t3, t1, undefined]], "les commits retrouvent leur tâche");
+// Commitée à la main, puis le même fichier retouché : elle n'est plus à commiter
+git(site, "add", "a.txt"); git(site, "commit", "-qm", "à la main"); assert.deepEqual((await plan("s")).left, [rien, t2, t5]);
+write(site, "a.txt", "a\nla suite\n"); assert.deepEqual((await plan("s")).left, [rien, t2, t5]); write(site, "a.txt", "a\n");
 // ---- Refus : fichiers déjà préparés, tête détachée. Rien n'a bougé
 git(site, "add", "prix.txt"); const tete = mine(site);
 assert.throws(() => branches.land("s", t2), /prix\.txt/); assert.deepEqual(mine(site), tete);
@@ -88,7 +96,7 @@ assert.throws(() => branches.land("s", t6), /changed no file/);
 const t7 = card("s", "Prix ici", "api"), t8 = card("s", "Prix là", "web"); go("s", t7, "api"); go("s", t8, "web");
 write(site, "prix.txt", "7\n"); write(web, "prix.txt", "6\n"); close("s", t8, "web");
 assert.deepEqual([see("s", t8).waits.by, files(site, see("s", t8).branch.name).includes("M prix.txt")], [["api"], true]);
-assert.throws(() => branches.land("s", t8), /isn't in the folder yet/);
+assert.throws(() => branches.land("s", t8), /isn't in the folder yet/); assert.ok((await plan("s")).left.includes(t8));
 
 // ---- Une tâche à plusieurs, dans deux dépôts : une branche du même nom dans chacun, un commit par part, et ce que le pilote a corrigé à la fin
 const serveur = repo("serveur", { "route.txt": "v1\n" }), appli = repo("appli", { "ecran.txt": "v1\n", "style.txt": "v1\n" });
@@ -115,6 +123,7 @@ assert.deepEqual([files(mono, "drah-work/back/cote-serveur"), files(mono, "drah-
 fs.mkdirSync(at("nu")); agent(at("nu"), "nu", "n"); store.updateProject("n", { branches: true });
 const z = card("n", "Sans git", "nu"); go("n", z, "nu"); write(at("nu"), "x.txt", "1\n");
 assert.deepEqual([close("n", z, "nu").task.status, see("n", z).branch], ["done", undefined]);
+assert.deepEqual(await plan("n"), { repos: [], homes: { nu: null }, left: [] });
 
 console.log("✓ branches OK");
 setTimeout(() => { try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); } catch { /* temporaire */ } process.exit(); }, 300);

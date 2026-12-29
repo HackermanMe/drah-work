@@ -3,7 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { getStore, selectProject, type Message } from "./api";
 import { store, stored } from "./util";
 
-export type View = "chat" | "board" | "map" | "notes" | "journal" | "tower" | "guide";
+export type View = "chat" | "board" | "branches" | "notes" | "journal" | "tower" | "guide";
 export type Dialog = "launch" | "problem" | "project" | "project-edit" | "settings" | "keys";
 export type SettingsTab = "you" | "plans" | "agents" | "phone" | "machines";
 export type Theme = "light" | "dark" | "system";
@@ -22,8 +22,8 @@ interface Ui {
   fete: string; // « auto » selon la date, vide jamais, sinon celle qu'on veut voir
 }
 
-const VIEWS: View[] = ["chat", "board", "map", "notes", "journal", "tower", "guide"];
-const fromHash = (): View => { const h = location.hash.slice(1); return h === "activity" ? "journal" : VIEWS.find((v) => v === h) ?? "chat"; };
+const VIEWS: View[] = ["chat", "board", "branches", "notes", "journal", "tower", "guide"];
+const fromHash = (): View => { const h = location.hash.slice(1); return h === "activity" ? "journal" : h === "map" ? "branches" : VIEWS.find((v) => v === h) ?? "chat"; };
 let n = 0;
 let U: Ui = {
   view: fromHash(), dialog: null, tab: "you", palette: false, tray: false, drawer: false, search: false, find: "", agent: null, agentTab: "live", task: null, note: null, folder: "", dressing: false, replyTo: null, jump: null, write: null,

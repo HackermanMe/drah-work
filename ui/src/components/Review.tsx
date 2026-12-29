@@ -15,7 +15,7 @@ import { tr, trn, trx } from "@/lib/i18n";
 export const isReviewing = (t: Task) => t.review?.state === "queued" || t.review?.state === "running";
 export const openFindings = (t: Task) => (t.review?.state === "done" ? (t.review.findings || []).filter((f) => f.open) : []);
 
-// Résumé en un mot, partagé par le tableau et la carte.
+// Résumé en un mot, partagé par les colonnes et les branches.
 export function ReviewBadge({ t }: { t: Task }) {
   const n = openFindings(t).length, s = t.review?.state;
   if (isReviewing(t)) return <span className="flex items-center gap-1 text-primary"><span className="working size-1.5 rounded-full bg-primary" />{tr("Review in progress")}</span>;
@@ -54,7 +54,7 @@ function parse(patch: string): Line[] {
 const STATUS = { added: tr("new"), deleted: tr("deleted"), renamed: tr("renamed"), modified: "" };
 const anchor = (file: string, line?: number | null) => `d-${file}${line ? `-${line}` : ""}`;
 
-const FileDiff = memo(function FileDiff({ f, findings, remarks, open, onToggle, onRemark }: { f: DiffFile; findings: Finding[]; remarks: Remark[]; open: boolean; onToggle: (path: string) => void; onRemark: (r: Remark, text: string | null) => void }) {
+export const FileDiff = memo(function FileDiff({ f, findings, remarks, open, onToggle, onRemark }: { f: DiffFile; findings: Finding[]; remarks: Remark[]; open: boolean; onToggle: (path: string) => void; onRemark?: (r: Remark, text: string | null) => void }) {
   const lines = useMemo(() => (open ? parse(f.patch) : []), [open, f.patch]);
   const [writing, setWriting] = useState<number | null>(null);
   return (
@@ -76,7 +76,7 @@ const FileDiff = memo(function FileDiff({ f, findings, remarks, open, onToggle, 
             return (
               <div key={i} id={l.kind === "-" ? undefined : anchor(f.path, l.n)} className="scroll-mt-20">
                 <div className={cn("group/line flex", l.kind === "+" && "bg-ok/10", l.kind === "-" && "bg-destructive/10")}>
-                  {l.kind === "-" ? <span className="w-12 shrink-0 select-none pr-2 text-right text-muted-foreground">{l.n}</span> : (
+                  {l.kind === "-" || !onRemark ? <span className="w-12 shrink-0 select-none pr-2 text-right text-muted-foreground">{l.n}</span> : (
                     <button tabIndex={-1} onClick={() => setWriting(l.n)} aria-label={tr("Comment on line {0}", l.n)} className="relative flex w-12 shrink-0 select-none items-start justify-end pr-2 text-muted-foreground hover:bg-primary hover:text-primary-foreground group-hover/line:text-foreground">
                       <Plus size={12} className="absolute left-1.5 top-1 opacity-0 group-hover/line:opacity-100" />{l.n}
                     </button>
@@ -86,7 +86,7 @@ const FileDiff = memo(function FileDiff({ f, findings, remarks, open, onToggle, 
                 </div>
                 {here.map((x) => <p key={x.id} className="mx-3 my-1.5 rounded-lg bg-signal-soft px-3 py-2 font-sans text-[13px] leading-snug"><strong className="font-medium">{x.title}</strong></p>)}
                 {(mine || writing === l.n) && l.kind !== "-" && (
-                  <RemarkBox key={`r${l.n}`} value={mine?.text ?? ""} onSave={(text) => { onRemark({ file: f.path, line: l.n!, text: "" }, text); setWriting(null); }} onCancel={() => setWriting(null)} fresh={!mine} />
+                  <RemarkBox key={`r${l.n}`} value={mine?.text ?? ""} onSave={(text) => { onRemark!({ file: f.path, line: l.n!, text: "" }, text); setWriting(null); }} onCancel={() => setWriting(null)} fresh={!mine} />
                 )}
               </div>
             );

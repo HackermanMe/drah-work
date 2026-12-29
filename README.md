@@ -79,7 +79,7 @@ Two jobs have their own moment in a shared task. The **architect** writes the co
 
 **Two agents in the same folder?** The second one gets its own git copy, your uncommitted work included. Finished work travels: an agent starting a task already has what the others completed. Work in progress stays with its author: something half-written doesn't break a teammate's tests. Before closing a task, each one receives what was finished in the meantime and runs the tests again on the whole. Two agents changed the same lines? The last one to finish settles both. Git doesn't track your folder yet? Drah Work offers to set it up. This needs git 2.38 or later.
 
-**Your commits stay yours.** Drah Work commits nothing without you: the changes land in your folder. Happy with a finished task? “Commit to my branch” turns it into one commit, with its changes alone. Prefer a branch per task? Turn it on in the floor's settings: `drah-work/api/checkout-page` is ready for your pull request, and neither your branch nor your files moved.
+**Your commits stay yours.** Drah Work commits nothing without you: the changes land in your folder. Happy with a finished task? “Commit to my branch” turns it into one commit, with its changes alone. Prefer a branch per task? Turn it on in the floor's settings: `drah-work/api/checkout-page` is ready for your pull request, and neither your branch nor your files moved. The Branches view, next to the task columns, draws it all like a subway map: your branch in the middle, each task leaving from it in its agent's color, and the finished ones one click away from your commits.
 
 ### Vote on technical choices, leave you the rest
 

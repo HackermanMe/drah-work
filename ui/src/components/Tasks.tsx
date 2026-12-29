@@ -1,5 +1,5 @@
 // Les tâches de l'équipe : un tableau où l'on ajoute, glisse et relance d'un geste, et une fiche par tâche.
-import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { cn } from "cn";
 import { ChevronDown, CircleCheck, CircleX, FileText, Gauge, GitBranch, GitCommitHorizontal, Hourglass, Link2, ListTree, Maximize2, Plus, RotateCw, UserRound, UsersRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import { actions, useAgent, useCrew, useStore, type Spent, type Task, type TaskS
 import { ago, displayName, doing, isActive, lasting, listOf, money, tokens } from "@/lib/util";
 import { ui, useUi } from "@/lib/ui";
 import { acts } from "./acts";
+import { Branches } from "./Branches";
 import { Face } from "./Face";
 import { MoreButton, openMenuAt, type Item } from "./Menu";
 import { taskItems } from "./menus";
@@ -28,7 +29,6 @@ export const partsOf = (id: number, all: Task[]) => { const rank = (t: Task) => 
 export const team = (t: Pick<Task, "assignee" | "with">) => [t.assignee, ...(t.with || [])].filter(Boolean);
 // Finie, dans un dépôt de cette machine, et pas encore commitée chez l'utilisateur. Une part se commite avec sa tâche.
 export const canLand = (t: Task) => t.status === "done" && !t.landed && !t.waits && !wholeOf(t) && !!t.end?.top && !!(t.changes?.files || t.with?.length);
-const Graph = lazy(() => import("./MindMap").then((m) => ({ default: m.MindMap })));
 
 function Card({ t, all }: { t: Task; all: Task[] }) {
   const agent = useAgent(t.assignee), version = useStore((s) => (t.contract ? s.notes.find((n) => n.key === t.contract)?.v ?? 0 : 0)), [sent, setSent] = useState(false);
@@ -80,14 +80,16 @@ export function Tasks() {
   const view = useUi((u) => u.view), [over, setOver] = useState<TaskStatus | null>(null), [who, setWho] = useState(""), [all, setAll] = useState(false);
   useEffect(() => { setWho(""); setAll(false); }, [project]);
   const people = [...new Set(tasks.flatMap(team))].sort(), shown = tasks.filter((t) => !who || team(t).includes(who)), cols = COLS.filter((c) => c.id !== "blocked" || over || tasks.some((t) => t.status === "blocked"));
+  const choose = <Choose label={tr("Display")} value={view === "branches" ? "branches" : "board"} onChange={(v) => ui.go(v)} options={[["board", tr("Columns")], ["branches", tr("Branches")]]} />;
+  if (view === "branches") return <Branches choose={choose} />;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-13 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-3 pb-2 sm:px-6">
-        <Choose label={tr("Display")} value={view === "map" ? "map" : "board"} onChange={(v) => ui.go(v)} options={[["board", tr("Columns")], ["map", tr("Map")]]} />
-        {view !== "map" && people.length > 1 && <div className="flex gap-1" role="group" aria-label={tr("Filter by agent")}>{people.map((p) => <Tip key={p} label={who === p ? tr("Show everyone") : tr("Only {0}", displayName(p))}><button aria-pressed={who === p} aria-label={tr("{0}'s tasks", displayName(p))} onClick={() => setWho(who === p ? "" : p)} className={cn("rounded-[29%] transition-opacity", who && who !== p && "opacity-40", who === p && "ring-2 ring-primary ring-offset-2 ring-offset-background")}><Face name={p} size={26} /></button></Tip>)}</div>}
+        {choose}
+        {people.length > 1 && <div className="flex gap-1" role="group" aria-label={tr("Filter by agent")}>{people.map((p) => <Tip key={p} label={who === p ? tr("Show everyone") : tr("Only {0}", displayName(p))}><button aria-pressed={who === p} aria-label={tr("{0}'s tasks", displayName(p))} onClick={() => setWho(who === p ? "" : p)} className={cn("rounded-[29%] transition-opacity", who && who !== p && "opacity-40", who === p && "ring-2 ring-primary ring-offset-2 ring-offset-background")}><Face name={p} size={26} /></button></Tip>)}</div>}
         {project && <Tip label={tr("Each finished task is reviewed before it's accepted. Expect one more short session per task.")} side="bottom"><div className="ml-auto"><Toggle label={tr("Automatic review")} checked={auto} onChange={(on) => run(actions.updateProject(project, { review: on ? "auto" : "" }), on ? tr("Each finished task will be reviewed.") : tr("Review on request."))} /></div></Tip>}
       </div>
-      {view === "map" ? <Suspense fallback={<div className="flex-1" />}><Graph /></Suspense> : nobody ? <Empty object="robot" title={tr("Nobody to do them")} action={<Button variant="ink" onClick={() => ui.open("launch")}><Plus />{tr("Set up an agent")}</Button>}>{tr("Set up an agent, then give it a task here. The team lead can also split a topic and hand out the work.")}</Empty> : (
+      {nobody ? <Empty object="robot" title={tr("Nobody to do them")} action={<Button variant="ink" onClick={() => ui.open("launch")}><Plus />{tr("Set up an agent")}</Button>}>{tr("Set up an agent, then give it a task here. The team lead can also split a topic and hand out the work.")}</Empty> : (
         <div className="flex min-h-0 flex-1 snap-x gap-3 overflow-x-auto px-4 pb-4 sm:snap-none sm:px-6">
           {cols.map((c) => { const items = shown.filter((t) => t.status === c.id), done = c.id === "done", list = done ? [...items].reverse().slice(0, all ? undefined : 12) : items; return (
             <section key={c.id} aria-label={c.label} onDragOver={(e) => { if (!e.dataTransfer.types.includes("text/task")) return; e.preventDefault(); setOver(c.id); }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }}
@@ -120,7 +122,7 @@ function Cost({ of }: { of: Task[] }) {
 const Proof = ({ p }: { p: NonNullable<Task["proof"]> }) => <p className="flex shrink-0 items-center gap-1.5 text-[12.5px] text-muted-foreground">{p.ok ? <CircleCheck size={14} className="shrink-0 text-ok" /> : <CircleX size={14} className="shrink-0 text-destructive" />}<span className="min-w-0 truncate"><code className="font-mono text-foreground">{p.cmd}</code> {p.ok ? tr("passes, in {0}", lasting(p.ms)) : tr("fails")}, {ago(p.at)}</span></p>;
 
 // Où en est son travail dans git : il attend quelqu'un qui écrit aux mêmes lignes, il a sa branche, ou il est commité chez l'utilisateur.
-function InGit({ t }: { t: Task }) {
+export function InGit({ t }: { t: Task }) {
   const line = "flex min-w-0 shrink-0 items-center gap-1.5 text-[12.5px] text-muted-foreground", b = t.branch;
   return <>
     {t.waits && <p className={line} title={t.waits.files.join("\n")}><Hourglass size={14} className="shrink-0" /><span className="min-w-0 truncate">{tr("Reaches your folder when {0} is done: same lines in {1}", listOf(t.waits.by.map(displayName)), t.waits.files[0].split("/").pop()!)}</span></p>}

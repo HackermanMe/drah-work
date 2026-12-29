@@ -35,7 +35,7 @@ const TABS: { id: View; label: string; icon: LucideIcon; keys: string }[] = [
   { id: "chat", label: tr("Chat"), icon: MessagesSquare, keys: "Alt 1" }, { id: "board", label: tr("Tasks"), icon: SquareKanban, keys: "Alt 2" }, { id: "notes", label: tr("Contracts"), icon: FileText, keys: "Alt 3" }, { id: "journal", label: tr("Activity"), icon: Activity, keys: "Alt 4" },
 ];
 const ALONE: Partial<Record<View, string>> = { tower: tr("The whole building"), guide: tr("Guided tour") };
-const current = (view: View, tab: View) => view === tab || (view === "map" && tab === "board");
+const current = (view: View, tab: View) => view === tab || (view === "branches" && tab === "board");
 const useLeft = () => useStore((s) => s.tasks.filter((t) => t.status !== "done").length);
 
 function Bar({ wide }: { wide: boolean }) {
@@ -125,7 +125,7 @@ export default function App() {
               <div className="flex min-w-0 flex-1 flex-col">
                 <Bar wide={wide} />
                 <Guard key={view + project}>
-                  {view === "chat" ? <Thread /> : view === "board" || view === "map" ? <Tasks /> : view === "notes" ? <Agreements /> : view === "journal" ? <Journal /> : view === "tower" ? <Building /> : <Guide />}
+                  {view === "chat" ? <Thread /> : view === "board" || view === "branches" ? <Tasks /> : view === "notes" ? <Agreements /> : view === "journal" ? <Journal /> : view === "tower" ? <Building /> : <Guide />}
                 </Guard>
               </div>
               {roomy && agent && !alone && <aside aria-label={tr("Profile")} className="w-[380px] shrink-0 border-l"><Guard key={agent} close={ui.closeAgent}><AgentSheet name={agent} /></Guard></aside>}

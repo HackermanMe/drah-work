@@ -79,7 +79,7 @@ Deux métiers ont leur moment dans une tâche à plusieurs. L'**architecte** éc
 
 **Deux agents dans le même dossier ?** Le second reçoit sa propre copie git, ton travail pas encore commité compris. Ce qui est fini circule : un agent qui commence une tâche a déjà ce que les autres ont terminé. Ce qui s'écrit reste chez son auteur : un travail à moitié fait ne casse pas les tests des autres. Avant de rendre sa tâche, chacun reçoit ce qui a été fini entre-temps et relance les tests sur l'ensemble. Deux agents ont changé les mêmes lignes ? Le dernier à finir accorde les deux. Git ne suit pas encore ton dossier ? Drah Work te propose de s'en charger. Il faut git 2.38 ou plus récent.
 
-**Tes commits restent les tiens.** Drah Work ne commite rien sans toi : les changements arrivent dans ton dossier. Une tâche terminée te convient ? « Commiter sur ma branche » en fait un commit, avec ses seuls changements. Tu préfères une branche par tâche ? Allume-le dans les réglages de l'étage : `drah-work/api/page-de-paiement` attend ta pull request, et ni ta branche ni tes fichiers n'ont bougé.
+**Tes commits restent les tiens.** Drah Work ne commite rien sans toi : les changements arrivent dans ton dossier. Une tâche terminée te convient ? « Commiter sur ma branche » en fait un commit, avec ses seuls changements. Tu préfères une branche par tâche ? Allume-le dans les réglages de l'étage : `drah-work/api/page-de-paiement` attend ta pull request, et ni ta branche ni tes fichiers n'ont bougé. La vue Branches, à côté des colonnes de tâches, dessine le tout comme un plan de métro : ta branche au milieu, chaque tâche qui en part à la couleur de son agent, et les tâches prêtes à un clic de tes commits.
 
 ### Voter sur la technique, te laisser le reste
 

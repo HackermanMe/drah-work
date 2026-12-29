@@ -300,14 +300,15 @@ export async function sendBack(project, id, { findings = [], remarks = [], comme
 }
 
 // Modifications d'une tâche pour l'interface.
-export async function taskDiff(project, id) {
+// own : sans les parts, ce que le pilote a fait lui-même à la fin.
+export async function taskDiff(project, id, own = false) {
   const t = store.tasks(project).find((x) => x.id === Number(id));
   if (!t) return { error: tr("Task not found.") };
   const a = store.agent(t.assignee);
   if (!a) return { error: tr("This task has no agent.") };
   if (a.remote) return { error: tr("This agent works on the machine “{0}”: its changes can be read there.", a.remote) };
   if (a.lead) return { error: tr("The team lead organizes the work, it doesn't change code.") };
-  const d = await git("diff", a.cwd, t.base?.tree, rendered(project, t));
+  const d = await git("diff", a.cwd, (own && t.with?.length && t.own || t.base)?.tree, rendered(project, t));
   return d ? { ...d, total: tally(d.files), stale: t.review?.state === "done" && await seen(t, a.cwd) !== d.tree } : { error: tr("This agent's folder isn't tracked by git. Run “git init” in it to see its changes here.") };
 }
 

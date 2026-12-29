@@ -1,5 +1,5 @@
 // Tout ce qu'on peut faire sans la souris. Une seule liste : la palette (Ctrl K), les raccourcis, l'aide (?) et les commandes « / » du champ de message.
-import { Activity, BellRing, Building2, CircleQuestionMark, FileText, Gauge, Hand, Keyboard, ListPlus, MessageCircle, MessagesSquare, Mic, Moon, MoonStar, Network, Palette, PanelLeft, PanelTop, PenLine, Play, Search, Settings2, SquareKanban, Sparkles, Sun, UserPlus, UserRound, type LucideIcon } from "lucide-react";
+import { Activity, BellRing, Building2, CircleQuestionMark, FileText, Gauge, GitBranch, Hand, Keyboard, ListPlus, MessageCircle, MessagesSquare, Mic, Moon, MoonStar, Palette, PanelLeft, PanelTop, PenLine, Play, Search, Settings2, SquareKanban, Sparkles, Sun, UserPlus, UserRound, type LucideIcon } from "lucide-react";
 import { crewOf, getStore } from "./api";
 import { getUi, hasModal, ui } from "./ui";
 import { acts } from "@/components/acts";
@@ -31,7 +31,7 @@ export const commands = (): Command[] => {
     { id: "board", group: "Go to", label: tr("Tasks"), icon: SquareKanban, keys: "Alt 2", words: tr("board kanban"), run: () => ui.go("board") },
     { id: "notes", group: "Go to", label: tr("Contracts"), icon: FileText, keys: "Alt 3", words: tr("agreements decisions notes"), run: () => ui.go("notes") },
     { id: "journal", group: "Go to", label: tr("Activity"), icon: Activity, keys: "Alt 4", words: tr("log journal"), run: () => ui.go("journal") },
-    { id: "map", group: "Go to", label: tr("Project map"), icon: Network, words: tr("mind map dependencies"), off: none, run: () => ui.go("map") },
+    { id: "branches", group: "Go to", label: tr("Branches"), icon: GitBranch, words: tr("map git commit worktree dependencies"), off: none, run: () => ui.go("branches") },
     { id: "tower", group: "Go to", label: tr("The whole building"), icon: Building2, keys: "I", words: tr("projects floors"), run: () => ui.go("tower") },
     { id: "guide", group: "Go to", label: tr("Guide"), icon: CircleQuestionMark, words: tr("help how"), run: () => ui.go("guide") },
     { id: "prev", group: "Go to", label: tr("Previous floor"), icon: Building2, keys: "Alt ↑", hidden: true, run: () => step(-1) },

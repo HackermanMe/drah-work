@@ -40,6 +40,9 @@ export interface Tally { files: number; add: number; del: number }
 export interface Finding { id: number; file: string; line: number | null; severity: "grave" | "mineur"; title: string; scenario: string; open: boolean; why?: string; dismissed?: boolean; agent?: string }
 export interface Review { state: "queued" | "running" | "done" | "error" | null; round: number; at?: string; model?: string; cost?: number; summary?: string; error?: string | null; contract?: "respecte" | "ecart" | "incertain" | null; findings?: Finding[] }
 export interface DiffFile { path: string; old?: string; status: "added" | "deleted" | "renamed" | "modified"; add: number; del: number; binary?: boolean; generated?: boolean; cut?: boolean; patch: string }
+// Ce que git sait de l'étage : ses dépôts, où travaille chacun, et les tâches finies pas encore sur la branche de l'utilisateur.
+export interface Repo { top: string; name: string; branch: string | null; dirty: number; log: { id: string; title: string; at: string; task?: number }[] }
+export interface BranchPlan { repos: Repo[]; homes: Record<string, string | null>; left: number[] }
 export interface TaskDiff { error?: string; since?: "task" | "commit"; total?: Tally; stale?: boolean; files?: DiffFile[] }
 export interface ContractCheck { state: "running" | "done" | "error"; at: string; model?: string; cost?: number; summary?: string; error?: string; gaps?: Finding[]; sides?: string[]; tasks?: number[] }
 export interface Note { key: string; content: string; updated: string; by: string | null; v: number; check?: ContractCheck | null }
@@ -257,7 +260,8 @@ export const actions = {
     hooks.tasks.forEach((f) => f(S.tasks, before));
     return api("/api/tasks/update", { project: S.project, id, patch }).finally(reloadBoard);
   },
-  diff: (id: number) => api<TaskDiff>(`/api/diff?project=${q(S.project)}&id=${id}`),
+  branches: (project: string | null) => api<BranchPlan>(`/api/branches?project=${q(project)}`),
+  diff: (id: number, own = false) => api<TaskDiff>(`/api/diff?project=${q(S.project)}&id=${id}${own ? "&own=1" : ""}`),
   review: (id: number) => api("/api/tasks/review", { project: S.project, id }).then(reloadBoard),
   stopReview: (id: number) => api("/api/tasks/review", { project: S.project, id, stop: true }).then(reloadBoard),
   sendBack: (id: number, body: { findings: number[]; remarks: { file: string; line: number; text: string }[]; comment: string }) => api("/api/tasks/back", { project: S.project, id, ...body }).then(reloadBoard),
