@@ -6,7 +6,9 @@ process.stdin.setEncoding("utf8");
 process.stdin.on("data", (d) => {
   buf += d;
   for (let i; (i = buf.indexOf("\n")) >= 0; buf = buf.slice(i + 1)) {
-    const text = JSON.parse(buf.slice(0, i)).message?.content?.[0]?.text || "";
+    const said = JSON.parse(buf.slice(0, i));
+    if (said.type !== "user") continue; // demande de service (liste des modèles, consommation) : pas un tour
+    const text = said.message?.content?.[0]?.text || "";
     fs.appendFileSync(process.env.FAKE_OUT, JSON.stringify({ text }) + "\n");
     if (text.includes("PLANTE") && !fs.existsSync(`${process.env.FAKE_OUT}.crashed`)) { fs.writeFileSync(`${process.env.FAKE_OUT}.crashed`, ""); process.exit(3); }
     const total = Number(fs.existsSync(cost) ? fs.readFileSync(cost, "utf8") : 0) + 1;

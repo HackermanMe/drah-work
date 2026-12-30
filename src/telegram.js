@@ -89,6 +89,8 @@ const toTg = (id) => (id ? [...links].find(([, x]) => x === id)?.[0] : null) || 
 // ---------- Ce qu'on envoie ----------
 
 const nameOf = (n) => (n === "user" ? tr("you") : n === store.REVIEWER ? tr("Reviewer") : n === store.SYSTEM ? "Drah Work" : n.startsWith("user@") ? n.slice(5) : store.card(n)?.label || n);
+// Dans un texte, le nom que l'utilisateur lui a donné. Sans @ : Telegram en ferait un lien vers un inconnu qui porte ce nom.
+const withNames = (s) => String(s).split(/(```[\s\S]*?```|`[^`\n]*`)/).map((x, i) => (i % 2 ? x : x.replace(/(?<![\w@])@([a-z0-9][a-z0-9-]*)/gi, (as, n) => { const l = store.card(n.toLowerCase())?.label; return l ? mdEsc(l) : as; }))).join("");
 const projectName = (p) => store.projectInfo(p).label || p;
 const VERB = { help: ["🙋", "asks you"], question: ["❓", "asks you"], done: ["✅", "is done"], bug: ["🐞", "reports a problem"] };
 
@@ -280,11 +282,11 @@ export function startTelegram() {
     const files = (m.files || []).filter((f) => store.isAttachment(f) && fs.existsSync(f)).slice(0, 20);
     const reply = toTg(m.reply_to), quote = reply && (c.chatId < 0 || reply !== latest) ? reply : null; // en privé, inutile de citer le message juste au-dessus
     if (!mine) { // échange entre agents : court, silencieux, replié s'il est long
-      const text = store.named(m.about ? m.text.split("\n")[0] : m.text, m.project), body = toHtml(text), folded = body.length > 500 ? `<blockquote expandable>${clip(body.replace(/<[^>]+>/g, ""), 3500).replace(/&[a-z]*…$/, "…")}</blockquote>` : body;
+      const text = withNames(store.named(m.about ? m.text.split("\n")[0] : m.text, m.project)), body = toHtml(text), folded = body.length > 500 ? `<blockquote expandable>${clip(body.replace(/<[^>]+>/g, ""), 3500).replace(/&[a-z]*…$/, "…")}</blockquote>` : body;
       const sent = await call(c.token, "sendMessage", { chat_id: c.chatId, disable_notification: true, parse_mode: "HTML", link_preview_options: { is_disabled: true }, text: `${head.html}\n${folded}`, ...(reply ? { reply_parameters: { message_id: reply, allow_sending_without_reply: true } } : {}) });
       return link(sent.message_id, m.id);
     }
-    const sent = await post(c, { head, text: `${store.named(m.text, m.project)}${choice?.text || ""}`, files, keyboard: choice?.keyboard, reply: quote, silent: m.type === "info" });
+    const sent = await post(c, { head, text: `${withNames(store.named(m.text, m.project))}${choice?.text || ""}`, files, keyboard: choice?.keyboard, reply: quote, silent: m.type === "info" });
     if (choice) cards.set(m.id, sent.find((x) => x.reply_markup)?.message_id || sent.at(-1).message_id);
     for (const s of sent) link(s.message_id, m.id);
   }

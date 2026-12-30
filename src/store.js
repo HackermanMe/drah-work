@@ -318,15 +318,21 @@ export function messageAt(ref) {
 let lastId = 0;
 const nextId = () => (lastId = Math.max(Date.now() * 1000 + Math.floor(Math.random() * 1000), lastId + 1));
 
+// Nom technique, ou nom affiché : « @Zoé » vaut pour l'agent que l'utilisateur appelle Zoé, d'abord sur cet étage.
+const TAG = /(?<![\p{L}\p{N}_@])@([\p{L}\p{N}][\p{L}\p{N}-]*)/gu;
+const tagged = (raw, project, all) => { const n = raw.toLowerCase().replace(/-+$/, ""), same = all.filter((a) => a.label && slug(a.label) === slug(n)); return all.find((a) => a.name === n) || same.find((a) => a.project === project) || same[0]; };
+// Les agents ne se connaissent que par leur nom technique : c'est lui qu'ils lisent.
+const handles = (text, project, all = agents()) => String(text).replace(TAG, (as, raw) => { const a = tagged(raw, project, all); return a ? `@${a.name}` : as; });
+
 // @nom dans le texte : le message est aussi livré à cet agent, comme une mention dans un chat de groupe.
 export function mentionsIn(text, project) {
   const all = agents();
   const out = new Set();
-  for (const [, raw] of String(text).matchAll(/(?:^|[^\w@])@([a-z0-9][a-z0-9-]*)/gi)) {
+  for (const [, raw] of String(text).matchAll(TAG)) {
     const n = raw.toLowerCase().replace(/-+$/, "");
     if (n === "all" || n === "tous") { if (project) for (const a of all) if (a.project === project) out.add(a.name); }
     else if (n === "user" || n === "moi") out.add("user");
-    else { const a = all.find((x) => x.name === n) || all.find((x) => x.label && slug(x.label) === n); if (a) out.add(a.name); } // nom technique, ou nom affiché
+    else { const a = tagged(n, project, all); if (a) out.add(a.name); }
   }
   return [...out];
 }
@@ -337,6 +343,7 @@ export function mentionsIn(text, project) {
 // fun : vie de l'étage, jamais remis aux agents.  back : tâche renvoyée avec des remarques. fresh : nouveau sujet, sans suite avec ce qui précède.
 const MORE = ["on", "off", "choice", "until", "wake", "voice", "advice", "about", "via", "down", "back", "fresh", "fun"];
 export function send({ from, to, text, type = "request", reply_to = null, skills = [], files = [], project = null, quiet = [], btw = false, by = null, options = [], auto = false, ...more }) {
+  if (from === "user" || from?.startsWith("user@")) text = handles(text, project);
   const direct = [].concat(to || []), said = quiet.length || more.fun || !isTalk({ type }) || type === "vote" ? [] : mentionsIn(text, project);
   const recipients = [...new Set([...direct, ...said])].filter((t) => t && t !== from);
   more.wake ??= woken({ from, to: recipients, type, reply_to }, direct.filter((t) => t !== from));

@@ -8,7 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { actions, useAgent, useStore, type Activity, type Agent, type AgentOptions } from "@/lib/api";
 import { turnsOf } from "@/lib/turns";
-import { displayName, doing, engineName, engineOf, hueOf, isActive, isPaused, listOf, money, moodOf, shareText, shortPath, tokens } from "@/lib/util";
+import { displayName, doing, engineName, engineOf, hueOf, isActive, isPaused, listOf, money, moodOf, shareText, shortPath, tagOf, tokens } from "@/lib/util";
 import { ui, useUi } from "@/lib/ui";
 import { MOODS } from "@/office/rooms";
 import { css } from "@/office/pixels";
@@ -34,7 +34,7 @@ function Header({ a }: { a: Agent }) {
       <div className="px-5 pt-3 pb-3.5">
         <h2 className="flex items-baseline gap-2 text-[18px] font-semibold tracking-tight"><span className="truncate">{displayName(a.name)}</span>{a.lead && <span className="shrink-0 text-[13px] font-normal text-muted-foreground">{tr("team lead")}</span>}</h2>
         <p className={cn("truncate text-[13.5px] first-letter:uppercase", tone === "active" ? "text-primary" : tone === "you" ? "font-medium text-signal-ink" : tone === "bad" ? "text-destructive" : "text-muted-foreground")} title={text}>{text}</p>
-        <p className="truncate text-[12.5px] text-muted-foreground" title={a.cwd}>{a.label && `@${a.name}, `}{a.copyOf ? tr("git copy of {0}", shortPath(a.copyOf.path)) : local ? shortPath(a.cwd || "") : tr("on the computer {0}", a.remote)}{(a.engine || "claude") !== "claude" && `, ${engineName(a.engine)}`}</p>
+        <p className="truncate text-[12.5px] text-muted-foreground" title={a.cwd}>{a.label && `${a.name}, `}{a.copyOf ? tr("git copy of {0}", shortPath(a.copyOf.path)) : local ? shortPath(a.cwd || "") : tr("on the computer {0}", a.remote)}{(a.engine || "claude") !== "claude" && `, ${engineName(a.engine)}`}</p>
         <div className="mt-3 flex gap-2"><Button size="sm" className="rounded-full px-4" onClick={() => ui.write({ to: [a.name] })}><MessageCircle />{tr("Write")}</Button><Button size="sm" variant="outline" onClick={() => ui.openTask(null, { assignee: a.name })}><ListPlus />{tr("Assign")}</Button><Mainly a={a} className="ml-auto" /></div>
         {!local && <p className="mt-2.5 text-[12.5px] text-muted-foreground">{tr("It is run from its own computer, but you can write to it.")}</p>}
         {inTerminal(a) && <p className="mt-2.5 text-[12.5px] text-pretty text-muted-foreground">{tr("It works in a terminal open next to this: close it to bring it in here.")}</p>}
@@ -122,7 +122,7 @@ function Options({ a, profile }: { a: Agent; profile?: boolean }) {
       <div className="relative grid min-h-0 flex-1 auto-rows-max content-start gap-5 overflow-y-auto px-5 pt-4 pb-6">
         {profile ? <>
           <Character name={a.name} role={a.lead ? "lead" : undefined} look={draft.look} color={draft.color} onChange={put} />
-          <Field label={tr("Display name")} hint={tr("You still write to it with @{0}.", a.name)}>{(id) => <Input id={id} value={draft.label} maxLength={40} onChange={(e) => put({ label: e.target.value })} placeholder={a.name} />}</Field>
+          <Field label={tr("Display name")} hint={tr("You write to it with @{0}.", tagOf(a.name, draft.label))}>{(id) => <Input id={id} value={draft.label} maxLength={40} onChange={(e) => put({ label: e.target.value })} placeholder={a.name} />}</Field>
           <Field label={tr("Job")} hint={tr("Fills in the role and the instructions below. You can then change them. Its model stays the same.")}>{(id) => <Pick id={id} value={draft.job} onChange={(v) => { const j = jobOf(v); put({ job: v, ...(j ? { role: j.role, instructions: j.instructions } : { instructions: "" }) }); }} options={[{ id: "", label: draft.instructions ? tr("Custom") : tr("None in particular") }, ...JOBS]} />}</Field>
           <Field label={tr("Role")} hint={tr("The others read it to know who to turn to.")}>{(id) => <Input id={id} value={draft.role} maxLength={200} onChange={(e) => put({ role: e.target.value })} placeholder={tr("API and database")} />}</Field>
           <Field label={tr("Standing instructions")} hint={tr("On top of its folder's own instructions (CLAUDE.md, AGENTS.md…) and the floor's.")}>{(id) => <Textarea id={id} value={draft.instructions} maxLength={4000} className="max-h-72 min-h-28" onChange={(e) => put({ instructions: e.target.value })} placeholder={tr("Write a test for every route. Don't touch the migrations without asking me.")} />}</Field>

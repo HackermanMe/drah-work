@@ -1,17 +1,38 @@
-// Part utilisée des abonnements ChatGPT et Gemini. Claude Code la donne de lui-même à chaque session ; les deux autres se lisent :
+// Part utilisée des abonnements, tout compris : ce que l'utilisateur fait hors de Drah Work compte aussi. Claude Code la donne quand on la lui demande,
 // Codex l'écrit dans ses fichiers de session, Antigravity répond à « agy usage --json ». Aucun appel de modèle, aucun jeton lu.
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { checkAgy, resolveBin } from "./engines.js";
+import { checkAgy, claudeSetup, resolveBin } from "./engines.js";
 import { killTree } from "./home.js";
+import { probe } from "./models.js";
 import * as store from "./store.js";
 import * as usage from "./usage.js";
 import { tr } from "./i18n.js";
 
 const WIN = process.platform === "win32";
 const share = (n) => Math.round(Math.min(1, Math.max(0, n)) * 1e4) / 1e4;
+
+// ---------- Claude ----------
+const CLAUDE = [["five_hour"], ["seven_day"], ["seven_day", "opus", "Opus"], ["seven_day", "sonnet", "Sonnet"]];
+async function claude() {
+  const { env, settings } = claudeSetup(), ask = (request_id, subtype, more) => `${JSON.stringify({ type: "control_request", request_id, request: { subtype, ...more } })}\n`;
+  const r = await probe("claude", ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--no-session-persistence", "--settings", JSON.stringify({ ...settings, disableAllHooks: true })], {
+    env, input: ask("hello", "initialize") + ask("usage", "get_usage", { skip_behaviors: true }),
+    read(out) {
+      for (const line of out.split("\n").slice(0, -1)) {
+        let e; try { e = JSON.parse(line).response; } catch { continue; }
+        if (e?.request_id !== "usage") continue;
+        const { rate_limits: l, rate_limits_available: known } = e.response ?? {};
+        if (e.subtype !== "success" || (known && !l)) return { windows: null }; // version qui ne sait pas répondre : on garde ce qu'on savait
+        return { windows: !known ? [] : CLAUDE.flatMap(([id, model, group]) => { const w = l[model ? `${id}_${model}` : id], n = w?.utilization_precise ?? w?.utilization; return n == null || (group && n < 1) ? [] : [{ id, used: share(n / 100), until: Date.parse(w.resets_at) || null, ...(group ? { group } : {}) }]; }) };
+      }
+      return null;
+    },
+  });
+  return r?.windows ?? null;
+}
 
 // ---------- ChatGPT ----------
 const CODEX_SPAN = { 5: "five_hour", 168: "seven_day", 720: "month" }; // durée en heures
@@ -76,14 +97,19 @@ function antigravity() {
 }
 
 // ---------- Relevé ----------
-const READ = { codex, antigravity }, busy = {};
-let agyAt = 0;
+const READ = { claude, codex, antigravity }, busy = {}, at = {}, later = {};
 async function read(id) {
-  if (id === "antigravity") agyAt = Date.now();
+  at[id] = Date.now();
   const windows = await READ[id]();
   if (windows) usage.set(id, windows); // null : pas de réponse, on garde ce qu'on savait
 }
-// Lire Codex ne coûte rien. Antigravity prend quatre secondes et peut faire clignoter une console sous Windows : pas plus d'une fois par `gap`.
-export const refresh = (engines = Object.keys(READ), gap = 10 * 60_000) => Promise.all(engines
-  .filter((id) => READ[id] && resolveBin(id).found && (id !== "antigravity" || busy[id] || Date.now() - agyAt >= gap))
-  .map((id) => (busy[id] ??= read(id).catch(() => {}).finally(() => { busy[id] = null; }))));
+// Lire Codex ne coûte rien. Les deux autres prennent quelques secondes, et Antigravity peut faire clignoter une console sous Windows : pas plus d'une fois
+// par `gap`. Une demande venue trop tôt n'est pas perdue : elle est faite à la fin du délai, sinon le dernier travail manquerait au compte.
+export const refresh = (engines = Object.keys(READ), gap = 5 * 60_000) => Promise.all([...new Set(engines.map((id) => id || "claude"))].filter((id) => READ[id] && resolveBin(id).found).map((id) => {
+  const due = busy[id] || id === "codex" ? 0 : (at[id] || 0) + gap, wait = due - Date.now();
+  if (wait > 0) {
+    if (due < (later[id]?.due ?? Infinity)) { clearTimeout(later[id]?.timer); later[id] = { due, timer: setTimeout(() => { delete later[id]; void refresh([id], 0); }, wait).unref() }; }
+    return null;
+  }
+  return (busy[id] ??= read(id).catch(() => {}).finally(() => { busy[id] = null; }));
+}));

@@ -1,17 +1,17 @@
 // Le plan des branches, façon plan de métro : la branche de l'utilisateur traverse l'étage, chaque tâche en part à la couleur de son agent et arrive sur
-// sa carte. Trait plein : fait. Pointillé : à venir. Un clic sur une ligne ouvre ses changements à côté. Un plan par dépôt.
-import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+// sa carte. Trait plein : fait. Pointillé : à venir. Un clic sur une ligne ouvre la tâche sur ses changements. Un plan par dépôt.
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cn } from "cn";
-import { Check, GitCommitHorizontal, Hourglass, Loader2, Monitor, Plus, RefreshCw, RotateCw, TriangleAlert, X } from "lucide-react";
+import { Check, GitCommitHorizontal, Hourglass, Loader2, Maximize, Minus, Monitor, Plus, RotateCw, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { actions, useStore, type Agent, type BranchPlan, type DiffFile, type HubState, type Repo, type Task, type TaskDiff } from "@/lib/api";
-import { ago, displayName, doing, hueOf, isActive, listOf, projectLabel, tint } from "@/lib/util";
-import { hasModal, ui } from "@/lib/ui";
+import { actions, useStore, type Agent, type BranchPlan, type HubState, type Repo, type Task } from "@/lib/api";
+import { ago, displayName, doing, hueOf, isActive, listOf, projectLabel, store, stored, tint } from "@/lib/util";
+import { ui } from "@/lib/ui";
 import { acts } from "./acts";
 import { Face, Faces } from "./Face";
-import { Delta, FileDiff, isReviewing, ReviewBadge } from "./Review";
+import { Delta, isReviewing, ReviewBadge } from "./Review";
 import { Empty, IconAction, run, Tip, Toggle } from "./shared";
-import { canLand, InGit, partsOf, team, waitingFor, wholeOf } from "./Tasks";
+import { canLand, partsOf, team, waitingFor, wholeOf } from "./Tasks";
 import { tr, trn } from "@/lib/i18n";
 
 // ---------- Ce qu'on dessine ----------
@@ -74,7 +74,7 @@ function route(pts: Pt[], r = 14) {
 }
 const Station = ({ x, y, color, small }: { x: number; y: number; color: string; small?: boolean }) => <circle cx={x} cy={y} r={small ? 4 : 6.5} fill="var(--card)" stroke={color} strokeWidth={small ? 2.5 : 3.5} />;
 
-function Plan({ line, width, open, onOpen }: { line: Line; width: number; open: number | null; onOpen: (t: Task) => void }) {
+function Plan({ line, width, onOpen }: { line: Line; width: number; onOpen: (t: Task) => void }) {
   const tasks = useStore((s) => s.tasks), [hot, setHot] = useState<number | null>(null);
   const { up, down, repo } = line, most = Math.max(up.length, down.length, 1), far = (n: number) => (n ? FIRST + (n - 1) * STEP : 0);
   // Au large, le plan a sa place à gauche des cartes ; à l'étroit, il se resserre en un faisceau.
@@ -97,7 +97,7 @@ function Plan({ line, width, open, onOpen }: { line: Line; width: number; open: 
   const hover = (id: number) => ({ onMouseEnter: () => setHot(id), onMouseLeave: () => setHot(null) });
 
   const drawn = [...up.map((r, i) => ({ r, i })).reverse(), ...down.map((r, i) => ({ r, i })).reverse()].map(({ r, i }) => {
-    const { t, kind, stops } = r, y = at.get(t.id)!, thick = wide ? (hot === t.id || open === t.id ? 8.5 : 6) : hot === t.id || open === t.id ? 7 : Math.min(4.5, lane * 0.55), going = kind === "doing", whole = down.includes(r), from = (slant ? turn(r) : turnDown) + 30;
+    const { t, kind, stops } = r, y = at.get(t.id)!, thick = wide ? (hot === t.id ? 8.5 : 6) : hot === t.id ? 7 : Math.min(4.5, lane * 0.55), going = kind === "doing", whole = down.includes(r), from = (slant ? turn(r) : turnDown) + 30;
     const done = stops.filter((s) => s.done), next = stops.filter((s) => !s.done), end = going ? dot : P, gap = (end - from - 10) / Math.max(1, done.length), color = tint(done[0]?.who ?? t.assignee), last = tint(t.assignee);
     const dots = { strokeDasharray: `0.1 ${thick * 1.9}`, strokeOpacity: 0.55 };
     return (
@@ -141,13 +141,13 @@ function Plan({ line, width, open, onOpen }: { line: Line; width: number; open: 
       ); })}
       {words}
       {line.more > 0 && <button onClick={() => ui.go("board")} className="absolute rounded text-[13px] text-muted-foreground hover:text-foreground" style={{ left: P + 2, top: 0 }}>{tr("{0} more to do, in the columns", line.more)}</button>}
-      {[...up].reverse().map((r) => <Stub key={r.t.id} r={r} style={{ left: P, top: at.get(r.t.id)! - CARD / 2, width: C, height: CARD }} lit={hot === r.t.id || open === r.t.id} onOpen={onOpen} hover={hover(r.t.id)} tight={C < 340} />)}
+      {[...up].reverse().map((r) => <Stub key={r.t.id} r={r} style={{ left: P, top: at.get(r.t.id)! - CARD / 2, width: C, height: CARD }} lit={hot === r.t.id} onOpen={onOpen} hover={hover(r.t.id)} tight={C < 340} />)}
       <div className="absolute flex items-center gap-3 rounded-xl bg-(--trunk) px-3 text-rail-foreground" data-trunk style={{ left: P, top: T - MAIN / 2, width: C, height: MAIN }}>
         <Face name="user" size={36} />
         <div className="min-w-0 flex-1"><p className="flex min-w-0 items-baseline gap-2 text-[14.5px] font-semibold">{repo ? <><span className="truncate font-mono text-[13.5px]">{repo.branch ?? tr("no branch")}</span><span className="shrink-0">{tr("your branch")}</span></> : <span className="truncate">{line.name}</span>}</p>
           <p className="truncate text-[12.5px] text-rail-muted">{[repo && repo.name, repo ? (repo.dirty ? trn(repo.dirty, "{0} file not committed", "{0} files not committed") : tr("everything is committed")) : line.key ? tr("on another computer") : tr("folder without git")].filter(Boolean).join(", ")}</p></div>
       </div>
-      {down.map((r) => <Stub key={r.t.id} r={r} style={{ left: P, top: at.get(r.t.id)! - CARD / 2, width: C, height: CARD }} lit={hot === r.t.id || open === r.t.id} onOpen={onOpen} hover={hover(r.t.id)} tight={C < 340} />)}
+      {down.map((r) => <Stub key={r.t.id} r={r} style={{ left: P, top: at.get(r.t.id)! - CARD / 2, width: C, height: CARD }} lit={hot === r.t.id} onOpen={onOpen} hover={hover(r.t.id)} tight={C < 340} />)}
     </section>
   );
 }
@@ -184,38 +184,33 @@ function Stub({ r, style, lit, onOpen, hover, tight }: { r: Row; style: CSSPrope
 }
 const Total = ({ of }: { of: Task[] }) => { const sum = (k: "add" | "del") => of.reduce((n, t) => n + (t.changes?.[k] || 0), 0); return <Delta add={sum("add")} del={sum("del")} />; };
 
-// ---------- Ses changements, à côté du plan ----------
-function Changes({ t, onClose, over }: { t: Task; onClose: () => void; over: boolean }) {
-  const all = useStore((s) => s.tasks), ids = [...partsOf(t.id, all).filter((p) => !p.plan_of && !p.check_of), t].filter((x) => x === t || x.status !== "todo"), key = ids.map((x) => `${x.id}:${x.updated}`).join();
-  const [diffs, setDiffs] = useState<Map<number, TaskDiff> | null>(null), [toggled, setToggled] = useState<Map<string, boolean>>(new Map()), [busy, setBusy] = useState(false);
-  const load = useCallback(async () => setDiffs(new Map(await Promise.all(ids.map(async (x): Promise<[number, TaskDiff]> => [x.id, await actions.diff(x.id, true).catch((e: Error) => ({ error: e.message }))])))), [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { load(); }, [load]);
-  useEffect(() => { const h = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !hasModal()) onClose(); }; addEventListener("keydown", h); return () => removeEventListener("keydown", h); }, [onClose]);
-  const steps = ids.map((x) => ({ x, d: diffs?.get(x.id) })).filter(({ x, d }) => d && (d.files?.length || (x === t && ids.length === 1))), total = steps.flatMap(({ d }) => d?.files ?? []);
-  const isOpen = (k: string, f: DiffFile) => toggled.get(k) ?? (!f.generated && f.add + f.del < 300 && total.length <= 25);
-  const act = async (p: Promise<unknown>) => { setBusy(true); await p; setBusy(false); };
-  return (
-    <aside aria-label={tr("Changes in “{0}”", t.title)} className={cn("flex min-h-0 flex-col overflow-hidden border-l bg-card", over ? "absolute inset-0 z-20 border-l-0" : "w-[min(620px,52%)] shrink-0")}>
-      <header className="flex shrink-0 items-start gap-3 border-b px-4 py-3">
-        <div className="grid min-w-0 flex-1 gap-1"><h3 className="text-[15px] leading-snug font-semibold [overflow-wrap:anywhere]">{t.title}</h3><InGit t={t} /></div>
-        <IconAction label={tr("Close")} onClick={onClose}><X /></IconAction>
-      </header>
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
-        {!diffs ? <p className="flex items-center gap-2 px-1 py-6 text-[13px] text-muted-foreground"><Loader2 size={14} className="animate-spin" />{tr("Reading the changes…")}</p> : !total.length ? <p className="px-4 py-10 text-center text-pretty text-muted-foreground">{steps[0]?.d?.error ?? tr("No file changed yet.")}</p> : steps.map(({ x, d }) => (
-          <section key={x.id} className="mb-4 grid grid-cols-[minmax(0,1fr)] gap-2">
-            {ids.length > 1 ? <h4 className="flex items-center gap-2 px-1 text-[13px] font-medium"><Face name={x.assignee} size={20} /><span className="min-w-0 flex-1 truncate">{x === t ? tr("Finishing touches") : x.title}</span>{d?.total && <Delta {...d.total} />}</h4>
-              : <p className="flex items-center gap-3 px-1 text-[13px] text-muted-foreground">{trn(total.length, "{0} file", "{0} files")}{d?.total && <Delta {...d.total} />}{t.status !== "done" && <Button size="xs" variant="ghost" className="ml-auto" onClick={load}><RefreshCw />{tr("Refresh")}</Button>}</p>}
-            {d!.files?.map((f) => { const k = `${x.id}/${f.path}`; return <FileDiff key={k} f={f} findings={[]} remarks={[]} open={isOpen(k, f)} onToggle={() => setToggled((m) => new Map(m).set(k, !isOpen(k, f)))} />; })}
-          </section>
-        ))}
-      </div>
-      <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-4 py-3">
-        <Button variant="outline" className="mr-auto" onClick={() => ui.openTask(t.id)}>{tr("Open the task")}</Button>
-        {t.status === "review" && !isReviewing(t) && <Button disabled={busy} onClick={() => act(run(actions.updateTask(t.id, { status: "done" }), tr("Task accepted.")))}><Check />{tr("Accept")}</Button>}
-        {canLand(t) && <Button disabled={busy} title={tr("A commit with this task's changes alone. Your files don't move.")} onClick={() => act(acts.land(t).then((ok) => ok && onClose()))}><GitCommitHorizontal />{tr("Commit to my branch")}</Button>}
-      </footer>
-    </aside>
-  );
+// ---------- Le zoom : boutons, Ctrl et la molette, ou deux doigts ----------
+// De loin, le plan garde toute la largeur et montre plus de lignes. De près, il déborde et se fait défiler.
+const STEPS = [0.4, 0.5, 0.6, 0.75, 0.9, 1, 1.2, 1.5, 2], limit = (z: number) => Math.min(2, Math.max(0.4, z));
+function useZoom(area: HTMLDivElement | null) {
+  const [z, set] = useState(() => limit(Number(stored("zoom")) || 1)), now = useRef(z), map = useRef<HTMLDivElement>(null), held = useRef<{ x: number; y: number; fx: number; fy: number } | null>(null);
+  const to = useCallback((next: number, x?: number, y?: number) => {
+    const m = map.current?.getBoundingClientRect(), a = area?.getBoundingClientRect();
+    if (!m || !a) return;
+    const px = x ?? a.left + a.width / 2, py = y ?? a.top + a.height / 2;
+    held.current = { x: px, y: py, fx: (px - m.left) / m.width, fy: (py - m.top) / m.height };
+    now.current = limit(next); set(now.current); store("zoom", now.current.toFixed(3));
+  }, [area]);
+  // Ce qui était sous la souris y reste.
+  useLayoutEffect(() => { const h = held.current, m = map.current?.getBoundingClientRect(); held.current = null; if (h && m && area) { area.scrollLeft += m.left + h.fx * m.width - h.x; area.scrollTop += m.top + h.fy * m.height - h.y; } }, [z, area]);
+  useEffect(() => {
+    if (!area) return;
+    let from: { gap: number; z: number } | null = null;
+    const gap = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const wheel = (e: WheelEvent) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); to(now.current * Math.exp(-Math.max(-15, Math.min(15, e.deltaY)) * 0.01), e.clientX, e.clientY); };
+    const start = (e: TouchEvent) => { from = e.touches.length === 2 ? { gap: gap(e.touches), z: now.current } : null; };
+    const pinch = (e: TouchEvent) => { if (!from || e.touches.length !== 2) return; e.preventDefault(); to(from.z * gap(e.touches) / from.gap, (e.touches[0].clientX + e.touches[1].clientX) / 2, (e.touches[0].clientY + e.touches[1].clientY) / 2); };
+    area.addEventListener("wheel", wheel, { passive: false }); area.addEventListener("touchstart", start, { passive: true }); area.addEventListener("touchmove", pinch, { passive: false });
+    return () => { area.removeEventListener("wheel", wheel); area.removeEventListener("touchstart", start); area.removeEventListener("touchmove", pinch); };
+  }, [area, to]);
+  const step = (way: 1 | -1) => to((way > 0 ? STEPS.find((s) => s > now.current + 0.01) : STEPS.findLast((s) => s < now.current - 0.01)) ?? now.current);
+  const whole = () => { const m = map.current?.getBoundingClientRect(); if (m && area) to(Math.min(1, (area.clientHeight - parseFloat(getComputedStyle(area).paddingBottom) - 4) / (m.height / now.current))); };
+  return { z, map, to, step, whole };
 }
 
 // ---------- La vue ----------
@@ -235,19 +230,18 @@ function usePlan(project: string | null, tasks: Task[]) {
 
 export function Branches({ choose }: { choose: ReactNode }) {
   const tasks = useStore((s) => s.tasks), hub = useStore((s) => s.hub), project = useStore((s) => s.project), ready = useStore((s) => s.ready), plan = usePlan(project, tasks);
-  const [box, setBox] = useState<HTMLDivElement | null>(null), [area, setArea] = useState<HTMLDivElement | null>(null), [room, setRoom] = useState(0), [width, setWidth] = useState(0), [open, setOpen] = useState<number | null>(null);
-  useEffect(() => setOpen(null), [project]);
-  useEffect(() => { if (!box || !area) return; const o = new ResizeObserver(() => { setRoom(box.clientWidth); setWidth(area.clientWidth); }); o.observe(box); o.observe(area); return () => o.disconnect(); }, [box, area]);
+  const [area, setArea] = useState<HTMLDivElement | null>(null), [width, setWidth] = useState(0);
+  const zoom = useZoom(area);
+  useEffect(() => { if (!area) return; const o = new ResizeObserver(() => setWidth(area.clientWidth)); o.observe(area); return () => o.disconnect(); }, [area]);
   const lines = useMemo(() => (plan ? linesOf(tasks, plan, hub, project) : []), [plan, tasks, hub, project]), rows = lines.flatMap((l) => [...l.up, ...l.down]);
   const count = (kinds: Kind[]) => rows.filter((r) => kinds.includes(r.kind)).length, mine = rows.filter((r) => r.ask || (r.kind === "review" && !isReviewing(r.t))).length, nReady = count(["ready"]), nGoing = count(["doing"]), nLater = count(["todo", "blocked"]) + lines.reduce((n, l) => n + l.more, 0);
-  const shown = tasks.find((t) => t.id === open), over = room < 1000, branches = !!project && !!hub?.projectInfo[project]?.branches;
-  const close = useCallback(() => setOpen(null), []);
-  const pick = (t: Task) => { const a = hub?.agents.find((x) => x.name === t.assignee); if (t.status === "todo" || t.status === "blocked" || !a || a.remote || a.lead) ui.openTask(t.id); else setOpen(open === t.id ? null : t.id); };
+  const branches = !!project && !!hub?.projectInfo[project]?.branches;
+  const pick = (t: Task) => { const a = hub?.agents.find((x) => x.name === t.assignee); ui.openTask(t.id, t.status === "todo" || t.status === "blocked" || !a || a.remote || a.lead ? {} : { tab: "changes" }); };
   // On arrive sur la branche de l'utilisateur, au milieu de l'écran, même quand vingt tâches attendent au-dessus.
-  const first = lines[0], drawn = !!first && width > 0;
+  const first = lines[0], drawn = !!first && width > 0, wide = zoom.z < 1 ? Math.floor(width / zoom.z) : width;
   useEffect(() => { if (!area || !drawn) return; const main = area.querySelector<HTMLElement>("[data-trunk]"); if (main) area.scrollTop += main.getBoundingClientRect().top - area.getBoundingClientRect().top - area.clientHeight / 2 + 34; }, [area, drawn, project]);
   return (
-    <div ref={setBox} className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-13 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-3 pb-2 sm:px-6">
         {choose}
         <p className="flex flex-wrap gap-x-3 text-[13px] text-muted-foreground">
@@ -260,11 +254,16 @@ export function Branches({ choose }: { choose: ReactNode }) {
         </div>
       </div>
       <div className="relative flex min-h-0 flex-1">
-        <div ref={setArea} className="flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto pb-4">
+        <div ref={setArea} className={cn("flex min-w-0 flex-1 flex-col overflow-y-auto pb-4 max-sm:pb-16", zoom.z > 1 ? "overflow-x-auto" : "overflow-x-hidden")}>
           {!plan ? <p className="m-auto flex items-center gap-2 py-10 text-[13px] text-muted-foreground"><Loader2 size={14} className="animate-spin" />{tr("Reading the branches…")}</p> : ready && !lines.length ? <Empty object="plante" title={tr("No branch to draw yet")} action={<Button variant="ink" onClick={() => ui.open("launch")}><Plus />{tr("Set up an agent")}</Button>}>{tr("Each task leaves from your branch here, and comes back to it when you commit it.")}</Empty>
-            : <div className="my-auto grid gap-10 pt-2">{width > 0 && lines.map((l) => <Plan key={l.key} line={l} width={width} open={open} onOpen={pick} />)}</div>}
+            : width > 0 && <div ref={zoom.map} className="my-auto grid gap-10 pt-2" style={{ zoom: zoom.z, width: wide }}>{lines.map((l) => <Plan key={l.key} line={l} width={wide} onOpen={pick} />)}</div>}
         </div>
-        {shown && <Changes key={shown.id} t={shown} onClose={close} over={over} />}
+          {lines.length > 0 && <div role="group" aria-label={tr("Zoom")} className="float absolute bottom-3 left-3 z-10 flex items-center rounded-full bg-popover p-0.5">
+            <IconAction label={tr("Zoom out")} keys={tr("Ctrl + wheel")} side="top" className="rounded-full" disabled={zoom.z <= STEPS[0]} onClick={() => zoom.step(-1)}><Minus /></IconAction>
+            <Tip label={tr("Actual size")} side="top"><button type="button" onClick={() => zoom.to(1)} className="h-7 w-12 rounded-full text-center text-[12.5px] font-medium tabular-nums hover:bg-accent">{Math.round(zoom.z * 100)} %</button></Tip>
+            <IconAction label={tr("Zoom in")} keys={tr("Ctrl + wheel")} side="top" className="rounded-full" disabled={zoom.z >= STEPS[STEPS.length - 1]} onClick={() => zoom.step(1)}><Plus /></IconAction>
+            <IconAction label={tr("See it whole")} side="top" className="rounded-full" onClick={zoom.whole}><Maximize /></IconAction>
+          </div>}
       </div>
     </div>
   );

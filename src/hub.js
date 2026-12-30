@@ -190,6 +190,9 @@ changes.on("change", pump);
 // Part utilisée des abonnements au travail ; de tous quand l'un est à sa limite, pour choisir lequel prend la suite.
 const gauges = () => quota.refresh(runtime.subscriptions().limits.length ? undefined : store.agents().filter((a) => a.hosted && !a.remote).map((a) => a.engine));
 
+// Une page reste ouverte pendant que tu travailles ailleurs avec le même abonnement. Sans Antigravity, qui peut faire clignoter une console : lui est relu après chaque tour.
+setInterval(() => { if (streams.size) void quota.refresh([...new Set(store.agents().filter((a) => a.hosted && !a.remote).map((a) => a.engine || "claude"))].filter((e) => e !== "antigravity")); }, 5 * 60_000).unref();
+
 function stream(req, res) {
   res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
   if (!streams.size) { offset = store.readFrom(0).offset; sent = { rest: "", agents: new Map(), board: boardSig() }; void gauges(); void models.refresh(undefined, pump); } // personne ne regardait
@@ -307,7 +310,7 @@ async function handle(req, res) {
     }
     if (p === "/api/tasks") return json(res, 200, store.tasks(proj(q("project"))));
     if (p === "/api/branches") return json(res, 200, await plan(proj(q("project"))));
-    if (p === "/api/diff") return json(res, 200, await review.taskDiff(proj(q("project")), q("id"), q("own") === "1"));
+    if (p === "/api/diff") return json(res, 200, await review.taskDiff(proj(q("project")), q("id")));
     if (p === "/api/notes") return json(res, 200, store.noteList(proj(q("project"))).map((n) => ({ ...n, content: store.noteGet(proj(q("project")), n.key) })));
     if (p === "/api/notes/diff") return json(res, 200, store.noteDiff(proj(q("project")), q("key"), q("from")));
     if (p === "/api/decisions") return json(res, 200, votes.decisions(proj(q("project"))));

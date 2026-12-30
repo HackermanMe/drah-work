@@ -3,7 +3,7 @@ import { cn } from "cn";
 import { Check, TriangleAlert, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCrew, useStore, type Agent } from "@/lib/api";
-import { displayName } from "@/lib/util";
+import { displayName, tagOf } from "@/lib/util";
 import { ui } from "@/lib/ui";
 import { Face } from "./Face";
 import { tr, trx } from "@/lib/i18n";
@@ -37,7 +37,7 @@ export function Steps() {
 // Le côté serveur d'abord : c'est lui qui écrit l'accord dans les exemples.
 const server = (n: string) => (/(^|[-_])(api|back|backend|server|serveur|service)([-_]|$)/.test(n) ? 0 : 1);
 function samples(crew: Agent[]) {
-  const [a, b] = [...crew].sort((x, y) => server(x.name) - server(y.name)).map((x) => `@${x.name}`);
+  const [a, b] = [...crew].sort((x, y) => server(x.name) - server(y.name)).map((x) => `@${tagOf(x.name)}`);
   return b ? [
     { title: tr("One feature, two agents"), text: tr("We're adding: describe the feature.\n{0} build the server side and write the contract.\n{1} build the screen: ask {2} for the contract and send errors straight back to it.", a, b, a), select: tr("describe the feature") },
     { title: tr("A bug between two folders"), text: tr("Bug: describe what happens.\n{0} show the request you send, {1} what you receive. Find the cause together and fix it on the right side.", b, a), select: tr("describe what happens") },

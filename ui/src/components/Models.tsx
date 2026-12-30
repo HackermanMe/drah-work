@@ -1,18 +1,19 @@
-// Les modèles de l'équipe : qui utilise quoi, et ce que l'utilisateur permet. Le reste ne sert jamais, même en relais.
+// Les agents et leurs modèles : qui utilise quoi, ce qu'ils font seuls, et les modèles que l'utilisateur permet. Le reste ne sert jamais, même en relais.
 import { useState } from "react";
 import { Check, ChevronDown, ChevronRight, Plus } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { actions, useCrew, useStore, type Engine, type HubState, type Option, type Start } from "@/lib/api";
+import { actions, useCrew, useStore, type Engine, type HubState, type Option, type Settings, type Start } from "@/lib/api";
 import { displayName, listOf } from "@/lib/util";
 import { ui } from "@/lib/ui";
 import { tr, trn } from "@/lib/i18n";
 import { Another } from "./Engines";
 import { Face, Portrait } from "./Face";
-import { Choose, confirmAction, Effort, everyModel, isOff, levelName, ModelField, modelIn, ModelPick, offered, postOf, run, splitTool, startOf, toast, useModel, withTool } from "./shared";
+import { Choose, confirmAction, contextOptions, Effort, everyModel, Field, isOff, levelName, modeHint, ModelField, modelIn, ModelPick, offered, Pick, postOf, run, splitTool, startOf, toast, Toggle, useModel, withTool } from "./shared";
 
+const IDLE = [{ id: "", label: tr("Never") }, ...[10, 30, 60, 120].map((n) => ({ id: String(n), label: n < 60 ? tr("After {0} minutes", n) : trn(n / 60, "After {0} hour", "After {0} hours") }))];
 const save = (p: Parameters<typeof actions.saveSettings>[0]) => run(actions.saveSettings(p));
 const startWith = (engine: string, v: Start) => (engine === "claude" ? { defaults: v } : { others: { [engine]: v } });
 
@@ -53,7 +54,7 @@ function Tool({ e, hub }: { e: Engine; hub: HubState }) {
         <div className="min-w-0"><h4 className="text-sm font-medium">{e.name}</h4>{e.label !== e.name && <p className="text-[12.5px] text-muted-foreground">{e.label}</p>}</div>
         <Choose label={tr("Models allowed with {0}", e.name)} value={mode} onChange={(v) => (v === "all" ? set(null) : v === "none" ? set([]) : choose())} options={[["all", tr("All of them")], ...(named.length ? [["some", tr("I choose")] as ["some", string]] : []), ["none", tr("None of them")]]} size="sm" />
       </div>
-      {!named.length && e.acp && mode !== "none" && <Button variant="outline" size="sm" className="w-fit" disabled={asking} onClick={ask}>{asking ? tr("Asking…") : tr("See its models")}</Button>}
+      {!named.length && e.acp && mode !== "none" && (list[0]?.fixed ? <p className="text-[12.5px] text-pretty text-muted-foreground">{tr("With your account, it chooses the model itself: there is nothing to pick here.")}</p> : <Button variant="outline" size="sm" className="w-fit" disabled={asking} onClick={ask}>{asking ? tr("Asking…") : tr("See its models")}</Button>)}
       {mode === "some" && <div className="arrive flex flex-wrap gap-1.5">
         {[...(long ? [] : named), ...chosen.filter((m) => long || !named.some((n) => n.id === m.id))].map((m) => { const on = only!.includes(m.id); return (
           <button key={m.id} type="button" aria-pressed={on} onClick={() => flip(m.id)} className={cn("inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium ring-1", on ? "bg-mine ring-transparent hover:ring-primary" : "text-muted-foreground ring-input hover:bg-accent hover:text-foreground")}>{on && <Check size={14} className="shrink-0" />}{m.label}</button>
@@ -79,6 +80,21 @@ function More({ list, onAdd }: { list: Option[]; onAdd: (id: string) => void }) 
   );
 }
 
+// Ce que les agents font seuls, et quand ils se reposent.
+function Habits({ hub }: { hub: HubState }) {
+  const s = hub.settings, def = (p: Partial<Settings["defaults"]>) => save({ defaults: p }), claude = hub.engines.some((e) => e.id === "claude" && e.installed);
+  return (
+    <section className="grid gap-5 border-t pt-5"><h3 className="text-[15px] font-semibold">{tr("How they work")}</h3>
+      <Field label={tr("What new agents do without asking")} hint={modeHint(hub, s.defaults.permissionMode, claude ? "claude" : hub.usualEngine)}>{(id) => <Pick id={id} value={s.defaults.permissionMode || ""} onChange={(permissionMode) => def({ permissionMode })} options={hub.permissionModes} />}</Field>
+      <Field label={tr("Put an idle agent to sleep")} hint={tr("Frees the computer's memory. It wakes up on its own at the next message.")}>{(id) => <Pick id={id} value={s.idleMinutes ? String(s.idleMinutes) : ""} onChange={(v) => save({ idleMinutes: Number(v) || 0 })} options={IDLE} />}</Field>
+      <details className="group"><summary className="flex w-fit list-none items-center gap-1 rounded text-[13.5px] font-medium text-muted-foreground hover:text-foreground"><ChevronRight size={15} className="transition-transform group-open:rotate-90" />{tr("Advanced, for new agents")}</summary><div className="mt-4 grid gap-5">
+        <Field label={tr("Compact their memory at")}>{(id) => <Pick id={id} value={s.defaults.autocompact ? String(s.defaults.autocompact) : ""} onChange={(v) => def({ autocompact: Number(v) || 0 })} options={contextOptions(hub)} />}</Field>
+        {claude && <Toggle label={tr("Light profile")} checked={!!s.defaults.light} onChange={(light) => def({ light })} hint={tr("With Claude: without your plugins, skills, MCP servers and global rules. Half as much to reread at the start.")} />}
+      </div></details>
+    </section>
+  );
+}
+
 export function Models() {
   const hub = useStore((s) => s.hub), lead = useCrew().find((a) => a.lead);
   if (!hub) return null;
@@ -92,6 +108,7 @@ export function Models() {
         <Post face={lead ? <Face name={lead.name} size={40} /> : <Portrait name="chef" hue={85} role="lead" size={40} />} name={tr("Team lead")} hint={tr("Splitting work takes a good model. One already in place keeps its own.")} now={postOf(hub, "lead")} options={everyModel(hub)} only={only} onChange={(v) => save({ leadModel: v.model, leadEffort: v.effort })} />
         <Post face={<Face name="relecteur" size={40} />} name={tr("Reviewer")} hint={tr("A different model from your agents' catches other mistakes.")} now={postOf(hub, "review")} options={everyModel(hub, true)} only={only} onChange={(v) => save({ reviewModel: v.model, reviewEffort: v.effort })} />
       </section>
+      <Habits hub={hub} />
       <section className="grid gap-4 border-t pt-5"><div><h3 className="text-[15px] font-semibold">{tr("Allowed models")}</h3><p className="mt-0.5 text-[13px] text-pretty text-muted-foreground">{tr("The rest is never used, even when a plan runs out. With “All of them”, a new model is there as soon as it comes out.")}</p></div>
         {tools.map((e) => <Tool key={e.id} e={e} hub={hub} />)}
       </section>

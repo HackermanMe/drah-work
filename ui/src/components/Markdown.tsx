@@ -4,26 +4,26 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import { Copy } from "lucide-react";
-import { useStore } from "@/lib/api";
+import { useStore, type Agent } from "@/lib/api";
 import { ui } from "@/lib/ui";
-import { hueOf, named } from "@/lib/util";
+import { displayName, hueOf, named, tagged } from "@/lib/util";
 import { IconAction, copy } from "./shared";
 import { tr } from "@/lib/i18n";
 
 interface Node { type: string; value?: string; children?: Node[]; data?: object }
 const TEAM = new Set(["all", "tous", "user"]);
 
-// Un retour à la ligne se voit, comme dans une messagerie ; @nom prend la couleur de la personne.
-const chatText = (names: Set<string>) => () => (tree: Node) => {
+// Un retour à la ligne se voit, comme dans une messagerie ; @nom prend la couleur de la personne et le nom que l'utilisateur lui a donné.
+const chatText = (crew: Agent[]) => () => (tree: Node) => {
   const walk = (n: Node) => {
     n.children = n.children?.flatMap((c): Node[] => {
       if (c.type !== "text") { walk(c); return [c]; }
-      return c.value!.split(/(\n|@[a-z0-9][a-z0-9-]*|#\d{5,8}\b(?: « [^»]+ »)?)/gi).filter(Boolean).map((v): Node => {
+      return c.value!.split(/(\n|(?<![\p{L}\p{N}_@])@[\p{L}\p{N}][\p{L}\p{N}-]*|#\d{5,8}\b(?: « [^»]+ »)?)/giu).filter(Boolean).map((v): Node => {
         if (v === "\n") return { type: "break" };
         if (/^#\d{5}/.test(v)) return { type: "task", data: { hName: "a", hProperties: { href: `#tache-${parseInt(v.slice(1), 10)}` } }, children: [{ type: "text", value: v }] };
-        const name = v[0] === "@" ? v.slice(1).toLowerCase() : "";
-        if (!name || !(names.has(name) || TEAM.has(name))) return { type: "text", value: v };
-        return { type: "mention", data: { hName: "span", hProperties: { className: "who font-medium", style: `--who-h:${name === "all" || name === "tous" ? "var(--h)" : hueOf(name)}` } }, children: [{ type: "text", value: v }] };
+        const said = v[0] === "@" ? v.slice(1).toLowerCase() : "", name = TEAM.has(said) ? said : said && tagged(said, crew);
+        if (!name) return { type: "text", value: v };
+        return { type: "mention", data: { hName: "span", hProperties: { className: "who font-medium", style: `--who-h:${name === "all" || name === "tous" ? "var(--h)" : hueOf(name)}` } }, children: [{ type: "text", value: name === "all" || name === "tous" ? v : `@${displayName(name)}` }] };
       });
     });
   };
@@ -52,6 +52,6 @@ const paint = rehypeHighlight(), PAINT = [() => paint]; // le colorateur prépar
 const COMPONENTS = { code: Code, pre: Pre, a: ({ href, children }: ComponentProps<"a">) => href?.startsWith("#tache-") ? <TaskRef id={Number(href.slice(7))}>{children}</TaskRef> : <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> };
 
 export const Markdown = memo(function Markdown({ text, cwd = "", className = "" }: { text: string; cwd?: string; className?: string }) {
-  const cast = useStore((s) => s.cast), plugins = useMemo(() => [remarkGfm, chatText(new Set(cast.keys()))], [cast]);
+  const cast = useStore((s) => s.cast), plugins = useMemo(() => [remarkGfm, chatText([...cast.values()])], [cast]);
   return <Base.Provider value={cwd}><div className={`md ${className}`}><ReactMarkdown remarkPlugins={plugins} rehypePlugins={PAINT} components={COMPONENTS} urlTransform={(u) => (/^(https?:|mailto:|vscode:|#|\/)/i.test(u) ? u : "")}>{named(text, (t) => `#${t.id}`)}</ReactMarkdown></div></Base.Provider>;
 });

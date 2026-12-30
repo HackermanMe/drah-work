@@ -46,6 +46,16 @@ export const fullLook = (name: string, s?: string) => lookOf(name, parseLook(s))
 
 // ---------- Noms ----------
 export const displayName = (name: string) => (name === "user" ? getStore().hub?.settings.me.label || tr("You") : name === "relecteur" ? tr("Reviewer") : name === "bridge" ? "Drah Work" : name.startsWith("user@") ? name.slice(5) : agentOf(name)?.label || name);
+// Le nom qu'on tape après @ : le nom affiché s'il ne désigne que lui, sinon le nom technique. Le moteur comprend les deux.
+const slug = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+export const TAG = /(?<![\p{L}\p{N}_@])@([\p{L}\p{N}][\p{L}\p{N}-]*)/gu;
+export function tagOf(name: string, label = agentOf(name)?.label ?? "") {
+  const s = slug(label), here = agentOf(name)?.project;
+  const taken = !s || ["all", "tous", "user", "moi"].includes(s) || [...getStore().cast.values()].some((a) => a.name !== name && (a.name === s || (a.project === here && slug(a.label ?? "") === s)));
+  return taken ? name : label.trim().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
+}
+export const tagged = (raw: string, crew: Agent[]) => { const s = slug(raw); return (crew.find((a) => a.name === raw.toLowerCase()) ?? (s ? crew.find((a) => slug(a.label ?? "") === s) : undefined))?.name; };
+export const withNames = (text: string) => (text.includes("@") ? text.replace(TAG, (as, n: string) => (agentOf(n.toLowerCase())?.label ? `@${displayName(n.toLowerCase())}` : as)) : text);
 export const recipient = (name: string) => (name === "user" ? tr("you") : name === "all" ? tr("everyone") : displayName(name));
 export const listOf = (names: string[]) => names.length < 2 ? names.join("") : tr("{0} and {1}", names.slice(0, -1).join(", "), names.at(-1));
 export const engineOf = (id?: string) => getStore().hub?.engines.find((e) => e.id === (id || "claude"));
@@ -114,7 +124,7 @@ export const fileName = (p: string) => (p.split(/[\\/]/).pop() || p).replace(/^\
 export const named = (text: string, put = (t: Task) => quoted(t.title)) => (!/#\d{5}/.test(text) ? text : getStore().tasks.filter((t) => text.includes(`#${t.id}`)).reduce((s, t) =>
   s.replace(new RegExp(`#${t.id}\\b(?:(?: ?[:–—-] ?| « ?| “| \\(| )${t.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?: ?»|”|\\))?| « [^»]+ »| “[^”]+”)?`, "gi"), () => put(t)), text));
 // Texte d'un message sur une ligne, sans la mise en forme.
-export const plain = (s: string) => named(s).replace(/```[\s\S]*?```/g, " (code) ").replace(/^\s*[-*+]\s+/gm, "").replace(/[*_`#>|]/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim();
+export const plain = (s: string) => withNames(named(s)).replace(/```[\s\S]*?```/g, " (code) ").replace(/^\s*[-*+]\s+/gm, "").replace(/[*_`#>|]/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim();
 export const isMine = (m: Message) => m.from === "user";
 
 // ---------- Petits choix mémorisés dans ce navigateur ----------

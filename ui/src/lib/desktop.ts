@@ -1,7 +1,7 @@
 // Application de bureau (PWA) : installation, pastille sur l'icône, notifications avec réponses en boutons.
 import { useSyncExternalStore } from "react";
 import { actions, hooks, type Approval, type HubState, type Limit, type Message } from "./api";
-import { displayName, engineName, listOf, named, when } from "./util";
+import { displayName, engineName, listOf, named, withNames, when } from "./util";
 import { ui } from "./ui";
 import { LANG, tr, trn } from "@/lib/i18n";
 
@@ -32,7 +32,7 @@ export const badge = (n: number) => { (n ? navigator.setAppBadge?.(n) : navigato
 async function show(tag: string, title: string, text: string, buttons: string[], data: object) {
   if (!S.notify || document.hasFocus()) return;
   const reg = await navigator.serviceWorker?.getRegistration();
-  const body = named(text).replace(/[*`#]/g, "").replace(/\s+/g, " ").trim().slice(0, 220);
+  const body = withNames(named(text)).replace(/[*`#]/g, "").replace(/\s+/g, " ").trim().slice(0, 220);
   await reg?.showNotification(title, { tag, body, icon: "/icon-192.png", requireInteraction: true, data, actions: buttons.slice(0, 2).map((t, i) => ({ action: String(i), title: t })) } as NotificationOptions);
 }
 async function dismiss(tag: string) { for (const n of (await (await navigator.serviceWorker?.getRegistration())?.getNotifications({ tag })) ?? []) n.close(); }

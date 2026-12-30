@@ -1,12 +1,14 @@
 // Les tâches de l'équipe : un tableau où l'on ajoute, glisse et relance d'un geste, et une fiche par tâche.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { cn } from "cn";
-import { ChevronDown, CircleCheck, CircleX, FileText, Gauge, GitBranch, GitCommitHorizontal, Hourglass, Link2, ListTree, Maximize2, Plus, RotateCw, UserRound, UsersRound } from "lucide-react";
+import { Check, ChevronDown, CircleCheck, CircleX, FileText, Gauge, GitBranch, GitCommitHorizontal, Hourglass, Link2, ListTree, Maximize2, Plus, RotateCw, UsersRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { actions, useAgent, useCrew, useStore, type Spent, type Task, type TaskStatus } from "@/lib/api";
-import { ago, displayName, doing, isActive, lasting, listOf, money, tokens } from "@/lib/util";
+import { ago, displayName, doing, isActive, lasting, listOf, money, tokens, tagged } from "@/lib/util";
 import { ui, useUi } from "@/lib/ui";
 import { acts } from "./acts";
 import { Branches } from "./Branches";
@@ -58,17 +60,37 @@ function Card({ t, all }: { t: Task; all: Task[] }) {
   );
 }
 
+// Qui s'en occupe : on cherche, on coche, un seul ou plusieurs. Le premier coché pilote ; un clic donne ce rôle à un autre.
+function WhoPick({ value, onChange, children, open, onOpenChange }: { value: string[]; onChange: (names: string[]) => void; children: ReactNode; open?: boolean; onOpenChange?: (v: boolean) => void }) {
+  const crew = useCrew(), flip = (n: string) => onChange(value.includes(n) ? value.filter((x) => x !== n) : [...value, n]);
+  return (
+    <Popover open={open} onOpenChange={onOpenChange} modal>
+      <PopoverTrigger asChild>{children}</PopoverTrigger>
+      <PopoverContent align="start" className="w-80 p-0"><Command>
+        {crew.length > 6 && <CommandInput placeholder={tr("Find an agent")} />}
+        <CommandList className="max-h-72" aria-multiselectable="true"><CommandEmpty>{tr("Nobody by that name on this floor.")}</CommandEmpty>
+          <CommandGroup>{crew.map((a) => { const on = value.includes(a.name); return (
+            <CommandItem key={a.name} value={a.name} keywords={[displayName(a.name), a.role ?? "", a.lead ? tr("team lead") : ""]} onSelect={() => flip(a.name)} aria-checked={on}>
+              <span className={cn("grid size-4.5 shrink-0 place-items-center rounded-[5px] border border-input", on && "border-primary bg-primary")}>{on && <Check className="size-3.5! text-primary-foreground!" />}</span>
+              <Face name={a.name} size={24} /><span className="min-w-0 flex-1"><span className="block truncate font-medium">{displayName(a.name)}</span>{(a.lead || a.role) && <span className="block truncate text-[12px] text-muted-foreground">{a.lead ? tr("team lead") : a.role}</span>}</span>
+              {on && value.length > 1 && (value[0] === a.name ? <span className="shrink-0 px-1.5 text-[12px] font-medium text-primary">{tr("leads")}</span> : <button type="button" tabIndex={-1} className="shrink-0 rounded-md px-1.5 py-0.5 text-[12px] text-muted-foreground hover:bg-background hover:text-foreground" onClick={(e) => { e.stopPropagation(); onChange([a.name, ...value.filter((x) => x !== a.name)]); }}>{tr("Let it lead")}</button>)}
+            </CommandItem>
+          ); })}</CommandGroup>
+        </CommandList></Command></PopoverContent>
+    </Popover>
+  );
+}
+
 // Ajout éclair : un titre, Entrée, et la tâche part. « @web Corriger le menu » choisit l'agent ; « @web @api … » les met à deux dessus, le premier pilote.
 function QuickAdd() {
-  const crew = useCrew(), [title, setTitle] = useState(""), [who, setWho] = useState("");
-  const cited = [...new Set([...title.matchAll(/(?:^|\s)@([a-z0-9-]+)/gi)].map((m) => m[1].toLowerCase()))].filter((n) => crew.some((a) => a.name === n)), helpers = cited.slice(1), assignee = cited[0] ?? (crew.some((a) => a.name === who) ? who : crew.find((a) => !a.lead)?.name ?? crew[0]?.name);
+  const crew = useCrew(), [title, setTitle] = useState(""), [who, setWho] = useState<string[]>([]);
+  const cited = [...new Set([...title.matchAll(/(?:^|\s)@([\p{L}\p{N}-]+)/gu)].map((m) => tagged(m[1], crew)).filter((n) => n !== undefined))], chosen = who.filter((n) => crew.some((a) => a.name === n)), usual = crew.find((a) => !a.lead) ?? crew[0], [assignee, ...helpers] = cited.length ? cited : chosen.length ? chosen : usual ? [usual.name] : [];
   if (!assignee) return null;
-  const clean = title.replace(/(^|\s)@([a-z0-9-]+)/gi, (all, _, n) => (cited.includes(n.toLowerCase()) ? "" : all)).trim();
-  const submit = (e: FormEvent) => { e.preventDefault(); if (!clean) return; setTitle(""); setWho(assignee); run(actions.addTask({ title: clean, assignee, with: helpers }).then(() => true)).then((ok) => { if (!ok) setTitle(title); }); };
+  const clean = title.replace(/(^|\s)@([\p{L}\p{N}-]+)/gu, (all, _, n) => (tagged(n, crew) ? "" : all)).trim();
+  const submit = (e: FormEvent) => { e.preventDefault(); if (!clean) return; setTitle(""); setWho([assignee, ...helpers]); run(actions.addTask({ title: clean, assignee, with: helpers }).then(() => true)).then((ok) => { if (!ok) setTitle(title); }); };
   return (
     <form onSubmit={submit} className="flex items-center gap-1 rounded-xl border border-dashed border-input py-1 pr-1 pl-1.5 focus-within:border-solid focus-within:border-ring focus-within:bg-card">
-      <Tip label={tr("For {0}. Change", displayName(assignee))}><button type="button" aria-label={tr("For {0}. Change", displayName(assignee))} className="hit rounded-[29%]" onClick={(e) => openMenuAt(e.currentTarget, crew.map((a) => ({ label: displayName(a.name), face: a.name, hint: a.lead ? tr("team lead") : undefined, on: a.name === assignee, run: () => setWho(a.name) })))}><Face name={assignee} size={22} /></button></Tip>
-      {helpers.map((n) => <Face key={n} name={n} size={22} className="ml-0.5" />)}
+      <WhoPick value={cited.length ? cited : chosen} onChange={(names) => { setWho(names); if (cited.length) setTitle(clean); }}><button type="button" aria-label={tr("For {0}. Change", listOf([assignee, ...helpers].map(displayName)))} title={tr("For {0}. Change", listOf([assignee, ...helpers].map(displayName)))} className="hit flex shrink-0 rounded-[29%]">{[assignee, ...helpers].map((n, i) => <Face key={n} name={n} size={22} className={cn(i > 0 && "-ml-1.5")} />)}</button></WhoPick>
       <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tr("Add a task")} title={tr("Write @name to choose the agent, or several to put them on it together")} aria-label={tr("Title of the new task")} className="h-7 min-w-0 flex-1 bg-transparent px-1.5 text-[13.5px] outline-none placeholder:text-muted-foreground" />
       {clean ? <Key className="mr-1">{tr("Enter")}</Key> : <IconAction label={tr("Full form")} keys="T" className="size-7 text-muted-foreground" onClick={() => ui.openTask(null, { assignee })}><Maximize2 /></IconAction>}
     </form>
@@ -122,7 +144,7 @@ function Cost({ of }: { of: Task[] }) {
 const Proof = ({ p }: { p: NonNullable<Task["proof"]> }) => <p className="flex shrink-0 items-center gap-1.5 text-[12.5px] text-muted-foreground">{p.ok ? <CircleCheck size={14} className="shrink-0 text-ok" /> : <CircleX size={14} className="shrink-0 text-destructive" />}<span className="min-w-0 truncate"><code className="font-mono text-foreground">{p.cmd}</code> {p.ok ? tr("passes, in {0}", lasting(p.ms)) : tr("fails")}, {ago(p.at)}</span></p>;
 
 // Où en est son travail dans git : il attend quelqu'un qui écrit aux mêmes lignes, il a sa branche, ou il est commité chez l'utilisateur.
-export function InGit({ t }: { t: Task }) {
+function InGit({ t }: { t: Task }) {
   const line = "flex min-w-0 shrink-0 items-center gap-1.5 text-[12.5px] text-muted-foreground", b = t.branch;
   return <>
     {t.waits && <p className={line} title={t.waits.files.join("\n")}><Hourglass size={14} className="shrink-0" /><span className="min-w-0 truncate">{tr("Reaches your folder when {0} is done: same lines in {1}", listOf(t.waits.by.map(displayName)), t.waits.files[0].split("/").pop()!)}</span></p>}
@@ -134,23 +156,24 @@ export function InGit({ t }: { t: Task }) {
 
 type Draft = { title: string; details: string; assignee: string; with: string[]; status: TaskStatus; contract: string; depends_on: number[] };
 const blank: Draft = { title: "", details: "", assignee: "", with: [], status: "todo", contract: "", depends_on: [] };
+const chip = "flex h-8 max-w-full items-center gap-1.5 rounded-full border border-input px-2.5 text-[13px] font-medium hover:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-muted-foreground";
 // Une propriété de la tâche : sa valeur se lit et se change au même endroit.
 const Chip = ({ label, items, children, off }: { label: string; items: () => Item[]; children: ReactNode; off?: boolean }) => (
-  <button type="button" aria-label={label} aria-haspopup="menu" onClick={(e) => openMenuAt(e.currentTarget, items())} className={cn("flex h-8 max-w-full items-center gap-1.5 rounded-full border border-input px-2.5 text-[13px] font-medium hover:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-muted-foreground", off && "border-dashed font-normal text-muted-foreground")}>{children}<ChevronDown /></button>
+  <button type="button" aria-label={label} aria-haspopup="menu" onClick={(e) => openMenuAt(e.currentTarget, items())} className={cn(chip, off && "border-dashed font-normal text-muted-foreground")}>{children}<ChevronDown /></button>
 );
 
 export function TaskSheet() {
   const u = useUi((s) => s.task), tasks = useStore((s) => s.tasks), notes = useStore((s) => s.notes), crew = useCrew(), [d, setD] = useState<Draft>(blank), [busy, setBusy] = useState(false), [tab, setTab] = useState("details");
   const start = useRef<Draft>(blank), kept = useRef<Task | null>(null); // l'état à l'ouverture : on n'enregistre que ce que tu as changé, même si la tâche avance entre-temps
-  const task = u?.id ? tasks.find((t) => t.id === u.id) ?? null : null;
+  const task = u?.id ? tasks.find((t) => t.id === u.id) ?? null : null, [choosing, setChoosing] = useState(false);
   const parts = task ? partsOf(task.id, tasks) : [], whole = task && tasks.find((t) => t.id === wholeOf(task));
   const jobs = (id: string) => d.with.find((n) => crew.some((a) => a.name === n && a.job === id)), architect = !d.contract && jobs("architect"), tester = jobs("tests"), alone = d.with.every((n) => n === architect || n === tester);
   if (task) kept.current = task;
   useEffect(() => {
     if (!u) return;
-    start.current = task ? { title: task.title, details: task.details || "", assignee: task.assignee, with: task.with || [], status: task.status, contract: task.contract || "", depends_on: task.depends_on || [] } : { ...blank, title: u.title ?? "", details: u.details ?? "", assignee: u.assignee ?? crew.find((a) => !a.lead)?.name ?? crew[0]?.name ?? "" };
+    start.current = task ? { title: task.title, details: task.details || "", assignee: task.assignee, with: task.with || [], status: task.status, contract: task.contract || "", depends_on: task.depends_on || [] } : { ...blank, title: u.title ?? "", details: u.details ?? "", assignee: u.assignee ?? (crew.length === 1 ? crew[0].name : "") };
     setD(start.current);
-    setTab(task && (task.status === "review" || task.review?.state || (task.status === "done" && task.changes?.files)) ? "changes" : "details");
+    setTab(task && (u.tab || task.status === "review" || task.review?.state || (task.status === "done" && task.changes?.files)) ? "changes" : "details");
     // eslint-disable-next-line react-hooks/exhaustive-deps -- rempli à l'ouverture seulement : une mise à jour de l'équipe n'écrase pas la saisie
   }, [u?.n]);
   useEffect(() => { if (u?.id && !task) ui.closeTask(); }, [u?.id, task]); // supprimée pendant qu'on la lisait
@@ -159,7 +182,8 @@ export function TaskSheet() {
   const leadsToMe = (id: number, seen = new Set<number>()): boolean => id === task?.id || (!seen.has(id) && (seen.add(id), (tasks.find((t) => t.id === id)?.depends_on || []).some((x) => leadsToMe(x, seen))));
   const candidates = tasks.filter((t) => d.depends_on.includes(t.id) || (t.status !== "done" && !(task && leadsToMe(t.id)))), waits = d.depends_on.map((id) => tasks.find((t) => t.id === id)?.title ?? `#${id}`);
   const save = async () => {
-    if (busy || !d.title.trim() || !d.assignee) return;
+    if (busy || !d.title.trim()) return;
+    if (!d.assignee) return setChoosing(true);
     if (task && !changed) return ui.closeTask();
     setBusy(true);
     const body = { ...d, title: d.title.trim(), contract: d.contract || null }, patch = Object.fromEntries(Object.entries(body).filter(([k, v]) => JSON.stringify(v || "") !== JSON.stringify(start.current[k as keyof Draft]))), names = team(d).map(displayName);
@@ -168,23 +192,24 @@ export function TaskSheet() {
     if (ok) ui.closeTask();
   };
   const reading = !!task && tab === "changes";
+  const pieces = (parts.length > 0 || whole) && <ul aria-label={tr("Parts of this task")} className="grid shrink-0 grid-cols-1 gap-0.5 rounded-xl border p-1">{(whole ? [whole] : parts).map((p) => <li key={p.id}><button type="button" onClick={() => ui.openTask(p.id)} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] hover:bg-accent"><Face name={p.assignee} size={20} /><span className="min-w-0 flex-1 truncate">{whole ? tr("part of “{0}”", p.title) : p.title}</span><span className={cn("size-2 shrink-0 rounded-full", COLS.find((c) => c.id === p.status)!.dot)} /><span className="text-[12.5px] text-muted-foreground">{labelOf(p.status)}</span></button></li>)}</ul>;
   const form = (
     <form className="flex min-h-0 flex-1 flex-col gap-3" onSubmit={(e) => { e.preventDefault(); save(); }} onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); } }}>
       <textarea autoFocus={!task} rows={1} value={d.title} onChange={(e) => put({ title: e.target.value.replace(/\n/g, " ") })} onKeyDown={(e) => { if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.currentTarget.form?.querySelector<HTMLTextAreaElement>("[data-details]")?.focus(); } }} aria-label={tr("Title")} placeholder={tr("What needs to be done?")} className="field-sizing-content w-full shrink-0 resize-none rounded-lg bg-transparent text-[18px] leading-snug font-semibold outline-none placeholder:text-muted-foreground" />
       <div className="flex shrink-0 flex-wrap gap-1.5">
-        <Chip label={tr("Assigned to")} off={!d.assignee} items={() => crew.map((a) => ({ label: displayName(a.name), face: a.name, hint: a.lead ? tr("team lead") : a.role || undefined, on: a.name === d.assignee, run: () => put({ assignee: a.name, with: d.with.filter((n) => n !== a.name) }) }))}>{d.assignee ? <><Face name={d.assignee} size={20} className="-ml-1" />{displayName(d.assignee)}</> : <><UserRound />{tr("To whom?")}</>}</Chip>
-        {d.assignee && crew.length > 1 && <Chip label={tr("Teammates on this task")} off={!d.with.length} items={() => crew.filter((a) => a.name !== d.assignee).map((a) => ({ label: displayName(a.name), face: a.name, hint: a.lead ? tr("team lead") : a.role || undefined, on: d.with.includes(a.name), run: () => put({ with: d.with.includes(a.name) ? d.with.filter((x) => x !== a.name) : [...d.with, a.name] }) }))}>{d.with.length ? <><span className="-ml-1 flex">{d.with.map((n, i) => <Face key={n} name={n} size={20} className={cn(i > 0 && "-ml-1.5")} />)}</span><span className="max-w-56 truncate">{tr("with {0}", listOf(d.with.map(displayName)))}</span></> : <><UsersRound />{tr("With someone else")}</>}</Chip>}
+        <WhoPick value={team(d)} onChange={([assignee = "", ...helpers]) => put({ assignee, with: helpers })} open={choosing} onOpenChange={setChoosing}><button type="button" aria-label={tr("Assigned to")} className={cn(chip, !d.assignee && "border-dashed font-normal text-muted-foreground")}>
+          {d.assignee ? <><span className="-ml-1 flex">{team(d).map((n, i) => <Face key={n} name={n} size={20} className={cn(i > 0 && "-ml-1.5")} />)}</span><span className="max-w-72 truncate">{displayName(d.assignee)}{d.with.length > 0 && ` ${tr("with {0}", listOf(d.with.map(displayName)))}`}</span></> : <><UsersRound />{tr("To whom?")}</>}<ChevronDown /></button></WhoPick>
         {task && <Chip label={tr("Status")} items={() => COLS.map((c) => ({ label: c.label, on: c.id === d.status, run: () => put({ status: c.id }) }))}><span className={cn("size-2 rounded-full", COLS.find((c) => c.id === d.status)!.dot)} />{labelOf(d.status)}</Chip>}
         <Chip label={tr("Contract to follow")} off={!d.contract} items={() => [...notes.map((n): Item => ({ label: n.key, hint: `v${n.v}`, on: n.key === d.contract, run: () => put({ contract: n.key }) })), ...(notes.length ? ["-" as const] : []), { label: tr("No contract"), on: !d.contract, run: () => put({ contract: "" }) }]}><FileText /><span className="truncate">{d.contract || tr("Contract")}</span></Chip>
         {candidates.length > 0 && <Chip label={tr("Waits for the end of")} off={!waits.length} items={() => candidates.map((t) => ({ label: t.title, face: t.assignee, on: d.depends_on.includes(t.id), run: () => put({ depends_on: d.depends_on.includes(t.id) ? d.depends_on.filter((x) => x !== t.id) : [...d.depends_on, t.id] }) }))}><Link2 /><span className="max-w-56 truncate">{waits.length ? waits.length > 1 ? trn(waits.length, "Waits for {0} task", "Waits for {0} tasks") : tr("Waits for “{0}”", waits[0]) : tr("Waits for another task")}</span></Chip>}
       </div>
       {d.with.length > 0 && !parts.length && <p className="shrink-0 text-[12.5px] text-pretty text-muted-foreground">{[architect && (alone ? tr("{0} writes the contract first.", displayName(architect)) : tr("{0} writes the contract first, then gives each one a part.", displayName(architect))), alone ? tr("{0} does the work.", displayName(d.assignee)) : !architect && tr("{0} splits the work and gives each one a part.", displayName(d.assignee)), tester ? tr("{0} checks the whole at the end and says whether it's good.", displayName(tester)) : !alone && tr("{0} checks the whole at the end.", displayName(d.assignee))].filter(Boolean).join(" ")}</p>}
       {task?.check && (task.check.ok || (task.check.on && task.check.said)) && <div className="shrink-0 rounded-xl bg-muted/70 px-3.5 py-2.5 text-[13px]"><p className="flex items-center gap-2 font-medium"><Face name={task.check.who} size={20} />{task.check.ok ? tr("Checked by {0}", displayName(task.check.who)) : tr("{0} found problems", displayName(task.check.who))}</p>{task.check.said && <p className="mt-1 max-h-40 overflow-y-auto whitespace-pre-line text-muted-foreground">{task.check.said}</p>}</div>}
-      {(parts.length > 0 || whole) && <ul aria-label={tr("Parts of this task")} className="grid shrink-0 grid-cols-1 gap-0.5 rounded-xl border p-1">{(whole ? [whole] : parts).map((p) => <li key={p.id}><button type="button" onClick={() => ui.openTask(p.id)} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] hover:bg-accent"><Face name={p.assignee} size={20} /><span className="min-w-0 flex-1 truncate">{whole ? tr("part of “{0}”", p.title) : p.title}</span><span className={cn("size-2 shrink-0 rounded-full", COLS.find((c) => c.id === p.status)!.dot)} /><span className="text-[12.5px] text-muted-foreground">{labelOf(p.status)}</span></button></li>)}</ul>}
+      {pieces}
       <textarea data-details rows={6} value={d.details} onChange={(e) => put({ details: e.target.value })} aria-label={tr("Details")} placeholder={tr("What is expected, the files involved, how to check it's right")} className="field-sizing-content min-h-36 w-full flex-1 resize-none overflow-y-auto rounded-xl bg-muted/70 px-3.5 py-3 leading-relaxed outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring" />
       <DialogFooter className="shrink-0 items-center">
         {task && <span className="text-[12.5px] text-muted-foreground sm:mr-auto">{tr("Changed {0}", ago(task.updated))}</span>}
-        <Button type="submit" disabled={busy || !d.title.trim() || !d.assignee || (!!task && !changed)}>{task ? tr("Save") : d.assignee ? tr("Assign to {0}", displayName(d.assignee)) : tr("Assign")}<Key className="bg-primary-foreground/20 text-inherit">Ctrl ⏎</Key></Button>
+        <Button type="submit" disabled={busy || !d.title.trim() || (!!task && !changed)}>{task ? tr("Save") : d.assignee ? tr("Assign to {0}", listOf(team(d).map(displayName))) : tr("Assign")}<Key className="bg-primary-foreground/20 text-inherit">Ctrl ⏎</Key></Button>
       </DialogFooter>
     </form>
   );
@@ -196,7 +221,7 @@ export function TaskSheet() {
             <div className="flex items-center gap-2 pr-8"><TabsList><TabsTrigger value="details">{tr("Task")}</TabsTrigger><TabsTrigger value="changes">{tr("Changes")}{!!task.changes?.files && <span className="text-muted-foreground">{task.changes.files}</span>}</TabsTrigger></TabsList><DialogTitle className={cn("min-w-0 flex-1 truncate text-[15px]", !reading && "sr-only")}>{task.title}</DialogTitle><DialogDescription className="sr-only">{tr("Task number {0}, {1}", task.id, labelOf(task.status))}</DialogDescription><MoreButton label={tr("Actions for the task")} items={() => taskItems(task.id).filter((x) => x === "-" || !("label" in x) || x.label !== tr("Open"))} className="ml-auto" /></div>
             {(task.proof || task.spent || task.waits || task.landed || task.branch || parts.some((p) => p.spent)) && <div className="flex shrink-0 flex-wrap gap-x-5 gap-y-1">{task.proof && <Proof p={task.proof} />}<InGit t={task} /><Cost of={[task, ...parts]} /></div>}
             <TabsContent value="details" className="flex min-h-0 flex-col">{form}</TabsContent>
-            <TabsContent value="changes" className="flex min-h-0 flex-col gap-4">{reading && <ReviewPane key={task.id} task={task} onClose={ui.closeTask} />}</TabsContent>
+            <TabsContent value="changes" className="flex min-h-0 flex-col gap-4">{reading && <ReviewPane key={task.id} task={task} parts={pieces} onClose={ui.closeTask} />}</TabsContent>
           </Tabs>
         ) : <><DialogTitle className="text-[13px] font-medium text-muted-foreground">{tr("New task")}</DialogTitle><DialogDescription className="sr-only">{tr("The chosen agent is told as soon as the task is ready.")}</DialogDescription>{crew.length ? form : <Empty object="robot" title={tr("Nobody to assign it to")} action={<Button variant="ink" onClick={() => { ui.closeTask(); ui.open("launch"); }}>{tr("Set up an agent")}</Button>}>{tr("First set up an agent on this floor.")}</Empty>}</>}
       </DialogContent>

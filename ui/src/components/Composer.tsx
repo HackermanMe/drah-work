@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { actions, reloadBoard, useCrew, useStore, type Agent, type Later } from "@/lib/api";
 import { commands, type Command } from "@/lib/commands";
-import { displayName, doing, isMine, plain, store, stored, when } from "@/lib/util";
+import { displayName, doing, isMine, plain, store, stored, TAG, tagged, tagOf, when } from "@/lib/util";
 import { ui, useMedia, useUi } from "@/lib/ui";
 import { Face, Faces } from "./Face";
 import { AttachmentStrip, useAttachments } from "./Files";
@@ -26,10 +26,10 @@ const bare = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCas
 // Destinataires cités dans le texte ; @tous vaut pour toute l'équipe.
 function mentioned(text: string, crew: Agent[]) {
   const out = new Set<string>();
-  for (const [, n] of text.matchAll(/(?:^|[^\w@])@([a-z0-9][a-z0-9-]*)/gi)) {
-    const k = n.toLowerCase();
+  for (const [, n] of text.matchAll(TAG)) {
+    const k = n.toLowerCase(), one = tagged(n, crew);
     if (k === "all" || k === "tous") crew.forEach((a) => out.add(a.name));
-    else if (crew.some((a) => a.name === k)) out.add(k);
+    else if (one) out.add(one);
   }
   return [...out];
 }
@@ -118,19 +118,19 @@ function ComposerOf({ project }: { project: string | null }) {
   const planned = (el: HTMLElement) => openMenuAt(el, later.flatMap((l): Item[] => [{ title: tr("{0}{1} · {2} to {3}", when(l.at), l.every ? { day: tr(", every day"), weekday: tr(", on weekdays"), week: tr(", every week") }[l.every] : "", l.by === "user" ? tr("you") : displayName(l.by), l.to.map(displayName).join(", ")) }, { label: plain(l.text).slice(0, 60), icon: Trash2, hint: tr("cancel"), run: () => run(actions.unschedule(l.id), tr("Message canceled.")) }]), true);
 
   // ---------- Suggestions : @ pour quelqu'un, / pour une action ----------
-  type Hint = { id: string; label: string; hint: string; face?: string; cmd?: Command };
+  type Hint = { id: string; tag?: string; label: string; hint: string; face?: string; cmd?: Command };
   const hints: Hint[] = !suggest ? [] : suggest.kind === "@"
-    ? [...crew.map((a) => ({ id: a.name, label: displayName(a.name), hint: a.lead ? tr("team lead") : doing(a).text, face: a.name })), ...(crew.length > 1 ? [{ id: tr("all"), label: tr("all"), hint: tr("the whole team") }] : [])].filter((h) => bare(`${h.id} ${h.label}`).includes(suggest.q)).slice(0, 8)
+    ? [...crew.map((a) => ({ id: a.name, tag: tagOf(a.name), label: displayName(a.name), hint: a.lead ? tr("team lead") : doing(a).text, face: a.name })), ...(crew.length > 1 ? [{ id: tr("all"), tag: undefined, label: tr("all"), hint: tr("the whole team") }] : [])].filter((h) => bare(`${h.id} ${h.label} ${h.tag ?? ""}`).includes(suggest.q)).slice(0, 8)
     : commands().filter((c) => c.slash && !c.off && bare(`${c.slash} ${c.label}`).includes(suggest.q)).slice(0, 9).map((c) => ({ id: c.slash!, label: `/${c.slash}`, hint: c.hint ?? c.label, cmd: c }));
   const onInput = (v: string) => {
     setText(v);
-    const before = v.slice(0, ta.current!.selectionStart), a = before.match(/(?:^|[^\w@])@([a-z0-9-]*)$/i), c = before.match(/^\/([\p{L}-]*)$/u);
+    const before = v.slice(0, ta.current!.selectionStart), a = before.match(/(?<![\p{L}\p{N}_@])@([\p{L}\p{N}-]*)$/u), c = before.match(/^\/([\p{L}-]*)$/u);
     setSuggest(a ? { kind: "@", q: bare(a[1]), i: 0 } : c ? { kind: "/", q: bare(c[1]), i: 0 } : null);
   };
   const complete = (h: Hint) => {
     setSuggest(null);
     if (h.cmd) { setText(""); return h.cmd.run(""); }
-    const el = ta.current!, caret = el.selectionStart, before = text.slice(0, caret).replace(/@([a-z0-9-]*)$/i, `@${h.id} `);
+    const el = ta.current!, caret = el.selectionStart, before = text.slice(0, caret).replace(/@[\p{L}\p{N}-]*$/u, `@${h.tag ?? h.id} `);
     selection.current = [before.length, before.length];
     setText(before + text.slice(caret));
   };

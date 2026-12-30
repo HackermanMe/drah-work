@@ -6,7 +6,7 @@ import { ArrowUpRight, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { actions, useStore, type Agent, type Engine, type Quota } from "@/lib/api";
-import { engineName, listOf, displayName, shareText, SPAN, percent, upFront, when } from "@/lib/util";
+import { ago, engineName, listOf, displayName, shareText, SPAN, percent, upFront, when } from "@/lib/util";
 import { ui } from "@/lib/ui";
 import { Faces } from "./Face";
 import { Code, confirmAction, Field, Pick, run, Tip, Toggle } from "./shared";
@@ -121,7 +121,7 @@ export function Gauge() {
 }
 
 const Meters = ({ of, list }: { of: string; list: Quota[] }) => <dl className="grid gap-2 text-[13px]">{list.map((q) => (
-  <div key={q.id} className="flex flex-wrap items-center gap-x-3"><dt className="w-16 text-muted-foreground">{span(q)}</dt><dd className="flex min-w-32 flex-1 items-center gap-3"><Meter q={q} label={`${of}, ${span(q).toLowerCase()}`} /><span className="w-11 text-right font-medium">{percent(q.used)}</span></dd><dd className="w-52 text-muted-foreground max-sm:w-full max-sm:pl-19">{q.until ? tr("resets {0}", when(q.until)) : ""}</dd></div>
+  <div key={q.id} className="flex flex-wrap items-center gap-x-3"><dt className="w-16 text-muted-foreground">{span(q)}</dt><dd className="flex min-w-32 flex-1 items-center gap-3"><Meter q={q} label={`${of}, ${span(q).toLowerCase()}`} /><span className="min-w-24 text-right font-medium">{tr("{0} used", percent(q.used))}</span></dd><dd className="w-52 text-muted-foreground max-sm:w-full max-sm:pl-19">{q.until ? tr("resets {0}", when(q.until)) : ""}</dd></div>
 ))}</dl>;
 
 function Plan({ e, reading }: { e: Engine; reading: boolean }) {
@@ -138,6 +138,7 @@ function Plan({ e, reading }: { e: Engine; reading: boolean }) {
       </div>
       {what && open && <Setup e={e} />}
       {groups.map((g) => <div key={g ?? ""} className="grid gap-1.5">{g && <p className="text-[13px]">{tr("{0} models, counted separately", g)}</p>}<Meters of={g ?? e.name} list={windows.filter((q) => q.group === g)} /></div>)}
+      {!what && windows.length > 0 && !!usage?.at[e.id] && <p className="text-[12px] text-muted-foreground">{tr("Read {0}, everything you do with this account included.", ago(usage.at[e.id]))}</p>}
       {!what && !windows.length && <p className="text-[13px] text-pretty text-muted-foreground">{e.acp || (!reading && /gemini|antigravity/.test(e.id)) ? tr("{0} doesn't give the share used for this account.", e.label) : reading ? tr("Reading the share used…") : tr("The share used will show up after its next job.")}</p>}
       {stops.map((l) => <div key={l.scope} className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13.5px]"><p className="min-w-0 flex-1 basis-56 text-pretty">{((what) => (l.waiting.length ? tr("{0}: {1}.", what, trn(l.waiting.length, "{1} picks up again {2}", "{1} pick up again {2}", listOf(l.waiting.map(displayName)), when(l.until))) : `${what}.`))(l.scope ? tr("{0} limit reached", l.scope[0].toUpperCase() + l.scope.slice(1)) : tr("Limit reached"))}</p><Tip label={tr("If you changed accounts or bought credits")}><Button variant="outline" size="sm" onClick={() => run(actions.limits({ engine: e.id, scope: l.scope, action: "retry" }), tr("Trying again."))}>{tr("Try again")}</Button></Tip></div>)}
       {e.note && !what && <p className="text-[12.5px] text-pretty text-muted-foreground">{e.note}</p>}

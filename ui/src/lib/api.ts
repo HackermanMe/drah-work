@@ -23,7 +23,7 @@ export interface Listen { id: number; file: string; seconds: number } // vocal r
 export interface Quota { id: string; used: number; until: number | null; group?: string } // group : modèles comptés à part dans le même abonnement
 export interface Limit { engine: string; scope: string; until: number; seen: boolean; agents: string[]; waiting: string[]; others: string[] }
 export interface Back { engine: string; agents: string[] }
-export interface Usage { plans: Record<string, Quota[]>; refused: Record<string, string>; limits: Limit[]; back: Back[] }
+export interface Usage { plans: Record<string, Quota[]>; at: Record<string, number>; refused: Record<string, string>; limits: Limit[]; back: Back[] }
 export interface Message {
   id: number; ts: string; project: string | null; from: string; by?: string; to: string[]; type: string; text: string;
   reply_to?: number; skills?: string[]; files?: string[]; btw?: boolean; auto?: boolean; fun?: boolean; options?: Choice[]; voice?: Voice; until?: string;
@@ -54,7 +54,7 @@ export interface Activity {
   text?: string; summary?: string; tool?: string; input?: Record<string, unknown>; id?: string; ok?: boolean; cost?: number; ms?: number; from?: string[]; sub?: string;
 }
 export interface Approval { id: string; agent: string; tool: string; summary: string; detail: string; ts: string }
-export interface Option { id: string; label: string; hint?: string; group?: string; efforts?: string[]; ids?: Record<string, string>; full?: string; real?: string; tool?: string; installed?: boolean; reviewer?: boolean }
+export interface Option { id: string; label: string; hint?: string; group?: string; efforts?: string[]; ids?: Record<string, string>; full?: string; real?: string; fixed?: boolean; tool?: string; installed?: boolean; reviewer?: boolean }
 export interface AgentOptions { model?: string; permissionMode?: string; effort?: string; autocompact?: number; budget?: number; role?: string; light?: boolean; teams?: boolean; label?: string; color?: string; icon?: string; look?: string; job?: string; instructions?: string; verify?: string }
 export interface ProjectInfo { label: string; color: string; icon: string; instructions: string; review?: "auto" | ""; mood: string; votes: "auto" | "advice" | "off"; branches?: boolean }
 export interface Me { label: string; look: string; color: string }
@@ -93,7 +93,7 @@ export const VERSION = __VERSION__; // celle de cette page, fixée à sa constru
 interface Store {
   hub: HubState | null; connected: boolean; project: string | null; ready: boolean;
   stale: string | null; // version du moteur, s'il est plus ancien que cette page : son état y est illisible
-  cast: Map<string, Agent>; // qui est qui : ne change que si un nom, une couleur ou une apparence change
+  cast: Map<string, Agent>; // qui est qui : ne change que si un nom, une couleur, une apparence ou un étage change
   talk: Talk; older: boolean;
   asked: Map<number, Message>; // questions qui t'attendent, tous projets confondus
   tasks: Task[]; notes: Note[]; later: Later[]; activity: Activity[];
@@ -120,7 +120,7 @@ export function crewOf(hub: HubState | null, project: string | null): Agent[] {
 export const useCrew = () => useStore((s) => crewOf(s.hub, s.project));
 export const useAgent = (name?: string | null) => useStore((s) => (name ? s.hub?.agents.find((a) => a.name === name) : undefined));
 
-const faces = (agents: Agent[]) => agents.map((a) => [a.name, a.label, a.color, a.icon, a.look, a.lead, a.remote].join("|")).join("\n");
+const faces = (agents: Agent[]) => agents.map((a) => [a.name, a.label, a.color, a.icon, a.look, a.lead, a.remote, a.project].join("|")).join("\n");
 let known = "";
 function agentsOf(agents: Agent[]): Partial<Store> {
   const key = faces(agents);
@@ -265,7 +265,7 @@ export const actions = {
     return api("/api/tasks/update", { project: S.project, id, patch }).finally(reloadBoard);
   },
   branches: (project: string | null) => api<BranchPlan>(`/api/branches?project=${q(project)}`),
-  diff: (id: number, own = false) => api<TaskDiff>(`/api/diff?project=${q(S.project)}&id=${id}${own ? "&own=1" : ""}`),
+  diff: (id: number) => api<TaskDiff>(`/api/diff?project=${q(S.project)}&id=${id}`),
   review: (id: number) => api("/api/tasks/review", { project: S.project, id }).then(reloadBoard),
   stopReview: (id: number) => api("/api/tasks/review", { project: S.project, id, stop: true }).then(reloadBoard),
   sendBack: (id: number, body: { findings: number[]; remarks: { file: string; line: number; text: string }[]; comment: string }) => api("/api/tasks/back", { project: S.project, id, ...body }).then(reloadBoard),

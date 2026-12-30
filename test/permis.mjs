@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const fake = (n) => path.join(path.dirname(fileURLToPath(import.meta.url)), "fake", n), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "drah-permis-")), at = (...p) => path.join(tmp, ...p);
 Object.assign(process.env, { DRAH_DIR: at("data"), DRAH_NO_SCOPE: "1", DRAH_NO_TELEGRAM: "1", DRAH_NO_DAEMON: "1", DRAH_PORT: String(20000 + (process.pid % 20000)), DRAH_GRACE_MS: "0", CODEX_HOME: at("codex"), CLAUDE_CONFIG_DIR: at("claude"), FAKE_OUT: at("appels.jsonl"), FAKE_LIMIT: at("limite"),
-  PATH: path.dirname(process.execPath), DRAH_CLAUDE_BIN: fake("claude.mjs"), DRAH_ANTIGRAVITY_BIN: fake("agy.mjs"), DRAH_CODEX_BIN: fake("codex.mjs"), DRAH_GEMINI_BIN: at("absent.mjs") });
+  PATH: path.dirname(process.execPath), HOME: tmp, USERPROFILE: tmp, APPDATA: tmp, LOCALAPPDATA: tmp, DRAH_CLAUDE_BIN: fake("claude.mjs"), DRAH_ANTIGRAVITY_BIN: fake("agy.mjs"), DRAH_CODEX_BIN: fake("codex.mjs"), DRAH_GEMINI_BIN: at("absent.mjs") });
 for (const k of ["ANTHROPIC_BASE_URL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL"]) delete process.env[k];
 for (const d of ["data", "claude", "codex", "a", "b", "c"]) fs.mkdirSync(at(d));
 const named = (...l) => [{ id: "", label: "Default model", full: "claude-opus-5-6", real: "Opus 5.6" }, ...l.map(([id, full]) => ({ id, label: id, full, efforts: ["low", "high"] }))];

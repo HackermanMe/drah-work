@@ -129,7 +129,7 @@ L'un d'eux atteint sa limite ? Rien n'est perdu. Les agents reprennent tout seul
 
 La liste des modèles vient de chaque outil, anciens compris. Chaque modèle n'apparaît qu'une fois, et son effort se règle sur une seule barre. Claude Code est branché sur un autre fournisseur (GLM, Bedrock, une passerelle) ? Ses modèles y sont aussi, et « Un autre modèle… » accepte n'importe quel nom. Si ton compte n'a pas le modèle demandé, l'agent continue avec un autre et te le dit.
 
-Dans Réglages → Modèles, tu choisis le modèle de départ des nouveaux agents, du chef et du relecteur, et les modèles autorisés. Les autres ne servent jamais, même quand un abonnement est épuisé, et les aides que Claude lance dans un agent suivent la même règle. Laisse un outil sur « Tous » et ses nouveaux modèles sont là dès leur sortie. Les outils autres que Claude Code gèrent eux-mêmes les petits modèles qu'ils utilisent de leur côté.
+Dans Réglages → Agents et modèles, tu choisis le modèle de départ des nouveaux agents, du chef et du relecteur, et les modèles autorisés. Les autres ne servent jamais, même quand un abonnement est épuisé, et les aides que Claude lance dans un agent suivent la même règle. Laisse un outil sur « Tous » et ses nouveaux modèles sont là dès leur sortie. Les outils autres que Claude Code gèrent eux-mêmes les petits modèles qu'ils utilisent de leur côté.
 
 ![Une carte ambre : l'abonnement Claude est à sa limite, api et mobile reprendront à 10:30. Attendre, passer sur ChatGPT, utilisé à 41 %, ou passer sur Gemini, utilisé à 34 %.](docs/img/fr/limit.webp)
 

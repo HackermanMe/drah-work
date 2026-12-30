@@ -37,7 +37,7 @@ const TOUR: Chapter[] = [
     play: [[400, (k) => k.join({ id: "relecteur", name: "relecteur", hue: 190, role: "reviewer", status: "travail", reviewing: "api" })], [3800, (k) => k.say("relecteur", tr("What if the ticket was already refunded?"))], [6000, (k) => { k.put("api", { status: "travail" }); k.say("api", tr("Good catch, fixing it")); }]] },
   { title: tr("Mix your plans"), text: tr("Claude for api, Gemini for web, ChatGPT for mobile: each one works with the plan you give it. One reaches its limit? Switch it to another in one click."), act: { label: tr("See my plans"), run: () => ui.open("settings", "plans") },
     play: [[0, (k) => k.put(["api", "web", "mobile"], { status: "travail" })], [900, (k) => { k.put("api", { status: "libre" }); k.say("api", tr("Claude is at its limit until 3 PM")); }], [3600, (k) => k.say("user", tr("Carry on with ChatGPT"))], [5400, (k) => { k.put("api", { status: "travail", tool: "code" }); k.say("api", tr("Picking up where I left off")); }]] },
-  { title: tr("At rest, they cost nothing"), text: tr("A sleeping agent keeps its memory. The next message wakes it up."), act: { label: tr("Choose when they go to sleep"), run: () => ui.open("settings", "agents") },
+  { title: tr("At rest, they cost nothing"), text: tr("A sleeping agent keeps its memory. The next message wakes it up."), act: { label: tr("Choose when they go to sleep"), run: () => ui.open("settings", "models") },
     play: [[500, (k) => k.put(["api", "web", "mobile"], { status: "pause" })]] },
 ];
 

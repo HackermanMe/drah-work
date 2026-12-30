@@ -1,6 +1,6 @@
 // Faux agent ACP : JSON-RPC sur l'entrée et la sortie. Il note tout ce qu'il reçoit, et garde ses conversations dans un fichier.
 // FAKE_ACP choisit son époque : « neuf » (réglages et reprise d'aujourd'hui), « ancien » (models, modes, session/load), « oublieux » (ne rouvre rien),
-// « ferme » (jamais connecté), « jeton » (connecté, mais il faut le lui rappeler). Les mots entre crochets du message choisissent ce qu'il fait.
+// « seul » (aucun modèle à choisir, comme Copilot gratuit), « tard » (ses modèles suivent l'ouverture), « ferme » (jamais connecté), « jeton » (connecté, mais il faut le lui rappeler). Les mots entre crochets du message choisissent ce qu'il fait.
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -68,6 +68,10 @@ const does = {
     if (!fs.existsSync(cwd)) throw oops(-32602, "Invalid params");
     const sessionId = `conv-${Object.keys(kept()).length + 1}`;
     keep(sessionId, []);
+    if (style === "seul" || style === "tard") {
+      if (style === "tard") setTimeout(() => out({ method: "session/update", params: { sessionId, update: { sessionUpdate: "config_option_update", ...config() } } }), 60);
+      return { sessionId, configOptions: config().configOptions.filter((c) => c.category === "mode") };
+    }
     return { sessionId, ...settings() };
   },
   "session/resume": ({ sessionId }) => { if (!kept()[sessionId]) throw oops(-32002, "Resource not found"); return settings(); },

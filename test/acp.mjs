@@ -207,6 +207,14 @@ if (WIN) {
   assert.match(await ask(runtime.launch({ cwd: repo("raccourci"), engine: "qwen" }), "Bonjour"), /^Le panier/);
 }
 process.env.PATH = PATH;
+
+// ---- Aucun modèle à choisir : c'est dit, au lieu de laisser croire que le bouton ne marche pas. Une liste annoncée un peu après l'ouverture est attendue.
+Object.assign(process.env, { DRAH_GOOSE_BIN: fake("acp.mjs"), DRAH_KIMI_BIN: fake("acp.mjs"), FAKE_ACP: "seul" });
+await models.look("goose");
+assert.deepEqual(models.list("goose"), [{ id: "", label: "Default model", fixed: true }]);
+process.env.FAKE_ACP = "tard";
+await models.look("kimi");
+assert.deepEqual(models.list("kimi").map((m) => m.id), ["", "grand", "petit"]);
 runtime.stopAll();
 console.log("OK  acp");
 process.exit(0);

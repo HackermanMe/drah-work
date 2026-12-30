@@ -21,12 +21,12 @@ const ms = (t) => (typeof t === "number" && t > 0 ? (t < 1e12 ? t * 1000 : t) : 
 // Fenêtres d'un abonnement : { id, used (0 à 1), until, group? }. `group` : modèles comptés à part dans le même abonnement.
 export function set(engine, windows, until = null) {
   const before = S.plans[engine], next = { windows, until };
-  if (before ? JSON.stringify({ ...before, at: 0 }) === JSON.stringify({ ...next, at: 0 }) : !windows.length && !until) return;
+  if (before ? JSON.stringify({ ...before, at: 0 }) === JSON.stringify({ ...next, at: 0 }) && Date.now() - before.at < 60_000 : !windows.length && !until) return;
   S.plans[engine] = { ...next, at: Date.now() };
   save();
 }
 
-// Claude Code donne l'état de l'abonnement à chaque début de session : pourcentage utilisé et heure de remise à zéro. Les autres : quota.js.
+// Claude Code donne aussi l'état de l'abonnement à chaque début de session : pourcentage utilisé et heure de remise à zéro. Le reste du temps : quota.js.
 export function note(engine, info = {}) {
   const w = info.unifiedWindows || (info.rateLimitType && info.utilization != null ? { [info.rateLimitType]: info } : {});
   const windows = ["five_hour", "seven_day"].filter((id) => w[id]?.utilization != null).map((id) => ({ id, used: Math.min(1, Number(w[id].utilization) || 0), until: ms(w[id].resetsAt) }));
@@ -99,5 +99,6 @@ export function tick(now = Date.now()) { for (const l of [...S.limits]) if (!act
 // Pour l'interface : une fenêtre dont la remise à zéro est passée repart de zéro.
 export function state(now = Date.now()) {
   const plans = Object.fromEntries(Object.entries(S.plans).map(([k, p]) => [k, p.windows.map((w) => (w.until && w.until < now ? { ...w, used: 0, until: null } : w))]));
-  return { plans, limits: S.limits.filter((l) => active(l, now)), refused: Object.fromEntries(Object.entries(S.refused || {}).filter(([, v]) => v)) };
+  const at = Object.fromEntries(Object.entries(S.plans).map(([k, p]) => [k, p.at])); // quand chacun a été relevé
+  return { plans, at, limits: S.limits.filter((l) => active(l, now)), refused: Object.fromEntries(Object.entries(S.refused || {}).filter(([, v]) => v)) };
 }

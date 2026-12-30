@@ -84,7 +84,7 @@ export function group(found) {
 }
 
 // Lance l'outil, lit ce qu'il écrit jusqu'à ce que `read` rende une liste, puis le ferme.
-function probe(engine, args, { input = "", env = {}, read, ms = 20_000 }) {
+export function probe(engine, args, { input = "", env = {}, read, ms = 20_000 }) {
   const { cmd, pre, shell } = resolveBin(engine);
   return new Promise((done) => {
     const p = spawn(cmd, [...pre, ...args], { cwd: store.DIR, env: { ...process.env, ...env }, shell, stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
@@ -153,7 +153,8 @@ export async function look(engine) {
   busy[engine] = true;
   try {
     const p = spawn(cmd, [...pre, ...acp], { cwd: store.DIR, shell, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
-    learn(engine, { id: "", ...await options(p, store.DIR) });
+    const said = await options(p, store.DIR);
+    if (said.models.length) learn(engine, { id: "", ...said }); else keep(engine, [{ id: "", label: "Default model", fixed: true }]); // il choisit seul : Copilot gratuit, par exemple
   } finally { busy[engine] = false; }
 }
 

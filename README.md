@@ -129,7 +129,7 @@ One of them reaches its limit? Nothing is lost. The agents pick up on their own 
 
 The list of models comes from each tool, older ones included. Each model appears once, and you set its effort on a single scale. Claude Code connected to another provider (GLM, Bedrock, a gateway)? Its models show up too, and “Another model…” takes any name. If your account doesn't have the model you asked for, the agent goes on with another one and tells you.
 
-In Settings → Models you choose where new agents, the team lead and the reviewer start, and which models are allowed. The others are never used, even when a plan runs out, and Claude's helpers inside an agent follow the same rule. Leave a tool on “All of them” and its new models are there as soon as they come out. Tools other than Claude Code keep control of the small models they use on their own.
+In Settings → Agents and models you choose where new agents, the team lead and the reviewer start, and which models are allowed. The others are never used, even when a plan runs out, and Claude's helpers inside an agent follow the same rule. Leave a tool on “All of them” and its new models are there as soon as they come out. Tools other than Claude Code keep control of the small models they use on their own.
 
 ![An amber card: the Claude plan has reached its limit, api and mobile pick up again at 10:30. Wait, switch to ChatGPT, 41% used, or switch to Gemini, 34% used.](docs/img/en/limit.webp)
 

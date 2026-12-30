@@ -1,5 +1,5 @@
 // Relecture d'une tâche : ce qui a changé, les problèmes trouvés et tes remarques au même endroit, puis accepter ou renvoyer.
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "cn";
 import { Check, ChevronRight, GitCommitHorizontal, Loader2, Plus, RefreshCw, ScanSearch, Square, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -54,7 +54,7 @@ function parse(patch: string): Line[] {
 const STATUS = { added: tr("new"), deleted: tr("deleted"), renamed: tr("renamed"), modified: "" };
 const anchor = (file: string, line?: number | null) => `d-${file}${line ? `-${line}` : ""}`;
 
-export const FileDiff = memo(function FileDiff({ f, findings, remarks, open, onToggle, onRemark }: { f: DiffFile; findings: Finding[]; remarks: Remark[]; open: boolean; onToggle: (path: string) => void; onRemark?: (r: Remark, text: string | null) => void }) {
+const FileDiff = memo(function FileDiff({ f, findings, remarks, open, onToggle, onRemark }: { f: DiffFile; findings: Finding[]; remarks: Remark[]; open: boolean; onToggle: (path: string) => void; onRemark: (r: Remark, text: string | null) => void }) {
   const lines = useMemo(() => (open ? parse(f.patch) : []), [open, f.patch]);
   const [writing, setWriting] = useState<number | null>(null);
   return (
@@ -76,7 +76,7 @@ export const FileDiff = memo(function FileDiff({ f, findings, remarks, open, onT
             return (
               <div key={i} id={l.kind === "-" ? undefined : anchor(f.path, l.n)} className="scroll-mt-20">
                 <div className={cn("group/line flex", l.kind === "+" && "bg-ok/10", l.kind === "-" && "bg-destructive/10")}>
-                  {l.kind === "-" || !onRemark ? <span className="w-12 shrink-0 select-none pr-2 text-right text-muted-foreground">{l.n}</span> : (
+                  {l.kind === "-" ? <span className="w-12 shrink-0 select-none pr-2 text-right text-muted-foreground">{l.n}</span> : (
                     <button tabIndex={-1} onClick={() => setWriting(l.n)} aria-label={tr("Comment on line {0}", l.n)} className="relative flex w-12 shrink-0 select-none items-start justify-end pr-2 text-muted-foreground hover:bg-primary hover:text-primary-foreground group-hover/line:text-foreground">
                       <Plus size={12} className="absolute left-1.5 top-1 opacity-0 group-hover/line:opacity-100" />{l.n}
                     </button>
@@ -86,7 +86,7 @@ export const FileDiff = memo(function FileDiff({ f, findings, remarks, open, onT
                 </div>
                 {here.map((x) => <p key={x.id} className="mx-3 my-1.5 rounded-lg bg-signal-soft px-3 py-2 font-sans text-[13px] leading-snug"><strong className="font-medium">{x.title}</strong></p>)}
                 {(mine || writing === l.n) && l.kind !== "-" && (
-                  <RemarkBox key={`r${l.n}`} value={mine?.text ?? ""} onSave={(text) => { onRemark!({ file: f.path, line: l.n!, text: "" }, text); setWriting(null); }} onCancel={() => setWriting(null)} fresh={!mine} />
+                  <RemarkBox key={`r${l.n}`} value={mine?.text ?? ""} onSave={(text) => { onRemark({ file: f.path, line: l.n!, text: "" }, text); setWriting(null); }} onCancel={() => setWriting(null)} fresh={!mine} />
                 )}
               </div>
             );
@@ -123,7 +123,7 @@ export function useReviewerName(id?: string) {
   return modelIn(everyModel(hub, false, true), model)?.label ?? model;
 }
 
-export function ReviewPane({ task: t, onClose }: { task: Task; onClose: () => void }) {
+export function ReviewPane({ task: t, parts, onClose }: { task: Task; parts: ReactNode; onClose: () => void }) {
   const [diff, setDiff] = useState<TaskDiff | null>(null);
   const [draft, setDraft, clearDraft] = useDraft(t.id);
   const [off, setOff] = useState<Set<number>>(new Set()); // problèmes décochés
@@ -165,6 +165,7 @@ export function ReviewPane({ task: t, onClose }: { task: Task; onClose: () => vo
               : <><h3 className="text-[15px] font-semibold">{tr("Not reviewed yet")}</h3><p className="text-muted-foreground">{tr(t.contract ? "{0} can look for what breaks and check the contract. It only reads, and reports 5 issues at most." : "{0} can look for what breaks. It only reads, and reports 5 issues at most.", next)}</p></>}
             {t.comment && <p className="mt-1 whitespace-pre-line rounded-md bg-muted px-3 py-2"><span className="font-medium">{tr("{0}:", displayName(t.assignee))}</span> {t.comment}</p>}
           </div>
+          {parts}
           {findings.length > 0 && !reviewing && (
             <ul className="grid gap-3">
               {findings.map((f) => (

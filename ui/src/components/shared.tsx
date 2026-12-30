@@ -1,5 +1,5 @@
 // Briques communes à toutes les vues : boutons d'icône, champs, confirmations, notifications, états vides.
-import { useEffect, useId, useState, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { cn } from "cn";
 import { Check, ChevronDown, Copy } from "lucide-react";
 import { RadioGroup } from "radix-ui";
@@ -15,6 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { HubState, Option, Start } from "@/lib/api";
+import { stored, store } from "@/lib/util";
 import { objects } from "@/office/rooms";
 import { LOCALE, tr } from "@/lib/i18n";
 
@@ -35,6 +36,23 @@ export function Tip({ label, keys, side, children }: { label: string; keys?: str
 }
 export function IconAction({ label, keys, side, children, ...p }: ComponentProps<typeof Button> & { label: string; keys?: string; side?: "top" | "right" | "bottom" | "left" }) {
   return <Tip label={label} keys={keys} side={side}><Button type="button" variant="ghost" size="icon-sm" aria-label={label} {...p}>{children}</Button></Tip>;
+}
+
+// ---------- Panneau de droite, dont on tire le bord : souris, doigt ou flèches. Sa largeur est retenue ; un double clic rend celle d'origine. ----------
+export function SidePanel({ id, label, usual, className, children }: { id: string; label: string; usual: string; className?: string; children: ReactNode }) {
+  const [width, setWidth] = useState(() => Number(stored(`panel.${id}`)) || 0), [held, setHeld] = useState(false), box = useRef<HTMLElement>(null), now = () => box.current?.offsetWidth ?? 0;
+  const set = (w: number) => { setWidth(w); store(`panel.${id}`, w ? String(Math.round(w)) : ""); };
+  const move = (e: PointerEvent) => { if (held) setWidth(Math.max(320, box.current!.getBoundingClientRect().right - e.clientX)); };
+  const drop = () => { if (held) { setHeld(false); if (width) set(now()); } };
+  const keys = (e: KeyboardEvent) => { const d = e.key === "ArrowLeft" ? 24 : e.key === "ArrowRight" ? -24 : 0; if (d) { e.preventDefault(); set(now() + d); } };
+  return (
+    <aside ref={box} aria-label={label} style={{ width: width || usual }} className={cn("relative max-w-[62%] min-w-[320px] shrink-0 border-l", className)}>
+      <div role="separator" aria-orientation="vertical" aria-label={tr("Width of the panel")} title={tr("Drag to resize, double-click to reset")} tabIndex={0} onKeyDown={keys} onDoubleClick={() => set(0)}
+        onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setHeld(true); }} onPointerMove={move} onPointerUp={drop} onPointerCancel={drop}
+        className={cn("absolute inset-y-0 -left-[5px] z-10 w-[9px] cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:left-1 after:w-0.5 after:transition-colors hover:after:bg-primary focus-visible:after:bg-ring", held && "after:bg-primary")} />
+      {children}
+    </aside>
+  );
 }
 
 // ---------- Confirmation, appelable de n'importe où : if (await confirmAction({…})) … ----------

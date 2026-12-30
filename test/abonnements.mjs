@@ -158,6 +158,22 @@ assert.ok(samePath(readings()[0].cwd, store.DIR), "lancée hors de tout projet")
 await until("commande et serveurs fermés", () => !readings()[0].pids.some(alive));
 await call("/api/usage", {});
 assert.equal(readings().length, 1, "pas deux relevés en moins d'une minute");
+await quota.refresh(["antigravity"], 1500); // venue trop tôt : le relevé se fait à la fin du délai, le dernier travail compte
+await until("relevé remis à plus tard", () => readings().length === 2);
+// Claude donne la part de tout le compte, même quand le travail s'est fait ailleurs. Une version qui ne sait pas répondre n'efface rien.
+{
+  const before = plan("claude"), asked = () => calls().filter((x) => x.usage).length;
+  await quota.refresh(["claude"], 0);
+  assert.deepEqual([plan("claude"), asked()], [before, 0]);
+  process.env.FAKE_CLAUDE_USAGE = JSON.stringify({ rate_limits_available: true, rate_limits: { five_hour: { utilization: 9, utilization_precise: 8.9, resets_at: "2099-01-01T09:10:00+00:00" }, seven_day: { utilization: 63, resets_at: "2099-01-01T20:00:00+00:00" }, seven_day_opus: { utilization: 71, resets_at: null }, seven_day_sonnet: null } });
+  await quota.refresh([undefined], 0);
+  assert.deepEqual(plan("claude").map((w) => [w.id, w.used, w.group]), [["five_hour", 0.089, undefined], ["seven_day", 0.63, undefined], ["seven_day", 0.71, "Opus"]]);
+  assert.ok(Date.now() - runtime.subscriptions().at.claude < 5000 && plan("claude")[1].until === Date.parse("2099-01-01T20:00:00Z"));
+  process.env.FAKE_CLAUDE_USAGE = JSON.stringify({ rate_limits_available: false, rate_limits: null });
+  await quota.refresh(["claude"], 0);
+  assert.deepEqual(plan("claude"), [], "une clé d'API n'a pas de limite à montrer");
+  delete process.env.FAKE_CLAUDE_USAGE;
+}
 process.env.FAKE_AGY_USAGE = "clé d'API";
 await quota.refresh(["antigravity"], 0);
 assert.deepEqual(plan("antigravity"), [], "une clé d'API n'a pas de limite à montrer");

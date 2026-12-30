@@ -25,7 +25,7 @@ import { addItems, itemsFor } from "@/components/menus";
 import { Palette, Shortcuts } from "@/components/Palette";
 import { Rail } from "@/components/Rail";
 import { Settings } from "@/components/Settings";
-import { ConfirmHost, IconAction, PixelObject, toast } from "@/components/shared";
+import { ConfirmHost, IconAction, PixelObject, toast, SidePanel } from "@/components/shared";
 import { Tasks, TaskSheet } from "@/components/Tasks";
 import { Thread } from "@/components/Thread";
 import { Tray } from "@/components/Tray";
@@ -138,7 +138,7 @@ export default function App() {
                   {view === "chat" ? <Thread /> : view === "board" || view === "branches" ? <Tasks /> : view === "notes" ? <Agreements /> : view === "journal" ? <Journal /> : view === "tower" ? <Building /> : <Guide />}
                 </Guard>
               </div>
-              {roomy && agent && !alone && <aside aria-label={tr("Profile")} className="w-[380px] shrink-0 border-l"><Guard key={agent} close={ui.closeAgent}><AgentSheet name={agent} /></Guard></aside>}
+              {roomy && agent && !alone && <SidePanel id="agent" label={tr("Profile")} usual="clamp(380px, 30vw, 460px)"><Guard key={agent} close={ui.closeAgent}><AgentSheet name={agent} /></Guard></SidePanel>}
             </div>
             {!wide && project && <BottomNav />}
           </>}

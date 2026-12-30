@@ -830,7 +830,7 @@ export function subscriptions(all = store.agents()) {
   const u = usage.state(), local = all.filter((a) => a.hosted && !a.remote), back = {};
   for (const a of local) if (a.relayFrom && !u.limits.some((l) => l.engine === a.relayFrom)) (back[a.relayFrom] ??= []).push(a.name);
   const limits = u.limits.map((l) => { const mine = local.filter((a) => usage.limitOf(a) === l); return { ...l, agents: mine.map((a) => a.name), waiting: mine.filter((a) => store.shouldWake(store.unread(a.name), a.name)).map((a) => a.name), others: otherEngines(l.engine).map((e) => e.id) }; });
-  return { plans: u.plans, refused: u.refused, limits, back: Object.entries(back).map(([engine, agents]) => ({ engine, agents })) };
+  return { plans: u.plans, at: u.at, refused: u.refused, limits, back: Object.entries(back).map(([engine, agents]) => ({ engine, agents })) };
 }
 
 // Ce que l'utilisateur décide face à une limite, dans l'interface ou sur Telegram.

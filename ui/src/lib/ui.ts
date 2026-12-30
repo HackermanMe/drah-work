@@ -5,14 +5,14 @@ import { store, stored } from "./util";
 
 export type View = "chat" | "board" | "branches" | "notes" | "journal" | "tower" | "guide";
 export type Dialog = "launch" | "problem" | "project" | "project-edit" | "settings" | "keys";
-export type SettingsTab = "you" | "plans" | "models" | "agents" | "phone" | "machines";
+export type SettingsTab = "you" | "plans" | "models" | "phone" | "machines";
 export type Theme = "light" | "dark" | "system";
 export interface Write { text?: string; select?: string; to?: string[]; voice?: boolean; n: number }
 
 interface Ui {
   view: View; dialog: Dialog | null; tab: SettingsTab; palette: boolean; tray: boolean; drawer: boolean; search: boolean; find: string;
   agent: string | null; agentTab: string;
-  task: { id: number | null; assignee?: string; title?: string; details?: string; n: number } | null;
+  task: { id: number | null; assignee?: string; title?: string; details?: string; tab?: "changes"; n: number } | null;
   note: { key: string; diff?: number; n: number } | null;
   folder: string; // dossier proposé à l'agent qu'on installe
   dressing: boolean; // garde-robe d'un personnage, dépliée ou non
@@ -54,7 +54,7 @@ export const ui = {
   closeAgent: () => set({ agent: null }),
   agentTab: (agentTab: string) => set({ agentTab }),
   dress: (dressing: boolean) => set({ dressing }),
-  openTask: (id: number | null, more: { assignee?: string; title?: string; details?: string } = {}) => set({ task: { id, ...more, n: ++n }, tray: false }),
+  openTask: (id: number | null, more: { assignee?: string; title?: string; details?: string; tab?: "changes" } = {}) => set({ task: { id, ...more, n: ++n }, tray: false }),
   closeTask: () => set({ task: null }),
   openNote: (key: string, diff?: number) => { set({ note: { key, diff, n: ++n } }); ui.go("notes"); },
   // Répondre à un message, l'afficher, ou préparer un texte : toujours dans la discussion.

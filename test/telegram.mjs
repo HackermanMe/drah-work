@@ -11,6 +11,7 @@ process.env.DRAH_DIR = path.join(tmp, "data");
 process.env.DRAH_NO_SCOPE = "1";
 Object.assign(process.env, { DRAH_HEAR_MS: "150", DRAH_RETRY_MS: "300", FAKE_OUT: path.join(tmp, "appels.jsonl"),
   ...Object.fromEntries([["CODEX", "codex"], ["GEMINI", "gemini"], ["ANTIGRAVITY", "agy"]].map(([k, f]) => [`DRAH_${k}_BIN`, path.join(path.dirname(fileURLToPath(import.meta.url)), "fake", `${f}.mjs`)])) }); // jamais les vrais outils
+Object.assign(process.env, { PATH: "", HOME: tmp, USERPROFILE: tmp, APPDATA: tmp, LOCALAPPDATA: tmp }); // ni Copilot, Cursor… installés sur cet ordinateur
 
 // ---------- Faux Telegram ----------
 const updates = [], calls = [], refuse = new Set();
@@ -130,6 +131,19 @@ assert.deepEqual([sent().at(-1).body.parse_mode, sent().at(-1).body.disable_noti
 assert.match(last(), /<b>prêt<\/b> :\n<pre><code class="language-ts">const a = 1 &lt; 2;<\/code><\/pre>/);
 say(ALICE, "@site-front et le nom affiché ?"); // on peut l'appeler par son nom affiché
 assert.deepEqual((await until("nom affiché", () => find(/nom affiché/))).to, ["front"]);
+assert.equal(find(/nom affiché/).text, "@front et le nom affiché ?", "les agents ne connaissent que le nom technique");
+store.send({ from: "front", to: ["user"], text: "Vu avec @front, voir `@front` et @inconnu", type: "info", project: "shop" });
+await until("nom dans le texte", () => /Vu avec/.test(last()));
+assert.match(last(), /Vu avec Site &lt;Front&gt;, voir <code>@front<\/code> et @inconnu/, "le nom affiché, sans lien vers un inconnu");
+// Même nom sur deux étages, accents, et un nom affiché qui est aussi le nom technique d'un autre.
+{
+  const mk = (name, project, label) => { fs.mkdirSync(path.join(tmp, name)); store.upsertAgent(name, { cwd: path.join(tmp, name), label }); store.joinProject(project, path.join(tmp, name)); };
+  mk("a-un", "un", "Zoé B."); mk("a-deux", "deux", "Zoé B."); mk("zed", "deux", "a-un");
+  assert.deepEqual([store.mentionsIn("@Zoé-B vois ça", "deux"), store.mentionsIn("@zoe-b vois ça", "un"), store.mentionsIn("@a-un", "deux"), store.mentionsIn("moi@zoé-b.fr", "un")], [["a-deux"], ["a-un"], ["a-un"], []]);
+  assert.equal(store.send({ from: "user", to: [], text: "@Zoé-B : @media et @tous", project: "deux" }).text, "@a-deux : @media et @tous");
+  for (const n of ["a-un", "a-deux", "zed"]) store.forgetAgent(n);
+  for (const p of ["un", "deux"]) store.deleteProject(p);
+}
 
 // Question avec propositions : un bouton par réponse, un clic répond à l'agent, une seule fois, sans fermer son autre question.
 const ask = (body, options) => store.send({ from: "front", to: ["user"], text: body, type: "help", project: "shop", options: store.cleanChoices(options) });

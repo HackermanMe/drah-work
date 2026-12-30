@@ -69,9 +69,11 @@ const offers = (s) => { const m = setting(s, "model"); return { models: m.list, 
 
 // Ce que l'outil propose, sans rien lui demander d'autre : ni message, ni appel de modèle.
 export async function options(proc, cwd) {
-  const { call } = connect(proc, () => {});
+  let said = () => {};
+  const { call } = connect(proc, ({ params }) => { if (params?.update?.configOptions) said(params.update); });
   try {
     const { more, open } = await greet(call), s = await open("session/new", { cwd, mcpServers: [] });
+    if (!offers(s).models.length) await new Promise((ok) => { setTimeout(ok, 1500); said = (u) => { s.configOptions = u.configOptions; if (offers(s).models.length) ok(); }; }); // sa liste peut suivre de peu l'ouverture
     if (more.delete) await call("session/delete", { sessionId: s.sessionId }, 5000).catch(() => {});
     return offers(s);
   } finally { shut(proc); }
@@ -198,7 +200,7 @@ export function converse(proc, { cwd, dirs = [], server = null, rules = "", firs
     const level = get("thought_level"), way = modeFor(get("mode"), readonly && mode !== "plan" ? "default" : mode);
     if (effort && level.now !== effort && level.list.some((x) => x.id === effort)) await optional(level.set(effort));
     if (way) await optional(get("mode").set(way));
-    tell({ type: "system", subtype: "init", session_id: back ? sessionId : null, model: get("model").list.find((m) => m.id === (model || get("model").now))?.name || model });
+    tell({ type: "system", subtype: "init", session_id: back ? sessionId : null, model: get("model").list.find((m) => m.id === (model || get("model").now))?.name || (get("model").list.length ? model : "") });
     buf = last = ""; // une fin de relecture arrivée en retard ne fait pas partie de sa réponse
     const r = await call("session/prompt", { sessionId, prompt: [{ type: "text", text: `${first && !aside ? `${rules}\n\n` : ""}${prompt}` }, ...(can.promptCapabilities?.image ? files.flatMap(picture) : [])] }, 0);
     flush();
