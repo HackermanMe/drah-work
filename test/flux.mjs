@@ -13,7 +13,7 @@ const store = await import("../src/store.js"), runtime = await import("../src/ru
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, fn, ms = 30_000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await pause(30); } throw new Error(`délai dépassé : ${what}\n${JSON.stringify(store.tasks("shop").map((t) => [t.title, t.assignee, t.status]))}`); };
-const turns = (who) => (fs.existsSync(process.env.FAKE_OUT) ? fs.readFileSync(process.env.FAKE_OUT, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []).filter((t) => !who || t.me === who);
+const turns = (who) => (fs.existsSync(process.env.FAKE_OUT) ? fs.readFileSync(process.env.FAKE_OUT, "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l)) : []).filter((t) => !who || t.me === who);
 const of = (id) => store.tasks("shop").find((t) => t.id === id), idle = () => ["api", "web", "archi", "ops"].every((n) => ["idle", "stopped"].includes(runtime.get(n).state));
 const give = (title, more) => { const t = store.addTask("shop", { title, created_by: "user", ...more }); store.announceTask("shop", t, "user"); return t.id; };
 const closed = (id) => until(`${of(id).title} terminée`, () => of(id).status === "done" && idle());

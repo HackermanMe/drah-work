@@ -18,7 +18,7 @@ const store = await import("../src/store.js"), runtime = await import("../src/ru
 await startHub();
 const until = async (what, fn, ms = 20_000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn(); if (v) return v; await new Promise((r) => setTimeout(r, 40)); } throw new Error(`délai dépassé : ${what}`); };
 const refused = (p) => p.then(() => null, (e) => e.message), allow = (allowed) => call("/api/settings", { allowed }), of = (n) => { const a = store.card(n); return [a.engine, a.model]; };
-const launches = () => fs.readFileSync(process.env.FAKE_OUT, "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((c) => c.args?.includes("--session-id") || c.args?.includes("--resume")), given = (c) => { const i = c.args.indexOf("--settings"); return i < 0 ? {} : JSON.parse(c.args[i + 1]); };
+const launches = () => fs.readFileSync(process.env.FAKE_OUT, "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l)).filter((c) => c.args?.includes("--session-id") || c.args?.includes("--resume")), given = (c) => { const i = c.args.indexOf("--settings"); return i < 0 ? {} : JSON.parse(c.args[i + 1]); };
 
 // 1. Rien de choisi : tout est permis, rien n'est ajouté à Claude Code.
 assert.ok(models.permits("claude", "nouveau-modele") && !models.off("codex"));

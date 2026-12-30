@@ -24,7 +24,7 @@ if (process.argv[2] === "child") { // écrit un seul champ de la fiche partagée
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
   const until = async (what, fn, ms = 30_000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await pause(40); } throw new Error(`délai dépassé : ${what}`); };
   const mk = (n) => { const d = path.join(tmp, n); fs.mkdirSync(d); return d; };
-  const received = () => (fs.existsSync(process.env.FAKE_OUT) ? fs.readFileSync(process.env.FAKE_OUT, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
+  const received = () => (fs.existsSync(process.env.FAKE_OUT) ? fs.readFileSync(process.env.FAKE_OUT, "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l)) : []);
   const toAgent = (n) => store.allMessages().filter((m) => m.to.includes(n));
 
   // 1. Une fiche d'agent corrompue ne bloque plus toute l'équipe, et elle est recréée à l'usage.

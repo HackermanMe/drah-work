@@ -33,7 +33,7 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, fn, ms = 30_000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await pause(40); } throw new Error(`délai dépassé : ${what}`); };
 const P = "shop", get = (t) => store.tasks(P).find((x) => x.id === t.id);
 const replies = (...list) => fs.writeFileSync(`${OUT}.reponses`, JSON.stringify(list));
-const asked = () => (fs.existsSync(OUT) ? fs.readFileSync(OUT, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
+const asked = () => (fs.existsSync(OUT) ? fs.readFileSync(OUT, "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l)) : []);
 const git = (d, ...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false", ...a], { cwd: d, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 const mk = (n, files) => { const d = path.join(tmp, n); fs.mkdirSync(d); for (const [f, c] of Object.entries(files)) fs.writeFileSync(path.join(d, f), c); git(d, "init", "-q"); git(d, "add", "-A"); git(d, "commit", "-qm", "départ"); return d; };
 const write = (d, f, c) => fs.writeFileSync(path.join(d, f), c);

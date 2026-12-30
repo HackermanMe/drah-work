@@ -301,7 +301,6 @@ export async function sendBack(project, id, { findings = [], remarks = [], comme
 }
 
 // Modifications d'une tâche pour l'interface.
-// own : sans les parts, ce que le pilote a fait lui-même à la fin.
 export async function taskDiff(project, id) {
   const t = store.tasks(project).find((x) => x.id === Number(id));
   if (!t) return { error: tr("Task not found.") };

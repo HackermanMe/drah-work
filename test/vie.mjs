@@ -12,7 +12,7 @@ const store = await import("../src/store.js"), runtime = await import("../src/ru
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, fn, ms = 20_000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await pause(20); } throw new Error(`délai dépassé : ${what}`); };
 const mk = (n, o = {}) => { const d = path.join(tmp, n); fs.mkdirSync(d, { recursive: true }); return runtime.launch({ cwd: d, project: "shop", start: false, ...o }); };
-const next = (...answers) => fs.writeFileSync(`${out}.reponses`, JSON.stringify(answers)), prompts = () => (fs.existsSync(out) ? fs.readFileSync(out, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
+const next = (...answers) => fs.writeFileSync(`${out}.reponses`, JSON.stringify(answers)), prompts = () => (fs.existsSync(out) ? fs.readFileSync(out, "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l)) : []);
 const received = () => (fs.existsSync(got) ? fs.readFileSync(got, "utf8") : ""), all = () => store.allMessages();
 mk("api", { label: "Api", role: "Prix" }); mk("web", { label: "Site" }); mk("tests");
 const msg = (text, more = {}) => ({ id: Date.now() * 1000, ts: new Date().toISOString(), from: "user", to: ["api"], type: "request", project: "shop", text, ...more });
