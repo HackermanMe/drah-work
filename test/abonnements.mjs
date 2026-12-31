@@ -174,6 +174,7 @@ await until("relevé remis à plus tard", () => readings().length === 2);
   assert.deepEqual(plan("claude"), [], "une clé d'API n'a pas de limite à montrer");
   delete process.env.FAKE_CLAUDE_USAGE;
 }
+await quota.refresh(["antigravity"], 0); // le relevé remis à plus tard n'a peut-être pas fini : il répondrait encore avec l'ancien compte
 process.env.FAKE_AGY_USAGE = "clé d'API";
 await quota.refresh(["antigravity"], 0);
 assert.deepEqual(plan("antigravity"), [], "une clé d'API n'a pas de limite à montrer");
