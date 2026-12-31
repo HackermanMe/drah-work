@@ -23,7 +23,7 @@ function folder(name, pkg) {
   return d;
 }
 
-const ChannelNote = z.object({ method: z.literal("notifications/claude/channel"), params: z.object({ content: z.string(), meta: z.record(z.string()) }) });
+const ChannelNote = z.object({ method: z.literal("notifications/claude/channel"), params: z.object({ content: z.string(), meta: z.record(z.string(), z.string()) }) });
 
 async function connect(cwd, { channels = true } = {}) {
   const client = new Client({ name: "e2e", version: "0" });
