@@ -17,6 +17,7 @@ import { Body, Character } from "./Character";
 import { Mainly } from "./Floor";
 import { TurnCard } from "./Journal";
 import { MoreButton, openMenuAt } from "./Menu";
+import { Subs } from "./Subs";
 import { agentItems, engineItems } from "./menus";
 import { contextOptions, Field, IconAction, modeHint, ModelField, offered, Pick, run, Tip, Toggle } from "./shared";
 import { jobOf, JOBS } from "@/lib/jobs";
@@ -68,6 +69,7 @@ function Live({ a }: { a: Agent }) {
         <Stat label={tr("Turns")} hint={tr("How many times it has worked since it was created.")}>{a.turns || 0}</Stat>
       </dl>}
       {advice && <button onClick={advice.run} className={cn("mt-3 w-full rounded-xl px-3 py-2 text-left text-[13px] text-pretty", advice.urgent ? "bg-signal-soft text-signal-ink hover:bg-signal/30" : "bg-muted hover:bg-accent")}>{advice.text}</button>}
+      <Subs a={a} className="mt-4" />
       {(mine.length > 0 || a.waiting?.length > 0) && <section className="mt-4"><h3 className="mb-1 text-[13px] font-medium text-muted-foreground">{tr("On its desk")}</h3>
         {mine.slice(0, 4).map((t) => <button key={t.id} data-menu={`task:${t.id}`} onClick={() => ui.openTask(t.id)} className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-[13.5px] hover:bg-muted"><span className={cn("size-2 shrink-0 rounded-full", t.status === "doing" ? "bg-primary" : t.status === "blocked" ? "bg-destructive" : t.status === "review" ? "bg-signal" : "bg-idle")} /><span className="truncate">{t.title}</span></button>)}
         {mine.length > 4 && <button onClick={() => ui.go("board")} className="px-2 py-1 text-[13px] text-primary hover:underline">{tr("and {0} more", mine.length - 4)}</button>}

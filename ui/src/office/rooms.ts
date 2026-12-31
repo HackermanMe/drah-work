@@ -22,11 +22,11 @@ export const MOODS: Record<MoodId, Mood> = {
 };
 
 export const H = 80, WALL = 56, BACK = 62, FRONT = 73;
-export type Slot = { kind: "ascenseur" | "cuisine" | "salon" | "bureau" | "contrat" | "reunion" | "chef" | "deco" | "fete"; x: number; w: number; n?: number };
+export type Slot = { kind: "ascenseur" | "cuisine" | "salon" | "bureau" | "contrat" | "reunion" | "chef" | "invite" | "deco" | "fete"; x: number; w: number; n?: number };
 
 // Répartit les zones sur la largeur ; la place en trop sert à écarter les bureaux et à poser de la décoration.
-export function layout(width: number, desks: number, fete = false): { w: number; slots: Slot[] } {
-  const base = 34 + 48 + 46 + 66 + 58 + 26 + (fete ? 46 : 0), min = base + desks * 40;
+export function layout(width: number, desks: number, fete = false, guests = 0): { w: number; slots: Slot[] } {
+  const base = 34 + 48 + 46 + 66 + 58 + 26 + guests * 52 + (fete ? 46 : 0), min = base + desks * 40;
   const w = Math.max(width, min), pitch = Math.min(60, 40 + (w - min) / Math.max(1, desks + 1.5));
   let x = 0, rest = w - base - desks * pitch;
   const slots: Slot[] = [];
@@ -45,7 +45,8 @@ export function layout(width: number, desks: number, fete = false): { w: number;
   if (desks <= wallAt) add("contrat", 26);
   gap(rest * 0.5);
   add("reunion", 66);
-  x += Math.max(0, w - x - 58);
+  x += Math.max(0, w - x - 58 - guests * 52);
+  for (let i = 0; i < guests; i++) add("invite", 52, i); // les personnes d'autres machines, à côté de l'utilisateur
   add("chef", 58);
   return { w: Math.round(w), slots };
 }
@@ -151,8 +152,8 @@ export const gloom = (mood: Mood, night: number) => mix(WHITE, rgb(mood.id === "
 export type Room = { bg: Sprite; w: number; slots: Slot[]; windows: { x: number; y: number; w: number; h: number }[] };
 
 // Dessine l'étage une seule fois ; les vitres restent transparentes pour laisser passer la vue animée.
-export function paintRoom(mood: Mood, width: number, desks: number, fete = false): Room {
-  const { w, slots } = layout(width, desks, fete), [bg, c] = sheet(w, H), r = seeded(mood.id + w), O = objects();
+export function paintRoom(mood: Mood, width: number, desks: number, fete = false, guests = 0): Room {
+  const { w, slots } = layout(width, desks, fete, guests), [bg, c] = sheet(w, H), r = seeded(mood.id + w), O = objects();
   const windows: Room["windows"] = [];
 
   /* Mur */
@@ -201,7 +202,7 @@ export function paintRoom(mood: Mood, width: number, desks: number, fete = false
     } else if (s.kind === "reunion") {
       box(c, x + 11, 8, 44, 24, mood.metal); box(c, x + 12, 9, 42, 22, P.W); box(c, x + 12, 31, 42, 1, dark(mood.metal, 0.3));
       for (let i = 1; i < 4; i++) box(c, x + 12 + i * 10.5, 11, 1, 18, P.w);
-    } else if (s.kind === "chef") {
+    } else if (s.kind === "chef" || s.kind === "invite") {
       pane(x + 12, 9, 34, 21, 2, mood.id === "station");
     } else if (s.kind === "deco") {
       if (sw > 44) { plank(x + 6, 24, 24); c.drawImage(O.livres, x + 8, 18); c.drawImage(O.cactus, x + 20, 15); c.drawImage(O.haute, x + sw - 20, 42); }

@@ -193,7 +193,7 @@ async function telegram(args) {
   }
 }
 
-const HELP = tr("Drah Work: a shared office for your coding agents.\n\n  drah                      Open the web interface: launch and steer your agents without a terminal\n  drah start                Start the engine without opening the interface\n  drah stop                 Stop the engine (its agents are paused)\n  drah autostart [on|off]   Start the engine with Windows\n  drah claude [args…]       Run Claude Code in this folder, connected to the team (terminal session)\n  drah join <project>       Put this folder's agent in a project (created if needed)\n  drah leave                Take this folder's agent out of its project\n  drah send <agent|all> <message…>   Send a message in your name\n  drah log [n]              Latest messages\n  drah agents               List agents and projects\n  drah forget <agent>       Forget an agent (deleted folder, test…)\n  drah delete-project <project>      Delete a project (tasks, contracts, team lead); its agents stay\n  drah agents-md [--write]  Share CLAUDE.md and AGENTS.md between tools (preview without --write)\n  drah link offer <project> | join <code> | list | remove <machine>   Share a project with another machine\n  drah telegram [token|invite|remove <name>|mirror|off]   Hear from your agents and answer them on Telegram\n  drah doctor               Check the installation\n  drah setup                Redo the installation (done on its own the first time)\n  drah uninstall            Unlink Drah Work from Claude Code and your folders, before npm uninstall\n\nIn VS Code with Claude Code there is nothing to do: just open it in the folder.");
+const HELP = tr("Drah Work: a shared office for your coding agents.\n\n  drah                      Open the web interface: launch and steer your agents without a terminal\n  drah start                Start the engine without opening the interface\n  drah stop                 Stop the engine (its agents are paused)\n  drah autostart [on|off]   Start the engine with Windows\n  drah claude [args…]       Run Claude Code in this folder, connected to the team (terminal session)\n  drah join <project>       Put this folder's agent in a project (created if needed)\n  drah leave                Take this folder's agent out of its project\n  drah send <agent|all> <message…>   Send a message in your name\n  drah log [n]              Latest messages\n  drah agents               List agents and projects\n  drah forget <agent>       Forget an agent (deleted folder, test…)\n  drah delete-project <project>      Delete a project (tasks, contracts, team lead); its agents stay\n  drah agents-md [--write]  Share CLAUDE.md and AGENTS.md between tools (preview without --write)\n  drah link offer <project> | join <code> | list | remove <machine>   Share a project with another machine\n  drah link share|unshare|open|close <machine> <port>   Try each other's app: share a port through the encrypted link\n  drah telegram [token|invite|remove <name>|mirror|off]   Hear from your agents and answer them on Telegram\n  drah doctor               Check the installation\n  drah setup                Redo the installation (done on its own the first time)\n  drah uninstall            Unlink Drah Work from Claude Code and your folders, before npm uninstall\n\nIn VS Code with Claude Code there is nothing to do: just open it in the folder.");
 
 const [cmd, ...rest] = process.argv.slice(2);
 switch (cmd) {
@@ -257,6 +257,8 @@ switch (cmd) {
   }
   case "link": {
     const [sub, ...args] = rest;
+    // Un agent passe par drah_port, qui demande l'accord de l'utilisateur.
+    if (process.env.DRAH_AGENT && ["offer", "join", "share", "open", "remove"].includes(sub)) { console.error("✗ An agent can't change links from the terminal. For a port: the drah_port tool, the user approves it. For the rest: ask the user."); process.exit(1); }
     const flag = (n) => { const i = args.indexOf(`--${n}`); return i >= 0 ? args[i + 1] : undefined; };
     if (sub === "offer") {
       const project = args.find((a) => !a.startsWith("--") && !["--url", "--bind", "--port"].includes(args[args.indexOf(a) - 1]));
@@ -269,6 +271,14 @@ switch (cmd) {
       if (!args[0]) { console.error(tr("Usage: drah link join <code>")); process.exit(1); }
       try { const r = peers.join(args[0]); console.log(tr("✓ Linked to “{0}” ({1}) for the project {2}.\nPut your agents in that project (drah join {3}): they will see the other machine's agents.", r.name, r.url, r.projects.join(", "), r.projects[0])); }
       catch (e) { console.error(`✗ ${e.message}`); process.exit(1); }
+    } else if (["share", "unshare", "open", "close"].includes(sub)) {
+      const [id, port, ...label] = args;
+      if (!port) { console.error(tr("Usage: drah link share <machine> <port> [name] · unshare · open · close")); process.exit(1); }
+      try {
+        const r = await (await import("../src/client.js")).call("/api/peers", { action: /share/.test(sub) ? "share" : "open", id, port: Number(port), on: ["share", "open"].includes(sub), label: label.join(" ") });
+        console.log(sub === "open" ? tr("✓ It answers here: http://localhost:{0}", r.at) : sub === "share" ? tr("✓ Shared. On the other computer: drah link open {0} {1}", peers.machine().name, port) : tr("✓ Closed."));
+        if (sub === "share" && !r.answers) console.log(tr("Nothing answers on port {0} for now: start your server.", port));
+      } catch (e) { console.error(`✗ ${e.message}`); process.exit(1); }
     } else if (sub === "remove") {
       if (!args[0]) { console.error(tr("Usage: drah link remove <machine>")); process.exit(1); }
       console.log(peers.remove(args[0]) ? tr("✓ Link removed.") : tr("No link by that name."));

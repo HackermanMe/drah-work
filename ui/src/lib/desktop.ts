@@ -43,7 +43,7 @@ function onState(hub: HubState) {
   if (known) {
     for (const l of waits(hub)) if (!stops.some((k) => k.engine === l.engine && k.scope === l.scope)) show(`l-${l.engine}${l.scope}`, tr("Your {0} plan has reached its limit", engineName(l.engine)), trn(l.waiting.length, "{1} picks up again {2}.", "{1} pick up again {2}.", listOf(l.waiting.map(displayName)), when(l.until)), l.others.slice(0, 2).map((e) => tr("Switch to {0}", engineName(e))), { kind: "limit", engine: l.engine, scope: l.scope, others: l.others });
     for (const k of stops) if (!waits(hub).some((l) => l.engine === k.engine && l.scope === k.scope)) dismiss(`l-${k.engine}${k.scope}`);
-    for (const a of hub.approvals) if (!known.some((k) => k.id === a.id)) show(`a-${a.id}`, tr("{0} asks for your go-ahead", displayName(a.agent)), a.summary, [tr("Allow"), tr("Deny")], { kind: "approval", id: a.id });
+    for (const a of hub.approvals) if (!known.some((k) => k.id === a.id)) show(`a-${a.id}`, a.from ? tr("A request from {0} needs your go-ahead", a.machine ?? "") : tr("{0} asks for your go-ahead", displayName(a.agent)), a.summary, [tr("Allow"), tr("Deny")], { kind: "approval", id: a.id });
     for (const k of known) if (!hub.approvals.some((a) => a.id === k.id)) dismiss(`a-${k.id}`);
   }
   known = hub.approvals;

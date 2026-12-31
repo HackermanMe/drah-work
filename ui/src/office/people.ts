@@ -184,7 +184,7 @@ function paint(look: Look, hue: number, role: Role): Palette {
 
 // Dessine un personnage dans une pose. Les images sont gardées : une pose n'est calculée qu'une fois.
 export function person(name: string, hue: number, set: Partial<Look> = {}, role?: Role, hat?: Hat) {
-  const l = look(name, set), pal: Palette = { ...paint(l, hue, role), ...hat?.pal }, cache = new Map<Pose, Sprite>();
+  const l = look(name, set), pal: Palette = { ...paint(l, hue, role), ...hat?.pal }, cache = new Map<Pose, Sprite>(), minis = new Map<string, Sprite>();
   const outfit = role === "reviewer" ? "veste" : l.outfit;
   const head = (view: View, dy = 0, dx = 0): Layer[] => [
     { rows: HEAD[view], x: 4 + dx, y: 8 + dy },
@@ -231,6 +231,13 @@ export function person(name: string, hue: number, set: Partial<Look> = {}, role?
     get(pose: Pose): Sprite {
       let s = cache.get(pose);
       if (!s) cache.set(pose, (s = bake(make(pose), W, H, pal)));
+      return s;
+    },
+    // Un sous-agent : lui, en tout petit. Deux gestes, les mains en bas puis en haut.
+    mini(up: boolean): Sprite {
+      const h = l.hair === "bonnet" || l.hair === "foulard" ? "C" : "H", key = up ? "mini2" : "mini1";
+      let s = minis.get(key);
+      if (!s) minis.set(key, (s = bake([{ x: 1, y: 1, rows: ["...HHHH...", "..HhHHHH..", ".HhHHHHHH.", ".HHSSSSHH.", ".HSESSESH.", ".sSrSSrSs.", "..SSmmSS..", ...(up ? ["SCCCCCCCCS", "..CLCCcC..", "..CCCCcc.."] : ["..CCCCCC..", ".CCLCCcCC.", ".S.CCcc.S."]), "...P..P...", "...B..B..."].map((r) => r.replace(/H/g, h)) }], 12, 14, pal)));
       return s;
     },
     // Portrait carré de 18 × 18 : la tête et les épaules.

@@ -63,7 +63,7 @@ The first line unlinks Claude Code and your folders. Your conversations stay in 
 ![A vote that has just closed, a voice note with its transcript, and a screenshot sent by an agent, with a reaction.](docs/img/en/chat.webp)
 
 - **Type or dictate.** `@api` writes to one agent. Without an `@`, your message goes to the last one you talked to.
-- **Files, photos, voice notes, replies and reactions** go both ways. An agent can also take a picture of the page it's building to show you.
+- **Files, photos, voice notes, replies and reactions** go both ways. An agent can also take a picture of the page it's building to show you. Pictures, PDFs, tables, documents and code open full size in the app, with zoom.
 - **They ask each other.** The website's agent needs something from the server? It asks the other agent, and a Claude agent answers even in the middle of its work. You read the exchange and copy nothing.
 - **You see who does what**: who is writing, which file is open, which command is running, who is asleep.
 
@@ -80,6 +80,8 @@ Two jobs have their own moment in a shared task. The **architect** writes the co
 **A notebook per folder.** What an agent learned there, a command, a trap, a convention, is waiting for it in its next conversation. You can read it and correct it in the agent's profile.
 
 **Two agents in the same folder?** The second one gets its own git copy, your uncommitted work included. Finished work travels: an agent starting a task already has what the others completed. Work in progress stays with its author: something half-written doesn't break a teammate's tests. Before closing a task, each one receives what was finished in the meantime and runs the tests again on the whole. Two agents changed the same lines? The last one to finish settles both. Git doesn't track your folder yet? Drah Work offers to set it up. This needs git 2.38 or later.
+
+**Demanding projects.** On for every new floor, and you can turn it off in the floor's settings. A task only closes once Drah Work has checked it, without spending a token on the check: your tests pass, the new ones fail without the change, none was removed or skipped. If the screen changed, the page is opened on a phone and on a computer, light and dark, and measured. Only what the task added is criticized, never what your project already had, and a picture you give wins over every rule. If an agent can't get there, you decide. In our own trials with a small model, the work came out more solid and cost about twice as much: turn it off for a draft.
 
 **Your commits stay yours.** Drah Work commits nothing without you: the changes land in your folder. Happy with a finished task? “Commit to my branch” turns it into one commit, with its changes alone. Prefer a branch per task? Turn it on in the floor's settings: `drah-work/api/checkout-page` is ready for your pull request, and neither your branch nor your files moved. The Branches view, next to the task columns, draws it all like a subway map: your branch in the middle, each task leaving from it in its agent's color, and the finished ones one click away from your commits.
 
@@ -193,6 +195,10 @@ Your browser writes out your voice notes. It does it without sending them anywhe
 Two people can share a floor: agents, messages, files, tasks, contracts and votes.
 
 Settings → Other computers: one creates an invitation code, the other pastes it. Both must reach each other: same local network, VPN or Tailscale. In a terminal, it's `drah link offer` and `drah link join`.
+
+The other person sits next to you on the floor, and you can write to each other. Their requests don't reach your agents directly: each one waits for your go-ahead, and you can accept everything from them for an hour, or for good in the settings. This protects the computer where it is installed, so both of you need version 5.1.0 or later. Remove the link on either side and it closes on both.
+
+**Try each other's app.** Your website runs here, the API runs at your friend's? In Settings → Other computers, “Share a port” opens a server of yours to that computer only, inside the encrypted link. They click “Open here” and use it on `localhost`, as if it ran at their place. Share as many as you need, up to 20 each way, and stop whenever you want. An agent can ask for a port too: nothing opens until you approve it.
 
 Everyone keeps their own agents, plans and code. Everything that goes through is encrypted (AES-256-GCM) and signed with the code's secret, even on your home network: send the code privately. Links made with an older version, which didn't encrypt, are refused: make a new code.
 

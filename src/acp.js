@@ -42,7 +42,7 @@ function connect(proc, heard) {
 
 // Présentations : ce que l'agent sait faire, et de quoi ouvrir une conversation, connexion déjà faite comprise.
 async function greet(call) {
-  const { agentCapabilities: can = {}, authMethods } = await call("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: "drah-work", title: "Drah Work", version } });
+  const { agentCapabilities: can = {}, authMethods } = await call("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, subagents: {} }, clientInfo: { name: "drah-work", title: "Drah Work", version } });
   const open = async (method, params) => {
     try { return await call(method, params); } catch (e) {
       const known = e.code === LOGIN && authMethods?.find(saved);
@@ -88,6 +88,7 @@ export function modeFor({ now, list }, mode) {
   return wanted && wanted.id !== now ? wanted.id : null;
 }
 
+const QUIET_MS = Number(process.env.DRAH_RESUME_MS) || 6000;
 const KIND = { read: "Read", edit: "Edit", delete: "Delete", move: "Move", search: "Grep", execute: "Bash", fetch: "WebFetch", think: "TodoWrite" };
 const LOOK = ["read", "search", "think"], CHANGE = ["edit", "delete", "move"];
 const OURS = /^(?:mcp_{1,2})?(?:drah[^a-z]{1,3})?(drah_[a-z]+)(?:\s*\(drah\b[^)]*\)(?::[\s\S]*)?)?$/i;
@@ -98,6 +99,7 @@ export const ours = (c) => ([...CHANGE, "execute"].includes(c.kind) ? null : (OU
 export function described(c) {
   const raw = c.rawInput && typeof c.rawInput === "object" && !Array.isArray(c.rawInput) ? c.rawInput : {}, title = String(c.title || "").replace(/[`\s]+/g, " ").trim().slice(0, 200), mine = ours(c);
   if (mine) return [`mcp__drah__${mine}`, raw.arguments && typeof raw.arguments === "object" ? raw.arguments : raw];
+  if (["subagent_type", "agent_type", "agent_name"].some((k) => typeof raw[k] === "string")) return ["Task", { ...raw, description: raw.description || raw.subagent_type || raw.agent_type || raw.agent_name }]; // il confie ça à un sous-agent
   if (c.kind === "execute") return ["Bash", { command: [].concat(raw.command || title).join(" ") }];
   const file = c.locations?.[0]?.path || c.content?.find((x) => x.path)?.path, input = { ...raw, ...(file ? { file_path: file } : {}) };
   return KIND[c.kind] && ["file_path", "path", "pattern", "url", "query"].some((k) => typeof input[k] === "string") ? [KIND[c.kind], input] : [title || "outil", input];
@@ -128,25 +130,37 @@ export const risky = (command, cwd) => RISKY.test(plain(command).split(plain(cwd
 // Un tour complet. rules : consignes de l'équipe, données à part quand l'outil l'accepte, sinon avec le premier message (first).
 // ask : demander à l'utilisateur ; lost : la conversation à reprendre n'existe plus. Rend de quoi l'interrompre.
 export function converse(proc, { cwd, dirs = [], server = null, rules = "", first = false, resume = null, model = "", effort = "", mode = "auto", readonly = false, prompt, files = [], ask, emit, learn = () => {}, lost = () => {} }) {
-  const calls = new Map();
-  let sessionId = null, buf = "", last = "", thinking = false, cost = 0, quiet = false, halted = false, muted = false;
+  const calls = new Map(), kids = new Map(); // kids : conversations de ses sous-agents → { call, on }
+  let sessionId = null, buf = "", last = "", thinking = false, cost = 0, heard = 0, quiet = false, halted = false, muted = false;
   const tell = (e) => { if (!muted) emit(e); };
   const flush = () => { if (buf.trim()) { last = buf.trim(); tell(text(buf)); } buf = ""; };
   const close = () => shut(proc);
 
   // Un appel d'outil arrive en plusieurs fois : montré dès qu'on sait ce qu'il vise, refermé quand il a répondu.
-  function tool(u) {
-    const c = Object.assign(calls.get(u.toolCallId) || {}, Object.fromEntries(Object.entries(u).filter(([, v]) => v != null))), over = ["completed", "failed"].includes(c.status);
-    calls.set(u.toolCallId, c);
+  function tool(u, kid) {
+    const id = kid ? `${kid.call}/${u.toolCallId}` : u.toolCallId, say = (e) => tell(kid ? { ...e, parent_tool_use_id: kid.call } : e);
+    const c = Object.assign(calls.get(id) || {}, Object.fromEntries(Object.entries(u).filter(([, v]) => v != null))), over = ["completed", "failed"].includes(c.status);
+    calls.set(id, c);
     if (!c.shown && (over || c.status === "in_progress" || c.locations?.length || Object.keys(c.rawInput || {}).length)) {
       c.shown = true;
-      flush();
-      last = "";
-      thinking = false;
-      tell(use(c.toolCallId, ...described(c)));
+      if (!kid) { flush(); last = ""; thinking = false; }
+      say(use(id, ...described(c)));
     }
-    if (over && !c.over) { c.over = true; tell(done(c.toolCallId, (Array.isArray(c.content) ? c.content : []).map((x) => x.content?.text || "").join("\n"), c.status === "failed")); }
+    if (over && !c.over) { c.over = true; say(done(id, (Array.isArray(c.content) ? c.content : []).map((x) => x.content?.text || "").join("\n"), c.status === "failed")); }
     return c;
+  }
+
+  // Un sous-agent annoncé par la norme : il apparaît quand il travaille, et s'en va quand il a fini.
+  function child(u) {
+    const kid = kids.get(u.sessionId) || { call: `acp-${u.sessionId}`, on: false }, now = u.state?.state;
+    kids.set(u.sessionId, kid);
+    kid.name = u.title || u.description || kid.name;
+    if (["running", "requires_action"].includes(now) && !kid.on) {
+      const asked = [...calls].find(([, c]) => c.shown && !c.over && described(c)[0] === "Task"); // l'appel qui l'a lancé : une seule silhouette pour les deux
+      if (asked) { asked[1].over = true; tell(done(asked[0], "")); }
+      kid.on = true;
+      tell(use(kid.call, "Task", { description: kid.name || "sous-agent" }));
+    } else if (["idle", "unknown"].includes(now) && kid.on) { kid.on = false; tell(done(kid.call, "", u.state.stopReason === "error")); }
   }
 
   // Ce qu'il peut faire sans demander : oui, non, ou à l'utilisateur de décider (undefined). Même en automatique, changer un fichier hors de son dossier se demande.
@@ -160,8 +174,8 @@ export function converse(proc, { cwd, dirs = [], server = null, rules = "", firs
     if ((change && away(c)) || (command && risky(command, cwd))) return undefined;
     return mode === "auto" || (mode === "acceptEdits" && change && c.kind !== "delete") || undefined;
   }
-  async function permit({ id, params: { toolCall, options: ways } }) {
-    const c = tool(toolCall), ok = may(c) ?? (await ask(...described(c))).allow;
+  async function permit({ id, params: { sessionId: from, toolCall, options: ways } }) {
+    const c = tool(toolCall, kids.get(from)), ok = may(c) ?? (await ask(...described(c))).allow;
     // Une fois, pas « toujours » : ce choix-là s'écrirait dans les réglages de l'outil de l'utilisateur.
     const way = (ok ? ["allow_once", "allow_always"] : ["reject_once", "reject_always"]).map((k) => ways.find((o) => o.kind === k)).find(Boolean);
     send({ id, result: { outcome: way && !halted ? { outcome: "selected", optionId: way.optionId } : { outcome: "cancelled" } } });
@@ -172,6 +186,10 @@ export function converse(proc, { cwd, dirs = [], server = null, rules = "", firs
     if (m.method === "session/request_permission") return void permit(m).catch(() => send({ id: m.id, result: { outcome: { outcome: "cancelled" } } }));
     if (m.method !== "session/update") return void (m.id !== undefined && send({ id: m.id, error: { code: -32601, message: "Method not found" } }));
     if (quiet || !u) return;
+    const kid = kids.get(m.params.sessionId);
+    heard = Date.now();
+    if (u.sessionUpdate === "subagent_update") return child(u);
+    if (kid) return void (/^tool_call/.test(u.sessionUpdate) && tool(u, kid)); // le reste de sa conversation ne regarde que son agent
     if (u.sessionUpdate === "agent_message_chunk") { if (u.content?.type !== "text") return; thinking = false; buf += u.content.text; tell(partial(buf)); }
     else if (u.sessionUpdate === "agent_thought_chunk") { if (!thinking) tell({ type: "assistant", message: { content: [{ type: "thinking" }] } }); thinking = true; }
     else if (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update") tool(u);
@@ -203,6 +221,8 @@ export function converse(proc, { cwd, dirs = [], server = null, rules = "", firs
     tell({ type: "system", subtype: "init", session_id: back ? sessionId : null, model: get("model").list.find((m) => m.id === (model || get("model").now))?.name || (get("model").list.length ? model : "") });
     buf = last = ""; // une fin de relecture arrivée en retard ne fait pas partie de sa réponse
     const r = await call("session/prompt", { sessionId, prompt: [{ type: "text", text: `${first && !aside ? `${rules}\n\n` : ""}${prompt}` }, ...(can.promptCapabilities?.image ? files.flatMap(picture) : [])] }, 0);
+    // Ses sous-agents peuvent finir après lui, et il conclut alors avec ce qu'ils rapportent. Rien n'annonce cette fin-là : un silence en tient lieu.
+    if ([...kids.values()].some((k) => k.on)) while (!halted && ([...kids.values()].some((k) => k.on) || Date.now() - heard < QUIET_MS)) await new Promise((ok) => setTimeout(ok, 200));
     flush();
     const ok = r.stopReason === "end_turn" || (!!last && r.stopReason !== "cancelled");
     tell({ type: "result", is_error: !ok, result: ok ? last : tr("The turn stopped early ({0}).", r.stopReason), total_cost_usd: cost, ...spent(r.usage) });

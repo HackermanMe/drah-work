@@ -65,6 +65,17 @@ export function snapshot(cwd, had = null) {
 export const graft = (cwd, from, to, sub) => aside({ ...repo(cwd)?.env, GIT_LITERAL_PATHSPECS: "1" }, (env) =>
   git(cwd, ["read-tree", from], env) !== null && git(cwd, ["reset", "-q", to, "--", sub], env) !== null ? git(cwd, ["write-tree"], env)?.trim() || null : null);
 
+// Photo « from » où seuls ces fichiers (chemins depuis cwd) sont comme dans « to » : là, changés ou absents.
+export const blend = (cwd, from, to, files) => aside({ ...repo(cwd)?.env, GIT_LITERAL_PATHSPECS: "1" }, (env) =>
+  git(cwd, ["read-tree", from], env) !== null && git(cwd, ["reset", "-q", to, "--", ...files], env) !== null ? git(cwd, ["write-tree"], env)?.trim() || null : null);
+// Écrit une photo entière dans un dossier vide. Rend l'équivalent de cwd là-bas, et les dossiers qui se correspondent, de la racine du dépôt jusqu'à lui.
+export function pour(cwd, tree, dir) {
+  const r = repo(cwd);
+  if (!r || aside(r.env, (env) => (git(cwd, ["read-tree", tree], env) === null ? null : git(r.top, ["-c", "core.longpaths=true", "checkout-index", "-a", `--prefix=${dir.replace(/\\/g, "/")}/`], env, 120_000))) === null) return null;
+  const steps = r.sub.split("/").filter(Boolean).reduce((l, s) => [...l, l.at(-1) ? `${l.at(-1)}/${s}` : s], [""]);
+  return { cwd: path.join(dir, r.sub), places: steps.map((s) => [path.join(r.top, s), path.join(dir, s)]) };
+}
+
 // Fusion de deux photos parties d'un état commun : { tree, clash } — clash : fichiers changés des deux côtés au même endroit, avec les marques de git dedans.
 export function merge(cwd, base, ours, theirs) {
   const r = repo(cwd), who = { GIT_AUTHOR_NAME: "drah", GIT_AUTHOR_EMAIL: "drah@localhost", GIT_COMMITTER_NAME: "drah", GIT_COMMITTER_EMAIL: "drah@localhost" };

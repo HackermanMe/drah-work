@@ -491,8 +491,9 @@ export function startTelegram() {
     try {
       if (added) {
         const ping = followers(c, added.agent).map(tag), detail = !added.detail || added.detail === added.summary ? "" : `\n<pre>${esc(clip(added.detail, 900))}</pre>`;
-        const sent = await call(c.token, "sendMessage", { chat_id: c.chatId, parse_mode: "HTML", text: tr("🔐 <b>{0}</b> asks for your approval{1}\n{2}{3}", esc(nameOf(added.agent)), ping.length ? ` · ${esc(ping.join(" "))}` : "", esc(added.summary), detail),
-          reply_markup: { inline_keyboard: [[button(tr("Allow"), `ok:${added.id}`, "success"), button(tr("Deny"), `no:${added.id}`, "danger")]] } });
+        const sent = await call(c.token, "sendMessage", { chat_id: c.chatId, parse_mode: "HTML", text: added.from ? tr("🔐 From the computer <b>{0}</b>, {1} writes to <b>{2}</b>{3}\n<pre>{4}</pre>", esc(added.machine), esc(nameOf(added.from)), esc(nameOf(added.agent)), ping.length ? ` · ${esc(ping.join(" "))}` : "", esc(clip(added.detail, 2500)))
+            : tr("🔐 <b>{0}</b> asks for your approval{1}\n{2}{3}", esc(nameOf(added.agent)), ping.length ? ` · ${esc(ping.join(" "))}` : "", esc(added.summary), detail),
+          reply_markup: { inline_keyboard: [[button(tr("Allow"), `ok:${added.id}`, "success"), button(tr("Deny"), `no:${added.id}`, "danger")], ...(added.machine ? [[button(tr("Allow everything from {0} for 1 h", added.machine), `hr:${added.id}`)]] : [])] } });
         approvalMsgs.set(added.id, sent.message_id);
       }
       if (decided && approvalMsgs.has(decided.id)) {
@@ -538,7 +539,7 @@ export function startTelegram() {
       return toast(tr("{0} is starting.", nameOf(id)));
     }
     decidedBy.set(id, human.name);
-    const ok = approvals.decide(id, verb === "ok", verb === "ok" ? undefined : tr("Denied from Telegram."));
+    const ok = approvals.decide(id, verb !== "no", verb === "no" ? tr("Denied from Telegram.") : undefined, verb === "hr");
     if (!ok) decidedBy.delete(id);
     return toast(ok ? tr("Noted.") : tr("Already handled."));
   }

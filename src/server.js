@@ -8,8 +8,10 @@ import { z } from "zod";
 import * as store from "./store.js";
 import * as votes from "./votes.js";
 import * as later from "./later.js";
+import * as peers from "./peers.js";
 import { capture, localUrl } from "./show.js";
-import { detectStack, detectRole, projectSkills, globalSkills } from "./detect.js";
+import { detectStack, detectRole, detectVerify, projectSkills, globalSkills } from "./detect.js";
+import { inspect, RISKS, watch as watchPages } from "./gates.js";
 import { ensureDaemon, call as hub, HUB_URL, VERSION } from "./client.js";
 import { watch, changes } from "./watch.js";
 import { tr, when } from "./i18n.js";
@@ -81,7 +83,7 @@ ${store.teammates(ME).map(describe).join("\n") || "(none for now)"}`;
 function myTasksText() {
   const p = project();
   if (!p) return "";
-  const open = store.tasks(p).filter((t) => t.assignee === ME && t.status !== "done");
+  const open = store.tasks(p).filter((t) => t.assignee === ME && t.status !== "done" && !t.held);
   return open.length ? `
 Your open tasks:
 ${open.map((t) => `- #${t.id} [${t.status}] ${t.title}`).join("\n")}` : "";
@@ -144,27 +146,67 @@ async function alive(extra, work) {
 // Vérification choisie par l'utilisateur (« npm test ») : elle passe avant qu'une fiche ne se ferme. Réussie, elle ne coûte aucun token ;
 // ratée, la fin de sa sortie revient tout de suite à celui qui vient d'écrire le code. Deux demandes à la fois attendent le même passage.
 let checking = null;
-const checkRun = (cmd) => (checking ??= new Promise((done) => {
+const checkRun = (cmd) => (checking ??= launch(cmd, me()?.cwd || CWD).finally(() => { checking = null; }));
+const launch = (cmd, cwd, minutes = 10) => new Promise((done) => {
   const t0 = Date.now(), env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("DRAH_"))), CI: "1" }; // CI : pas de mode « surveillance » qui ne finit jamais
-  const p = spawn(cmd, { cwd: me()?.cwd || CWD, shell: true, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
-  let out = "", over = false;
+  const p = spawn(cmd, { cwd, shell: true, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
+  let out = "", over = false, late = false;
   const end = (code) => {
     if (over) return;
     over = true; clearTimeout(timer);
     const lines = out.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "").replace(/\r/g, "").trim().split("\n");
-    done({ cmd, ok: code === 0, ms: Date.now() - t0, at: new Date().toISOString(), out: lines.slice(-60).join("\n").slice(-4000) });
+    done({ cmd, ok: code === 0, ...(late ? { late } : {}), ms: Date.now() - t0, at: new Date().toISOString(), out: lines.slice(-60).join("\n").slice(-4000) });
   };
-  const timer = setTimeout(() => { out += "\n(stopped after 10 minutes)"; killTree(p); setTimeout(end, 2000, -1); }, 10 * 60_000);
+  const timer = setTimeout(() => { late = true; out += `\n(stopped after ${minutes} minutes)`; killTree(p); setTimeout(end, 2000, -1); }, minutes * 60_000);
   for (const s of [p.stdout, p.stderr]) s.on("data", (d) => { out = (out + d).slice(-40_000); });
   p.on("error", (e) => { out += `\n${e.message}`; end(-1); });
   p.on("close", end);
   p.on("exit", (code) => setTimeout(end, 1500, code)); // un programme qu'il a laissé tourner garde parfois la sortie ouverte
-}).finally(() => { checking = null; }));
-const broken = (c) => `\`${c.cmd}\` fails. End of its output:
+});
+const output = (c) => `\`${c.cmd}\` fails. End of its output:
 \`\`\`
 ${c.out || "(nothing)"}
-\`\`\`
+\`\`\``;
+const broken = (c) => `${output(c)}
 Fix it, then close the card again. If the failure doesn't come from your work, close it again and say why in comment.`;
+
+// Projet exigeant : ce que l'agent affirme est vérifié avant que sa fiche ne se ferme. Rend { stop } ou { proof }.
+// Un écart qui se défend (pas de test à écrire pour un renommage) passe au deuxième essai, sa raison notée sur la fiche. Un test rouge, supprimé ou mis de
+// côté ne passe jamais ainsi : après deux essais, l'utilisateur tranche.
+const TRIES = 4;
+// Une image reçue de l'utilisateur ces dernières heures : peut-être le modèle à reproduire, et alors c'est lui qui juge.
+const models = () => {
+  const recent = store.allMessages().filter((m) => m.files?.length && Date.now() - new Date(m.ts) < 12 * 3600_000), mine = (m) => [].concat(m.to).some((t) => t === ME || t === "all");
+  const given = new Set(recent.filter((m) => m.from === "user").flatMap((m) => m.files)); // reçue de lui, ou transmise par un coéquipier
+  return [...new Set(recent.filter(mine).flatMap((m) => m.files))].filter((f) => given.has(f) && /\.(png|jpe?g|webp|gif|avif|svg)$/i.test(f)).slice(-3);
+};
+async function gate(p, card, { verify, cases, pages, comment }) {
+  const cwd = me()?.cwd || CWD, past = card.gate || {}, ask = past.asked && store.messageAt(past.asked);
+  const said = ask && store.allMessages().filter((m) => m.reply_to === ask.id && m.from === "user").at(-1);
+  if (said && said.text === ask.options[0].label) return { proof: { ...(card.proof || { cmd: verify, ms: 0, ok: false }), accepted: true, at: new Date().toISOString() } };
+  if (ask && !said) return { stop: "The user hasn't decided yet. End your turn: their answer wakes you." };
+  const { found, proof, skipped } = await inspect({ cwd, from: (card.own || card.base)?.tree, cases, run: verify ? (at) => (at ? launch(verify, at, 3) : checkRun(verify)) : null });
+  const like = models();
+  // L'écran, seulement quand les tests tiennent. La première fois, l'agent regarde lui-même ses captures : mesurer ne dit pas si c'est beau.
+  const seen = found.some((f) => f.hard) ? null : await watchPages({ cwd, from: (card.own || card.base)?.tree, pages, shots: true, model: like.length > 0 });
+  if (seen) { found.push(...seen.found); Object.assign(skipped, seen.skipped); }
+  const fresh = !past.seen && seen?.shots.length ? seen.shots.slice(0, 2) : [];
+  const { out, ...kept } = proof || {}, kinds = [...new Set(found.map((f) => f.kind))], hard = found.filter((f) => f.hard), again = (f) => past.kinds?.includes(f.kind);
+  const waived = comment && found.length && found.every((f) => !f.hard && f.kind !== "cases" && again(f)); // un cas s'écarte par « none: », avec sa propre raison
+  if (!fresh.length && (!found.length || waived)) return { proof: { ...(proof ? kept : { cmd: "", ok: true, ms: 0, at: new Date().toISOString() }), strict: true,
+    ...(seen?.shots.length ? { shots: seen.shots.map((s) => store.saveAttachment(`${s.view.replace(" ", "-")}.png`, s.png)) } : {}), ...(waived && kinds.includes("screen") ? { left: found.filter((f) => f.kind === "screen").map((f) => f.text) } : {}), ...(Object.keys(skipped).length ? { skipped } : {}), ...(waived ? { waived: kinds, why: comment } : {}) } };
+  const firm = hard.length || kinds.includes("cases"), tries = (past.tries || 0) + (firm ? 1 : 0), next = { kinds, tries, ...(past.seen || fresh.length ? { seen: true } : {}) };
+  if (firm && ((tries > 1 && comment && hard.some(again)) || tries >= TRIES)) {
+    const what = [...new Set((hard.length ? hard : [{ kind: "cases" }]).map((f) => ({ red: tr("{0} fails", `\`${verify}\``), lost: tr("tests were removed"), aside: tr("tests are skipped"), swapped: tr("the test command was changed"), cases: tr("risky cases have no test") })[f.kind]))].join(", ");
+    const m = store.send({ from: ME, to: ["user"], type: "help", project: p, about: { task: card.id }, text: `${tr("Task #{0} “{1}” doesn't pass its check: {2}.", card.id, card.title, what)}${comment ? `\n\n${comment}` : ""}`,
+      options: [{ label: tr("Accept it as it is"), detail: tr("The task closes, the card says so") }, { label: tr("Keep fixing"), detail: tr("The agent goes back to it"), recommended: true }] });
+    store.updateTask(p, card.id, { status: "blocked", gate: { ...next, tries: 0, asked: m.id }, ...(proof ? { proof: kept } : {}) });
+    return { stop: "Not closed: the user decides. End your turn, their answer wakes you: if they accept, close the card again." };
+  }
+  store.updateTask(p, card.id, { gate: next, ...(proof ? { proof: kept } : {}) });
+  if (fresh.length && !found.length) return { shots: fresh, stop: `The checks pass. One last look: here is your page on a phone and on a computer. ${like.length ? `If the user asked you to follow a picture (${like.join(", ")}), open it and compare: layout, sizes, spacing, colors, shapes, texts. It wins over any habit. Otherwise judge` : "Judge"} it as a demanding designer of this product would: spacing, alignment, hierarchy, what is empty, what looks generic. The project's existing style stays. Fix what falls short, then close the card again; if nothing does, close it again now.` };
+  return { shots: fresh, stop: `Not done yet:\n${found.map((f) => `- ${f.kind === "red" ? output(proof) : f.text}`).join("\n")}\n${fresh.length ? "Your page on a phone and on a computer is below: also fix what looks off or generic. " : ""}Then close the card again.${hard.length ? " If it can't be done, close it again and say why in comment: the user will decide." : kinds.includes("cases") ? "" : " If a point doesn't apply here, or comes from the style the project already had (never change that), close it again and say why in comment."}` };
+}
 
 server.registerTool("drah_send", {
   description: `Send a message to the agents who must act on it (or "user"). Each recipient costs a full turn. @name in the text = copy, read later.`,
@@ -295,6 +337,19 @@ server.registerTool("drah_show", {
   } catch (e) { return fail(e.message); }
 });
 
+// Seulement quand une autre machine est reliée : sans elle, l'outil n'aurait rien à faire et coûterait à chaque conversation.
+if (peers.config().peers.some((p) => p.sealed && !p.ended && p.projects.includes(project()))) server.registerTool("drah_port", {
+  description: "Test one app across the linked computers: share a server you run here with the other computer, or open one it shares, on localhost. The user approves each port first. `list` shows them.",
+  inputSchema: {
+    action: z.enum(["list", "share", "open", "close"]),
+    port: int.optional().describe("share: a port here. open: a port they share. close: either"),
+    machine: z.string().optional().describe("Only if several are linked"),
+    label: z.string().max(40).optional().describe("share: what answers there, e.g. API"),
+  },
+}, async (args, extra) => {
+  try { return text((await alive(extra, hub("/internal/port", { agent: ME, project: project(), ...args }, 31 * 60_000))).text); } catch (e) { return fail(e.message); }
+});
+
 server.registerTool("drah_later", {
   description: "Get woken up later with a reminder (CI, deploy, long job) instead of waiting or polling. Then end your turn.",
   inputSchema: { minutes: z.number().min(1).max(1440), text: z.string().max(1000).describe("What to check then, self-contained") },
@@ -392,7 +447,7 @@ server.registerTool("drah_history", {
   },
 }, async ({ limit, with: w, search, id }) => {
   const p = project();
-  let msgs = store.allMessages().filter((m) => store.isTalk(m) && !m.fun && (p ? m.project === p : m.from === ME || m.to.includes(ME)));
+  let msgs = store.allMessages().filter((m) => store.isTalk(m) && !m.fun && store.passed(m) && (p ? m.project === p : m.from === ME || m.to.includes(ME)));
   if (id !== undefined) { const m = store.messageAt(id); return m && msgs.includes(m) ? text(store.fmt(m)) : fail(`Message #${id} not found.`); }
   if (w) msgs = msgs.filter((m) => m.from === w || m.to.includes(w));
   if (search) msgs = msgs.filter((m) => m.text.toLowerCase().includes(search.toLowerCase()));
@@ -413,15 +468,17 @@ server.registerTool("drah_task", {
     contract: z.string().optional().describe("Key of the drah_note this card implements: sent with it, and again when it changes"),
     with: z.array(z.string()).optional().describe("Teammates on the same task: its assignee leads it and gives each one a part"),
     part_of: int.optional().describe("add: card this one is a part of"),
+    cases: z.object(Object.fromEntries(Object.keys(RISKS).map((k) => [k, z.union([z.string(), z.array(z.string())]).optional()]))).optional().describe("Demanding project: exact name of the test for calls at the same time (together), unreadable input (malformed), another service failing (down), or \"none: why\""),
+    pages: z.union([z.string(), z.array(z.string())]).optional().describe("Demanding project, when what people see changed: local addresses where it shows (server running) or .html paths, 3 at most, or \"none: why\""),
     comment: z.string().max(2000).optional().describe("Closing a card: what you ran and the result, one line. After a review: what you fixed, what you reject and why"),
     all: z.boolean().optional(),
   },
-}, async ({ action, id, path: only, title, details, assignee, status, depends_on, contract, with: others, part_of, comment, all }, extra) => {
+}, async ({ action, id, path: only, title, details, assignee, status, depends_on, contract, with: others, part_of, cases, pages, comment, all }, extra) => {
   const p = project();
   if (!p) return fail("Join a project first (drah_profile project=...).");
   if (action === "list") {
-    const list = store.tasks(p).filter((t) => (id ? t.id === id : all || t.status !== "done")), brief = (t) => (id ? t.details : cut(t.details, 160, "id for all of it"));
-    return text(list.length ? list.map((t) => `#${t.id} [${t.status}] ${t.title} — ${t.assignee}${t.with?.length ? ` with ${t.with.join(", ")}` : ""} (by ${t.created_by})${t.part_of ? ` · part of #${t.part_of}` : ""}${t.depends_on?.length ? ` · waits for ${t.depends_on.map((d) => `#${d}`).join(", ")}` : ""}${t.contract ? ` · contract ${t.contract}` : ""}${t.details ? `\n  ${brief(t)}` : ""}`).join("\n") : "No open tasks.");
+    const list = store.tasks(p).filter((t) => (id ? t.id === id : all || t.status !== "done")), brief = (t) => (t.held ? "(comes from another computer: waiting for the user's go-ahead, don't start it)" : id ? t.details : cut(t.details, 160, "id for all of it"));
+    return text(list.length ? list.map((t) => `#${t.id} [${t.status}] ${t.held ? "(new card)" : t.title} — ${t.assignee}${t.with?.length ? ` with ${t.with.join(", ")}` : ""} (by ${t.created_by})${t.part_of ? ` · part of #${t.part_of}` : ""}${t.depends_on?.length ? ` · waits for ${t.depends_on.map((d) => `#${d}`).join(", ")}` : ""}${t.contract ? ` · contract ${t.contract}` : ""}${t.details || t.held ? `\n  ${brief(t)}` : ""}`).join("\n") : "No open tasks.");
   }
   if (action === "add") {
     if (!title) return fail("title required.");
@@ -445,8 +502,13 @@ server.registerTool("drah_task", {
   if (assignee && assignee !== ME && !store.agent(assignee)) return fail(`Unknown agent: ${assignee}`);
   const card = store.tasks(p).find((t) => t.id === id);
   if (status === "done" && card?.plan_of && store.noteGet(p, card.contract) === null) return fail(`Not yet: the contract isn't written. drah_note set, key="${card.contract}", then close this card.`);
-  const verify = ["done", "review"].includes(status) && card?.assignee === ME && card.status !== "done" && !card.plan_of && !card.check_of && me()?.verify;
-  if (verify) {
+  const closing = ["done", "review"].includes(status) && card?.assignee === ME && card.status !== "done" && !card.plan_of && !card.check_of, strict = closing && store.projectInfo(p).strict;
+  const verify = closing && (me()?.verify || (strict && detectVerify(me()?.cwd || CWD)));
+  if (strict) {
+    const g = await alive(extra, gate(p, card, { verify, cases, pages, comment }));
+    if (g.stop) return { ...fail(g.stop), content: [{ type: "text", text: g.stop }, ...(g.shots || []).map((s) => ({ type: "image", data: s.png.toString("base64"), mimeType: "image/png" }))] };
+    Object.assign(patch, { proof: g.proof, gate: null });
+  } else if (verify) {
     const c = await alive(extra, checkRun(verify)), { out, ...proof } = c;
     if (!c.ok && !(card.proof?.ok === false && comment)) { store.updateTask(p, id, { proof }); return fail(`Not done yet: ${broken(c)}`); }
     patch.proof = proof;
@@ -512,7 +574,7 @@ server.registerTool("drah_note", {
     return text(votes.decisions(p).slice(0, 40).map((d) => `- ${d.ts.slice(0, 10)} · ${d.question.split("\n")[0].slice(0, 200)} → ${d.answer} (${d.by === "user" ? "the user" : d.by})`).join("\n") || "No decisions yet.");
   }
   const name = store.slug(key), v = store.noteVersion(p, name), now = store.noteGet(p, key), saw = (v) => seen.set(name, { at: Date.now(), v });
-  if (action === "get") { saw(v); return text(now ?? `Note “${key}” not found.`); }
+  if (action === "get") { saw(v); return text(now === null ? `Note “${key}” not found.` : store.fromAfar(p, name) + now); }
   if (content === undefined) return fail("content required for set.");
   if (old) {
     const times = (now ?? "").split(old).length - 1;

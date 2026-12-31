@@ -62,7 +62,8 @@ export function useDues(project?: string | null): Due[] {
 type Reply = Choice & { ok: string; send: () => Promise<unknown> };
 const all = (names: string[]) => listOf(names.map(displayName));
 function repliesOf({ x, m, limit, back }: Due): Reply[] {
-  if (x) return [{ label: tr("Allow"), ok: tr("Allowed."), send: () => actions.approve(x.id, true) }, { label: tr("Deny"), ok: tr("Denied."), send: () => actions.approve(x.id, false) }];
+  if (x) return [{ label: tr("Allow"), ok: tr("Allowed."), send: () => actions.approve(x.id, true) }, { label: tr("Deny"), ok: tr("Denied."), send: () => actions.approve(x.id, false) },
+    ...(x.machine ? [{ label: tr("Allow everything from {0} for 1 h", x.machine), ok: tr("Allowed for an hour."), send: () => actions.approve(x.id, true, true) }] : [])];
   if (m) return (m.options ?? []).map((o) => ({ ...o, ok: tr("“{0}” sent to {1}.", o.label.slice(0, 60), displayName(m.from)), send: () => actions.send({ to: [m.from], text: o.label, reply_to: m.id, type: "answer", project: m.project }) }));
   if (limit) return [{ label: tr("Wait"), ok: tr("OK, back {0}.", when(limit.until)), send: () => actions.limits({ engine: limit.engine, scope: limit.scope, action: "wait" }) },
     ...limit.others.map((to) => ({ label: tr("Switch to {0}", engineName(to)), detail: usedText(getStore().hub?.usage.plans[to]), ok: trn(limit.waiting.length, "{1} continues on {2}.", "{1} continue on {2}.", all(limit.waiting), engineName(to)), send: () => actions.limits({ engine: limit.engine, scope: limit.scope, action: "switch", to }) }))];
@@ -88,9 +89,10 @@ export function DueCard({ d, active, pager, className, onReply }: { d: Due; acti
       <div className="min-w-0 flex-1">
         <div className="flex items-start gap-2">
           <p className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 text-[12.5px] text-signal-ink">{x && <ShieldQuestion size={14} />}
-            {d.agent ? <><span className="font-semibold">{displayName(d.agent)}</span>{x ? tr("asks for your go-ahead:") : tr("asks you")}{away && <span>{tr("on the floor {0}", projectLabel(away))}</span>}<span className="opacity-80">{ago(x?.ts ?? m!.ts)}</span></>
+            {d.agent ? <><span className="font-semibold">{displayName(d.agent)}</span>{x?.from ? tr("gets a request from {0}. Your go-ahead?", !x.machine || x.from === `user@${x.machine}` ? recipient(x.from) : `${recipient(x.from)} (${x.machine})`) : x ? tr("asks for your go-ahead:") : tr("asks you")}{away && <span>{tr("on the floor {0}", projectLabel(away))}</span>}<span className="opacity-80">{ago(x?.ts ?? m!.ts)}</span></>
               : trx(limit ? "Your {0} plan has reached its limit" : "Your {0} plan is available again", <span className="font-semibold">{engineName((limit ?? back)!.engine)}</span>)}</p>{pager}</div>
-        {x && <details className="mt-0.5 text-[13.5px]"><summary className="truncate font-mono text-[13px]">{x.summary}</summary><pre className="mt-1.5 max-h-40 overflow-auto rounded-lg bg-card/70 p-2 font-mono text-[12.5px] whitespace-pre-wrap [overflow-wrap:anywhere]">{x.detail}</pre></details>}
+        {x?.from && <div className="mt-0.5 max-h-[38dvh] overflow-y-auto"><Markdown text={x.detail} /><Files files={x.files} /></div>}
+        {x && !x.from && <details className="mt-0.5 text-[13.5px]"><summary className="truncate font-mono text-[13px]">{x.summary}</summary><pre className="mt-1.5 max-h-40 overflow-auto rounded-lg bg-card/70 p-2 font-mono text-[12.5px] whitespace-pre-wrap [overflow-wrap:anywhere]">{x.detail}</pre></details>}
         {m && <div className="mt-0.5 max-h-[38dvh] overflow-y-auto"><Markdown text={m.text} className={m.text.length < 160 && !m.text.includes("\n") ? "text-[15px] font-semibold" : ""} /><Files files={m.files} /></div>}
         {limit && <><p className="mt-0.5 text-[15px] font-semibold text-pretty">{trn(limit.waiting.length, "{1} picks up again {2}", "{1} pick up again {2}", all(limit.waiting), when(limit.until))}</p><p className="text-[13.5px] text-pretty">{`${tr("Nothing is lost.")}${limit.scope ? ` ${tr("Only the {0} model is blocked.", limit.scope[0].toUpperCase() + limit.scope.slice(1))}` : limit.others.length > 0 ? ` ${tr("Another plan can take over, with the same tasks and the latest messages.")}` : ""}`}</p></>}
         {back && <p className="mt-0.5 text-[15px] font-semibold text-pretty">{trn(back.agents.length, "{1} is working elsewhere in the meantime", "{1} are working elsewhere in the meantime", all(back.agents))}</p>}

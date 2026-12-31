@@ -1,5 +1,5 @@
 // Petites fonctions partagées : identité des agents et des projets, états en clair, dates, montants.
-import { getStore, type Agent, type Engine, type Message, type Quota, type Task } from "./api";
+import { getStore, guestOf, type Agent, type Engine, type Message, type Quota, type Task } from "./api";
 import { MOODS, type MoodId } from "@/office/rooms";
 import { EXTRA, HAIR, OUTFIT, SKIN, TONE, look as lookOf, type Look } from "@/office/people";
 import { seeded } from "@/office/pixels";
@@ -17,7 +17,7 @@ const spread = (s: string) => {
 };
 export const autoHue = (name: string) => spread(name);
 export const hueOf = (name: string): number => {
-  const color = name === "user" ? getStore().hub?.settings.me.color : agentOf(name)?.color;
+  const color = name === "user" ? getStore().hub?.settings.me.color : (guestOf(getStore().hub, name)?.me ?? agentOf(name))?.color;
   return color ? Number(color) : name === "user" ? projectHue(getStore().project) : name === "relecteur" ? 190 : spread(name);
 };
 export const solid = (hue: number | string) => `oklch(0.52 0.13 ${hue})`;
@@ -45,7 +45,7 @@ export const writeLook = (l: Look) => [l.skin, l.hair, l.tone, l.extra, l.outfit
 export const fullLook = (name: string, s?: string) => lookOf(name, parseLook(s));
 
 // ---------- Noms ----------
-export const displayName = (name: string) => (name === "user" ? getStore().hub?.settings.me.label || tr("You") : name === "relecteur" ? tr("Reviewer") : name === "bridge" ? "Drah Work" : name.startsWith("user@") ? name.slice(5) : agentOf(name)?.label || name);
+export const displayName = (name: string) => (name === "user" ? getStore().hub?.settings.me.label || tr("You") : name === "relecteur" ? tr("Reviewer") : name === "bridge" ? "Drah Work" : name.startsWith("user@") ? guestOf(getStore().hub, name)?.me?.label || name.slice(5) : agentOf(name)?.label || name);
 // Le nom qu'on tape après @ : le nom affiché s'il ne désigne que lui, sinon le nom technique. Le moteur comprend les deux.
 const slug = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 export const TAG = /(?<![\p{L}\p{N}_@])@([\p{L}\p{N}][\p{L}\p{N}-]*)/gu;

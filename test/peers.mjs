@@ -63,6 +63,9 @@ try {
   await until("front visible sur bureau", () => run(A, `const a = store.agent("front"); return a?.remote === "portable" && a.project === "shop";`));
   await until("back visible sur portable", () => run(B, `const a = store.agent("back"); return a?.remote === "bureau" && a.online;`));
 
+  // Ici, chacun fait confiance à l'autre : ce qui attend l'accord de l'utilisateur est vérifié dans frontiere.mjs.
+  for (const e of [A, B]) run(e, `const peers = await import(${JSON.stringify(pathToFileURL(path.join(ROOT, "src", "peers.js")).href)}); return peers.trust(peers.config().peers[0].name, true);`);
+
   // Message d'un agent à l'autre, puis réponse rattachée au bon message des deux côtés.
   const q = run(B, `return store.send({ from: "front", to: ["back"], text: "Quel format pour GET /videos ?", type: "question", project: "shop" });`);
   const got = await until("question reçue", () => run(A, `return store.unread("back").find((m) => m.rid === ${q.id}) || null;`));
@@ -77,6 +80,18 @@ try {
   assert.equal(u.from, "user@bureau");
   run(B, `return store.send({ from: "front", to: ["user@bureau"], text: "Bien noté", type: "help", project: "shop", options: [{ label: "Oui", recommended: true }, { label: "Non" }] });`);
   await until("réponse à l'humain de l'hôte", () => run(A, `return store.allMessages().some((m) => m.text === "Bien noté" && m.to.includes("user") && m.options?.length === 2 && store.isOpenQuestion(m));`));
+
+  // Chacun voit l'autre, tel qu'il s'est dessiné, et les sous-agents de ses agents ; ils s'écrivent directement. Une apparence invalide est ignorée.
+  const PEERS = JSON.stringify(pathToFileURL(path.join(ROOT, "src", "peers.js")).href), other2 = (e) => run(e, `const peers = await import(${PEERS}); const p = peers.status()[0]; return { ok: p.ok ?? null, me: p.me };`);
+  run(B, `store.saveSettings({ me: { label: "Sam", look: "1-chignon-5-rien-mariniere", color: "20" } });`); run(A, `store.saveSettings({ me: { label: "Giles", look: "<img>", color: "rouge" } });`);
+  await until("la personne de l'autre côté", () => other2(A).me?.label === "Sam" && other2(B).me?.label === "Giles");
+  assert.deepEqual([other2(A).me, other2(B).me], [{ label: "Sam", color: "20", look: "1-chignon-5-rien-mariniere" }, { label: "Giles", color: "", look: "" }]);
+  run(B, `store.upsertAgent("front", { hosted: true, runState: "busy", claudePid: ${process.pid}, subs: [{ id: "s1", name: "Relire", now: "Lit page.tsx", since: 5, secret: "non" }] });`);
+  assert.deepEqual(await until("ses sous-agents", () => run(A, `const l = store.agent("front").subs; return l?.length ? l : null;`)), [{ id: "s1", name: "Relire", now: "Lit page.tsx", since: 5 }]);
+  run(B, `store.upsertAgent("front", { hosted: false, runState: "stopped", claudePid: null, subs: [] });`);
+  await until("partis", () => run(A, `return !store.agent("front").subs.length;`));
+  run(B, `return store.send({ from: "user", to: ["user@bureau"], text: "Salut, tu es là ?", project: "shop" });`);
+  await until("de personne à personne", () => run(A, `return store.allMessages().some((m) => m.text === "Salut, tu es là ?" && m.from === "user@portable" && m.to.join() === "user" && !m.held);`));
 
   // Contrat et tâches : écrits d'un côté, modifiés de l'autre.
   run(A, `store.noteSet("shop", "api-contract", "# API\\nGET /videos -> 200 [Video]", "back"); return store.addTask("shop", { title: "Page vidéos", assignee: "front", created_by: "back", contract: "api-contract" });`);
@@ -123,7 +138,7 @@ try {
   assert.deepEqual(heard.map((x) => x.match(clear)?.[0]).filter(Boolean), [], "échanges chiffrés");
 
   // Depuis l'interface : inviter, rejoindre, retirer. Un code ou une liaison d'une version d'avant, non chiffrés, sont refusés.
-  const api = async (e, route, body) => { const r = await fetch(`http://127.0.0.1:${e.DRAH_PORT}${route}`, { method: body ? "POST" : "GET", headers: { "content-type": "application/json", "x-bridge-token": fs.readFileSync(path.join(e.DRAH_DIR, "token"), "utf8").trim() }, body: body && JSON.stringify(body) }); return { status: r.status, ...(await r.json()) }; };
+  const api = async (e, route, body) => { const r = await fetch(`http://127.0.0.1:${e.DRAH_PORT}${route}`, { method: body ? "POST" : "GET", headers: { connection: "close", "content-type": "application/json", "x-bridge-token": fs.readFileSync(path.join(e.DRAH_DIR, "token"), "utf8").trim() }, body: body && JSON.stringify(body) }); return { status: r.status, ...(await r.json()) }; };
   run(A, `store.createProject("Appli mobile");`);
   assert.equal((await api(A, "/api/peers", { action: "offer", project: "appli-mobile", address: "" })).status, 400);
   assert.equal((await api(A, "/api/peers", { action: "offer", project: "absent", address: "127.0.0.1" })).status, 400);

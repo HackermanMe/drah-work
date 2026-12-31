@@ -1,6 +1,6 @@
 // Le visage de chacun : le même personnage qu'à l'étage, en portrait, avec un point qui dit ce qu'il fait.
 import { cn } from "cn";
-import { useAgent, useStore } from "@/lib/api";
+import { guestOf, useAgent, useStore } from "@/lib/api";
 import { doing, DOT, hueOf, isActive, parseLook } from "@/lib/util";
 import { person, type Role } from "@/office/people";
 
@@ -28,7 +28,7 @@ export const Portrait = ({ name, hue, look, role, size = 34, className }: { name
 
 export function Face({ name, size = 34, state, className }: { name: string; size?: number; state?: boolean; className?: string }) {
   const a = useStore((s) => s.cast.get(name));
-  const look = useStore((s) => (name === "user" ? s.hub?.settings.me.look : a?.look));
+  const look = useStore((s) => (name === "user" ? s.hub?.settings.me.look : a?.look ?? guestOf(s.hub, name)?.me?.look));
   useStore((s) => (name === "user" ? s.hub?.settings.me.color || s.project : "")); // sans couleur choisie, je porte celle du projet
   const role: Role = name === "user" || name.startsWith("user@") ? "you" : name === "relecteur" ? "reviewer" : a?.lead ? "lead" : undefined;
   return (

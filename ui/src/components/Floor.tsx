@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Hand, ListPlus, MessageCircle, Moon, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
-import { actions, useAgent, useStore, type Agent } from "@/lib/api";
-import { displayName, doing, isActive, isPaused } from "@/lib/util";
+import { actions, guestOf, useAgent, useStore, type Agent } from "@/lib/api";
+import { agentOf, ago, displayName, doing, isActive, isPaused } from "@/lib/util";
 import { ui, useMedia, useUi } from "@/lib/ui";
 import type { Office, Zone } from "@/office/engine";
 import { acts, inTerminal, isLocal } from "./acts";
@@ -13,6 +13,7 @@ import { MoreButton } from "./Menu";
 import { agentItems } from "./menus";
 import { IconAction, run } from "./shared";
 import { LiveStage } from "./Stage";
+import { Subs } from "./Subs";
 import { tr, trn } from "@/lib/i18n";
 
 const HEIGHT = [0, 96, 160, 240], SMALL = [0, 72, 112, 160]; // sur un téléphone, la place va à la discussion
@@ -24,7 +25,7 @@ export const lookAt = (id: string) => office?.look(id); // la colonne de gauche 
 // Glisser une tâche ou des fichiers sur quelqu'un : il s'en charge.
 export function giveTo(name: string, data: DataTransfer, tasks = [] as { id: number; title: string; assignee: string }[]) {
   const t = tasks.find((x) => String(x.id) === data.getData("text/task")), files = [...data.files];
-  if (name === "user" || name === "relecteur") return;
+  if (name.startsWith("user") && !agentOf(name) || name === "relecteur") return;
   if (t) { if (t.assignee !== name) run(actions.updateTask(t.id, { assignee: name }), tr("“{0}” goes to {1}.", t.title, displayName(name))); }
   else if (files.length) { ui.write({ to: [name] }); dispatchEvent(new CustomEvent("drah:files", { detail: files })); }
 }
@@ -40,7 +41,7 @@ export function Floor() {
         <PopoverAnchor virtualRef={anchor as React.RefObject<HTMLElement>} />
         <LiveStage key={project} className="rise" project={project} tasks={tasks} notes={notes} height={(small ? SMALL : HEIGHT)[size]} onZone={onZone} onReady={(o) => { office = o; }} onDropOn={(n, d) => giveTo(n, d, tasks)}
           onActor={(id, el) => { if (id === "user") return ui.tray(true); anchor.current = el; setWho(id); setOpen(true); }} />
-        <PopoverContent side="bottom" sideOffset={26} collisionPadding={12} className="w-76 p-3.5" onOpenAutoFocus={(e) => e.preventDefault()}>{who === "relecteur" ? <Reviewer onDone={() => setOpen(false)} /> : who && <Quick name={who} onDone={() => setOpen(false)} />}</PopoverContent>
+        <PopoverContent side="bottom" sideOffset={26} collisionPadding={12} className="w-76 p-3.5" onOpenAutoFocus={(e) => e.preventDefault()}>{who === "relecteur" ? <Reviewer onDone={() => setOpen(false)} /> : who?.startsWith("user@") ? <Guest id={who} onDone={() => setOpen(false)} /> : who && <Quick name={who} onDone={() => setOpen(false)} />}</PopoverContent>
       </Popover>
     </section>
   );
@@ -53,6 +54,19 @@ function Reviewer({ onDone }: { onDone: () => void }) {
       <Face name="relecteur" size={44} />
       <div className="min-w-0"><p className="font-semibold">{tr("Reviewer")}</p><p className="text-[13px] text-muted-foreground">{t ? tr("Reviewing “{0}” by {1}.", t.title, displayName(t.assignee)) : tr("Comparing a contract with the code.")}</p>
         {t && <Button size="sm" variant="outline" className="mt-2.5" onClick={() => { onDone(); ui.openTask(t.id); }}>{tr("See the task")}</Button>}</div>
+    </div>
+  );
+}
+
+// La personne d'une autre machine : là ou pas, et lui écrire.
+function Guest({ id, onDone }: { id: string; onDone: () => void }) {
+  const hub = useStore((s) => s.hub), g = guestOf(hub, id);
+  if (!g) return null;
+  return (
+    <div className="flex items-start gap-3">
+      <Face name={id} size={44} />
+      <div className="min-w-0"><p className="truncate font-semibold">{displayName(id)}</p><p className="text-[13px] text-pretty text-muted-foreground">{tr("On the computer {0}", g.machine)}{g.here ? `, ${tr("connected")}` : g.at ? tr(", seen {0}", ago(g.at)) : ""}</p>
+        <Button size="sm" className="mt-2.5 rounded-full px-4" onClick={() => { onDone(); ui.write({ to: [id] }); }}><MessageCircle />{tr("Write")}</Button></div>
     </div>
   );
 }
@@ -71,6 +85,7 @@ export function Quick({ name, onDone }: { name: string; onDone: () => void }) {
           <p className="line-clamp-2 text-[13px] text-muted-foreground first-letter:uppercase">{doing(a).text}{a.remote && tr(", on {0}", a.remote)}</p></div>
         <MoreButton label={tr("Everything you can do")} items={() => agentItems(name)} className="-mt-1 -mr-1.5 text-muted-foreground" />
       </div>
+      <Subs a={a} max={3} />
       {(current || mine.length > 0) && (
         <button onClick={go(() => (current ? ui.openTask(current.id) : ui.go("board")))} className="flex items-center gap-2.5 rounded-lg bg-muted px-2.5 py-1.5 text-left text-[13px] hover:bg-accent">
           <Check size={14} className="shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 truncate">{current ? current.title : trn(left, "{0} task to do", "{0} tasks to do")}</span><span className="shrink-0 text-[12px] text-muted-foreground">{done}/{mine.length}</span>

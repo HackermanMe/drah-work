@@ -5,7 +5,7 @@ import { ArrowUp, CalendarClock, ChevronDown, Clock, Mic, Paperclip, Plus, Trash
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { actions, reloadBoard, useCrew, useStore, type Agent, type Later } from "@/lib/api";
+import { actions, reloadBoard, guestsOf, useCrew, useStore, type Agent, type Later } from "@/lib/api";
 import { commands, type Command } from "@/lib/commands";
 import { displayName, doing, isMine, plain, store, stored, TAG, tagged, tagOf, when } from "@/lib/util";
 import { ui, useMedia, useUi } from "@/lib/ui";
@@ -36,19 +36,19 @@ function mentioned(text: string, crew: Agent[]) {
 let written = 0; // dernière demande d'écriture déjà traitée
 
 function ComposerOf({ project }: { project: string | null }) {
-  const crew = useCrew(), at = useAttachments(), replyTo = useUi((u) => u.replyTo), write = useUi((u) => u.write), later = useStore((s) => s.later);
+  const crew = useCrew(), hub = useStore((s) => s.hub), floor = useStore((s) => s.project), guests = useMemo(() => guestsOf(hub, floor), [hub, floor]), there = (n: string) => crew.some((a) => a.name === n) || guests.some((g) => g.id === n), at = useAttachments(), replyTo = useUi((u) => u.replyTo), write = useUi((u) => u.write), later = useStore((s) => s.later);
   const narrow = useMedia("(max-width: 640px)"), draftKey = `draft.${project ?? ""}`, ta = useRef<HTMLTextAreaElement>(null), file = useRef<HTMLInputElement>(null), selection = useRef<[number, number] | null>(null);
   const [text, setText] = useState(() => stored(draftKey) ?? ""), [picked, setPicked] = useState<string[] | null>(null), [take, setTake] = useState<Take | null>(null), [recording, setRecording] = useState(false);
   const [suggest, setSuggest] = useState<{ kind: "@" | "/"; q: string; i: number } | null>(null), [timing, setTiming] = useState(false);
   useEffect(() => { store(draftKey, text); }, [draftKey, text]); // un brouillon survit à un changement d'étage comme à un rechargement
 
   // Dernier interlocuteur, sinon le chef, sinon le seul agent présent.
-  const last = useStore((s) => { const m = s.talk.list.findLast((x) => !x.about && (isMine(x) || x.to.includes("user"))); return m && (isMine(m) ? m.to : [m.from]).filter((n) => crew.some((a) => a.name === n)).join(); });
+  const last = useStore((s) => { const m = s.talk.list.findLast((x) => !x.about && (isMine(x) || x.to.includes("user"))); return m && (isMine(m) ? m.to : [m.from]).filter(there).join(); });
   const cited = useMemo(() => mentioned(text, crew), [text, crew]);
   const to = useMemo(() => {
     const usual = replyTo ? (isMine(replyTo) ? replyTo.to : [replyTo.from]) : cited.length ? [] : last ? last.split(",") : [crew.find((a) => a.lead)?.name ?? (crew.length === 1 ? crew[0].name : "")];
-    return [...new Set([...(picked ?? usual), ...cited])].filter((n) => crew.some((a) => a.name === n));
-  }, [picked, replyTo, cited, last, crew]);
+    return [...new Set([...(picked ?? usual), ...cited])].filter(there);
+  }, [picked, replyTo, cited, last, crew, guests]); // eslint-disable-line react-hooks/exhaustive-deps -- « there » suit crew et guests
 
   useLayoutEffect(() => {
     const el = ta.current;
@@ -103,6 +103,7 @@ function ComposerOf({ project }: { project: string | null }) {
   const who = useRef<HTMLButtonElement>(null);
   const chooseWho = () => who.current && openMenuAt(who.current, [
     { title: tr("Who to write to") }, ...crew.map((a): Item => ({ label: displayName(a.name), face: a.name, hint: doing(a).text, on: to.includes(a.name), run: () => { setPicked(to.includes(a.name) && to.length > 1 ? to.filter((n) => n !== a.name) : [a.name]); ta.current?.focus(); } })),
+    ...guests.map((g): Item => ({ label: displayName(g.id), face: g.id, hint: tr("on {0}", g.machine), on: to.includes(g.id), run: () => { setPicked([g.id]); ta.current?.focus(); } })),
     ...(crew.length > 1 ? ["-", { label: tr("The whole team"), icon: UsersRound, on: to.length === crew.length, run: () => setPicked(crew.map((a) => a.name)) }] as Item[] : []),
     ...(crew.length > 2 && to.length < crew.length ? [{ label: tr("Add someone"), icon: Plus, sub: crew.filter((a) => !to.includes(a.name)).map((a) => ({ label: displayName(a.name), face: a.name, run: () => setPicked([...to, a.name]) })) }] as Item[] : []),
   ]);
@@ -180,7 +181,7 @@ function ComposerOf({ project }: { project: string | null }) {
             </button>
             <textarea ref={ta} rows={1} value={text} onChange={(e) => onInput(e.target.value)} onKeyDown={onKey} onPaste={at.onPaste} onBlur={() => setSuggest(null)} aria-label={tr("Message")}
               aria-controls={suggest ? "hints" : undefined} aria-activedescendant={suggest && hints.length ? `hint-${suggest.i}` : undefined}
-              placeholder={take ? tr("Write in a few words what you said") : replyTo ? tr("Your answer") : narrow ? tr("Message") : only ? tr("Write a message, @ for someone, / to act") : tr("Write to the team")}
+              placeholder={take ? tr("Write in a few words what you said") : replyTo ? tr("Your answer") : narrow ? tr("Message") : only ? tr("Write a message, @ for someone, / to act") : to[0]?.startsWith("user@") ? tr("Write to {0}", displayName(to[0])) : tr("Write to the team")}
               className="max-h-[280px] min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-[7px] leading-[22px] outline-none placeholder:truncate placeholder:text-muted-foreground max-sm:text-base" />
             <IconAction label={full ? tr("Send") : tr("Voice note")} keys={full ? tr("Enter") : "V"} variant="default" className="size-9 shrink-0 rounded-full transition-transform active:scale-92" onClick={() => (full ? send() : setRecording(true))}
               onContextMenu={(e) => { if (!full) return; e.preventDefault(); e.stopPropagation(); openMenuAt(e.currentTarget, planItems(), true); }}>{full ? <ArrowUp className="size-[18px]!" /> : <Mic className="size-[18px]!" />}</IconAction>

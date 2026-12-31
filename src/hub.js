@@ -79,7 +79,7 @@ function state() {
     stateSince: a.stateSince, client: a.client, hosted: !!a.hosted, copyOf: a.copyOf || null, lead: !!a.lead, model: a.model || "", modelUsed: a.modelUsed || "",
     label: a.label || "", color: a.color || "", icon: a.icon || "", look: a.look || "", job: a.job || "", instructions: a.instructions || "",
     typing: runtime.liveState(a.name).typing, waiting: a.remote ? [] : store.waiting(a.name, recent), back: reminders.filter((x) => x.by === a.name).map((x) => x.at).sort()[0] || null,
-    engine: a.engine || "claude", kept: Object.keys(a.kept || {}), limited: limitUntil(a), teams: !!a.teams, light: !!a.light, effort: a.effort || "", autocompact: a.autocompact || 0, budget: a.budget || 0, overBudget: runtime.overBudget(a), context: a.context || 0, start: a.start || 0, verify: a.verify || "", remote: a.remote || null, permissionMode: a.permissionMode || "auto", now: a.status === "busy" || a.status === "starting" ? a.now || "" : "", cost: a.cost || 0, turns: a.turns || 0,
+    engine: a.engine || "claude", kept: Object.keys(a.kept || {}), limited: limitUntil(a), teams: !!a.teams, light: !!a.light, effort: a.effort || "", autocompact: a.autocompact || 0, budget: a.budget || 0, overBudget: runtime.overBudget(a), context: a.context || 0, start: a.start || 0, verify: a.verify || "", remote: a.remote || null, permissionMode: a.permissionMode || "auto", now: a.status === "busy" || a.status === "starting" ? a.now || "" : "", cost: a.cost || 0, turns: a.turns || 0, subs: a.status === "busy" ? a.subs || [] : [],
   })).sort((a, b) => Number(b.lead) - Number(a.lead) || a.name.localeCompare(b.name));
   return {
     version: VERSION, update: update.state(),
@@ -181,6 +181,26 @@ runtime.events.on("agent", (e) => {
   else soon ??= setTimeout(() => { soon = null; pump(); }, 25);
 });
 approvals.events.on("change", pump);
+
+// Un agent demande un port : rien ne s'ouvre sans l'accord de l'utilisateur, ici ou sur Telegram. Fermer n'en demande pas.
+async function agentPort({ agent, project, action, machine, port, label }) {
+  const linked = peers.status().filter((p) => p.sealed && p.name && p.projects.includes(project)), p = linked.find((x) => x.name === machine) || (linked.length === 1 && !machine ? linked[0] : null), n = Number(port);
+  const say = (x) => `${x.name}${x.ok ? "" : " (offline)"}: you share ${x.ports.map((o) => o.port).join(", ") || "nothing"}; it shares ${x.theirs.map((o) => `${o.port}${o.at ? ` (open here: http://localhost:${o.at})` : ""}`).join(", ") || "nothing"}`;
+  if (action === "list") return linked.map(say).join("\n") || "No linked computer.";
+  if (!p) throw new Error(linked.length ? `Which computer? ${linked.map((x) => x.name).join(", ")}` : "No linked computer.");
+  if (!(Number.isInteger(n) && n > 0 && n < 65536)) throw new Error("Give a port, 1 to 65535.");
+  const ours = p.ports.some((o) => o.port === n), theirs = p.theirs.find((o) => o.port === n);
+  if (action === "close") { if (ours) peers.share(p.id, n, false); else if (theirs?.at) await peers.openPort(p.id, n, false); pump(); return "Closed."; }
+  if (action === "open" && !theirs) throw new Error(`${p.name} doesn't share port ${n}. ${say(p)}`);
+  if (action === "open" && theirs.at) return `Already open here: http://localhost:${theirs.at}`;
+  if (action === "share" && ours) return `Already shared with ${p.name}.`;
+  const r = await approvals.request(agent, "drah_port", { action, machine: p.name, port: n, ...(label ? { label } : {}) });
+  if (!r.allow) throw new Error(r.message || "Denied by the user.");
+  if (action === "open") { const o = await peers.openPort(p.id, n, true); pump(); if (!o) throw new Error(`${p.name} no longer shares port ${n}.`); return `Open here: http://localhost:${o.at}`; }
+  if (!peers.share(p.id, n, true, label)) throw new Error("This link was removed.");
+  pump();
+  return `Shared: ${p.name} can now open port ${n}${await peers.answers(n) ? "" : ", but nothing answers there yet: start your server"}. On the other side, someone still has to open it: the user, or an agent with drah_port.`;
+}
 update.events.on("change", pump);
 usage.events.on("hit", () => gauges());
 usage.events.on("change", () => { soon ??= setTimeout(() => { soon = null; pump(); }, 25); });
@@ -246,7 +266,7 @@ async function ask({ from, to, question, project }) {
       await new Promise((r) => { const next = () => { clearTimeout(t); changes.off("change", next); r(); }, t = setTimeout(next, 1000); changes.on("change", next); });
       const r = store.readFrom(offset);
       offset = r.offset;
-      const reply = r.msgs.find((m) => m.id > q.id && m.from === to && m.to.includes(from) && (m.reply_to === q.id || m.type === "answer"));
+      const reply = r.msgs.find((m) => m.id > q.id && m.from === to && store.isFor(m, from) && (m.reply_to === q.id || m.type === "answer"));
       if (reply) {
         store.markRead(from, [reply.id]);
         return { answer: reply.text };
@@ -335,6 +355,7 @@ async function handle(req, res) {
   switch (`${req.method} ${p}`) {
     // ---- interne : appelé par les serveurs MCP des agents ----
     case "POST /internal/ask": return json(res, 200, await ask(b));
+    case "POST /internal/port": return json(res, 200, { text: await agentPort(b) });
     case "POST /internal/approval": return json(res, 200, await approvals.request(b.agent, b.tool_name, b.input));
     case "POST /api/restart": // le code installé a changé : il prend la place de celui-ci
       spawn(process.execPath, [path.join(UI_DIR, "..", "..", "bin", "drah.js"), "start"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
@@ -353,9 +374,9 @@ async function handle(req, res) {
       if (!b.name?.trim()) return json(res, 400, { error: tr("Give the project a name.") });
       return json(res, 200, { project: store.createProject(b.name) });
     case "POST /api/projects/update": {
-      const p = store.slug(b.name || ""), patch = { ...runtime.cleanProfile(b), ...(b.review === undefined ? {} : { review: b.review === "auto" ? "auto" : "" }), ...(["auto", "advice", "off"].includes(b.votes) ? { votes: b.votes } : {}), ...(typeof b.branches === "boolean" ? { branches: b.branches } : {}) }, before = store.projectInfo(p).instructions;
+      const p = store.slug(b.name || ""), patch = { ...runtime.cleanProfile(b), ...(b.review === undefined ? {} : { review: b.review === "auto" ? "auto" : "" }), ...(["auto", "advice", "off"].includes(b.votes) ? { votes: b.votes } : {}), ...(typeof b.branches === "boolean" ? { branches: b.branches } : {}), ...(typeof b.strict === "boolean" ? { strict: b.strict } : {}) }, before = store.projectInfo(p);
       if (!store.updateProject(p, patch)) return json(res, 404, { error: tr("Unknown project.") });
-      if (patch.instructions !== undefined && patch.instructions !== before) for (const a of store.agents().filter((x) => x.hosted && !x.remote && x.project === p)) runtime.get(a.name).applyPrompt();
+      if (["instructions", "strict"].some((k) => patch[k] !== undefined && patch[k] !== before[k])) for (const a of store.agents().filter((x) => x.hosted && !x.remote && x.project === p)) runtime.get(a.name).applyPrompt();
       return json(res, 200, store.projectInfo(p));
     }
     case "DELETE /api/projects": {
@@ -447,7 +468,7 @@ async function handle(req, res) {
       return json(res, 200, saved);
     }
     case "POST /api/approvals":
-      return json(res, approvals.decide(b.id, !!b.allow, b.allow ? undefined : tr("Denied by the user.")) ? 200 : 404, {});
+      return json(res, approvals.decide(b.id, !!b.allow, b.allow ? undefined : tr("Denied by the user."), !!b.hour) ? 200 : 404, {});
 
     // ---- conversation ----
     case "POST /api/send": {
@@ -524,6 +545,9 @@ async function handle(req, res) {
     case "POST /api/peers":
       try {
         if (b.action === "join") { const r = peers.join(b.code); pump(); return json(res, 200, { name: r.name, projects: r.projects }); }
+        if (b.action === "trust") { const ok = peers.trust(b.id, b.on === true); pump(); return json(res, ok ? 200 : 404, {}); }
+        if (b.action === "share") { const ok = peers.share(b.id, b.port, b.on === true, b.label); pump(); return json(res, ok ? 200 : 404, ok && b.on ? { answers: await peers.answers(Number(b.port)) } : {}); }
+        if (b.action === "open") { const r = await peers.openPort(b.id, b.port, b.on === true); pump(); return r ? json(res, 200, r) : json(res, 404, { error: tr("The other computer doesn't share this port.") }); }
         if (b.action === "remove") { const n = peers.remove(b.id); pump(); return json(res, n ? 200 : 404, {}); }
         const host = String(b.address || "").trim().replace(/^https?:\/\//, "").replace(/[:/].*$/, "");
         if (!store.projects()[store.slug(b.project || "")]) return json(res, 400, { error: tr("Unknown project.") });

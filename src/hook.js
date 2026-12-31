@@ -60,7 +60,7 @@ Handle this now like a normal request (rules: instructions of the drah MCP serve
 
 function pendingTasksNudge(me) {
   if (!me.project || input.hook_event_name !== "Stop") return null;
-  const mine = store.tasks(me.project).filter((t) => t.assignee === me.name && t.status === "todo" && t.created_by !== me.name && !t.nudged && !store.openDeps(me.project, t).length);
+  const mine = store.tasks(me.project).filter((t) => t.assignee === me.name && t.status === "todo" && !t.held && t.created_by !== me.name && !t.nudged && !store.openDeps(me.project, t).length);
   if (!mine.length) return null;
   for (const t of mine) store.updateTask(me.project, t.id, { nudged: true });
   return `Tasks waiting for you in the project “${me.project}”:

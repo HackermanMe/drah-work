@@ -258,6 +258,10 @@ const GOOGLE_TOOLS = { read_file: "Read", read_many_files: "Read", view_file: "R
   run_shell_command: "Bash", run_command: "Bash", search_file_content: "Grep", grep_search: "Grep", codebase_search: "Grep", glob: "Glob", find_by_name: "Glob", list_directory: "Glob", list_dir: "Glob",
   web_fetch: "WebFetch", read_url_content: "WebFetch", google_web_search: "WebSearch", search_web: "WebSearch", write_todos: "TodoWrite" };
 
+// Sous-agents de Gemini CLI : un outil commun, ou un outil par sous-agent dans les versions d'avant.
+const GEMINI_SUBS = ["codebase_investigator", "cli_help", "generalist", "browser_agent"];
+const geminiSub = (name, p = {}) => (name === "invoke_agent" || name === "delegate_to_agent" ? p.agent_name || p.agentName || "sous-agent" : GEMINI_SUBS.includes(name) ? name : null)?.replace(/_/g, " ");
+
 // Nom de nos outils MCP, quelle que soit la façon dont chacun les préfixe.
 const toolName = (n) => GOOGLE_TOOLS[n] || String(n).replace(/^mcp_{1,2}drah_{1,2}(?=drah_)/, "mcp__drah__");
 export const text = (t, usage) => ({ type: "assistant", message: { content: [{ type: "text", text: t }], ...(usage ? { usage } : {}) } });
@@ -277,7 +281,7 @@ export function createParser(engine) {
       const out = [];
       if (e.type === "init") out.push({ type: "system", subtype: "init", session_id: e.session_id, model: e.model });
       else if (e.type === "message" && e.role === "assistant") { st.buf += e.content || ""; out.push(partial(st.buf)); }
-      else if (e.type === "tool_use") { flush(out); st.last = ""; out.push(use(e.tool_id, toolName(e.tool_name), { ...e.parameters, file_path: e.parameters?.file_path || e.parameters?.absolute_path })); }
+      else if (e.type === "tool_use") { flush(out); st.last = ""; const sub = geminiSub(e.tool_name, e.parameters); out.push(sub ? use(e.tool_id, "Task", { description: sub }) : use(e.tool_id, toolName(e.tool_name), { ...e.parameters, file_path: e.parameters?.file_path || e.parameters?.absolute_path })); }
       else if (e.type === "tool_result") out.push(done(e.tool_id, e.output ?? e.error?.message ?? "", e.status === "error"));
       else if (e.type === "result") {
         flush(out);
@@ -311,7 +315,8 @@ export function createParser(engine) {
       } else if (s?.subagent_info && !st.seen.has(`agy-${s.step_index}`)) {
         st.seen.add(`agy-${s.step_index}`);
         for (const [i, a] of (s.subagent_info.subagents || []).entries()) out.push(use(`agy-${s.step_index}-${i}`, "Task", { description: a.role || a.type_name || "sous-agent" }));
-      } else if (e.event === "result" && r) {
+      } else if (s?.subagent_info && s.state === "DONE") for (const [i] of (s.subagent_info.subagents || []).entries()) out.push(done(`agy-${s.step_index}-${i}`, ""));
+      else if (e.event === "result" && r) {
         flush(out);
         const bad = r.status !== "SUCCESS";
         out.push({ type: "result", is_error: bad, result: bad ? r.error || tr("The turn failed") : st.last || r.response || "", total_cost_usd: 0 });
@@ -334,6 +339,9 @@ export function createParser(engine) {
         const body = it.type === "command_execution" ? it.aggregated_output : it.type === "mcp_tool_call" ? [].concat(it.result?.content || it.error?.message || "").map((c) => c.text ?? c).join("\n") : "";
         out.push(done(it.id, body || "", it.status === "failed" || (it.exit_code != null && it.exit_code !== 0)));
       }
+    } else if (it?.type === "collab_tool_call") { // ses sous-agents : nommés par leur consigne, suivis par l'état que donne chaque échange
+      for (const id of it.tool === "spawn_agent" && it.status !== "failed" ? it.receiver_thread_ids || [] : []) if (!st.seen.has(id)) { st.seen.add(id); out.push(use(`codex-${id}`, "Task", { description: String(it.prompt || "").split("\n").find((l) => l.trim())?.trim() || "sous-agent" })); }
+      for (const [id, s] of Object.entries(it.agents_states || {})) if (st.seen.has(id) && !st.seen.has(`${id} fini`) && !["pending_init", "running"].includes(s?.status)) { st.seen.add(`${id} fini`); out.push(done(`codex-${id}`, s?.message || "", s?.status === "errored")); }
     } else if (e.type === "turn.completed") out.push({ type: "result", is_error: false, result: st.last, total_cost_usd: 0, ...tokens(e.usage?.input_tokens, e.usage?.cached_input_tokens, e.usage?.output_tokens), running: true }); // cumul du fil, reprises comprises
     else if (e.type === "turn.failed") out.push({ type: "result", is_error: true, result: e.error?.message || tr("The turn failed") });
     return out;

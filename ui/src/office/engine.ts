@@ -9,6 +9,7 @@ export interface Actor {
   id: string; name: string; hue: number; status: "travail" | "libre" | "pause" | "absent"; look?: Partial<Look>; role?: Role;
   guest?: string; // machine d'origine quand l'agent vient d'un autre ordinateur
   waiting?: boolean; voting?: boolean; typing?: boolean; reviewing?: string; tool?: Tool; unread?: number;
+  subs?: { id: string; label: string }[]; // ses sous-agents : trois petites silhouettes devant son bureau, puis un nombre
 }
 export interface Scene { mood: MoodId; actors: Actor[]; cards?: { column: number; hue: number }[]; contract?: number; pending?: number; hour?: number; fete?: string }
 export interface Zone { id: "ascenseur" | "tableau" | "contrat" | "chef"; x: number; y: number; w: number; h: number }
@@ -20,7 +21,7 @@ export interface Spot { x: number; y: number; pose: Stance }
 export interface Body { a: Actor; p: Person; sig: string; x: number; y: number; left: boolean; path: { x: number; y: number }[]; spot: Spot; key: string; until: number; shown: boolean; seed: number; visit?: { to: string; until: number }; laugh?: number; dx?: number; dy?: number }
 
 const TOOL: Record<Tool, RGB> = { code: rgb("#7cc4ff"), commande: rgb("#ffb36b"), lecture: rgb("#8df0d0"), message: rgb("#ffe58a") };
-const GLYPH: Record<string, string[]> = { "0": ["###", "#.#", "#.#", "#.#", "###"], "1": [".#.", "##.", ".#.", ".#.", "###"], "2": ["##.", "..#", ".#.", "#..", "###"], "3": ["##.", "..#", ".#.", "..#", "##."], "4": ["#.#", "#.#", "###", "..#", "..#"], "5": ["###", "#..", "##.", "..#", "##."], "6": [".##", "#..", "###", "#.#", "###"], "7": ["###", "..#", ".#.", ".#.", ".#."], "8": ["###", "#.#", "###", "#.#", "###"], "9": ["###", "#.#", "###", "..#", "##."], v: ["...", "#.#", "#.#", "#.#", ".#."], z: ["...", "###", ".#.", "#..", "###"], "?": ["##.", "..#", ".#.", "...", ".#."] };
+const GLYPH: Record<string, string[]> = { "0": ["###", "#.#", "#.#", "#.#", "###"], "1": [".#.", "##.", ".#.", ".#.", "###"], "2": ["##.", "..#", ".#.", "#..", "###"], "3": ["##.", "..#", ".#.", "..#", "##."], "4": ["#.#", "#.#", "###", "..#", "..#"], "5": ["###", "#..", "##.", "..#", "##."], "6": [".##", "#..", "###", "#.#", "###"], "7": ["###", "..#", ".#.", ".#.", ".#."], "8": ["###", "#.#", "###", "#.#", "###"], "9": ["###", "#.#", "###", "..#", "##."], "+": ["...", ".#.", "###", ".#.", "..."], v: ["...", "#.#", "#.#", "#.#", ".#."], z: ["...", "###", ".#.", "#..", "###"], "?": ["##.", "..#", ".#.", "...", ".#."] };
 const HEART = [".#.#.", "#####", "#####", ".###.", "..#.."];
 const AMBER = rgb("#ffbf47"), WHITE: RGB = [255, 255, 255];
 const greeted = new Set<string>(); // fêtes déjà annoncées depuis l'ouverture de la page
@@ -33,6 +34,8 @@ export class Office {
   scene: Scene = { mood: "atelier", actors: [] };
   bodies = new Map<string, Body>();
   desks: string[] = [];
+  private guests: string[] = []; // personnes d'autres machines
+  private kids = new Map<string, { of: string; place: number; born: number }>(); // sous-agents dessinés
   private planes: { x0: number; y0: number; x1: number; y1: number; t: number; hue: number }[] = [];
   private bits: { x: number; y: number; vx: number; vy: number; hue: number; t: number }[] = [];
   private view = document.createElement("canvas"); // paysage derrière les vitres
@@ -89,7 +92,7 @@ export class Office {
 
   private build() {
     const mood = MOODS[this.scene.mood];
-    this.room = paintRoom(mood, this.shown, Math.max(1, this.desks.length), !!this.fete);
+    this.room = paintRoom(mood, this.shown, Math.max(1, this.desks.length), !!this.fete, this.guests.length);
     this.fete?.paint(this);
     this.kit = furniture(mood);
     this.desk.clear();
@@ -110,8 +113,10 @@ export class Office {
     const before = this.scene;
     this.scene = scene;
     const seats = scene.actors.filter((a) => a.role !== "you" && a.role !== "reviewer").map((a) => a.id);
-    const fid = feteNow(scene.fete), rebuilt = before.mood !== scene.mood || fid !== this.fid || seats.join() !== this.desks.join();
+    const guests = scene.actors.filter((a) => a.role === "you" && a.id !== "user").map((a) => a.id);
+    const fid = feteNow(scene.fete), rebuilt = before.mood !== scene.mood || fid !== this.fid || seats.join() !== this.desks.join() || guests.join() !== this.guests.join();
     this.desks = seats;
+    this.guests = guests;
     if (fid !== this.fid) { this.fid = fid; this.feteAt = null; }
     for (const a of scene.actors) {
       const b = this.bodies.get(a.id), sig = JSON.stringify([a.name, a.hue, a.look, a.role, fid]), hat = this.fete?.hat(a.id);
@@ -119,10 +124,31 @@ export class Office {
       else { if (sig !== b.sig) { b.sig = sig; b.p = person(a.id, a.hue, a.look, a.role, hat); } b.a = a; }
     }
     for (const id of this.bodies.keys()) if (!scene.actors.some((a) => a.id === id)) { this.bodies.delete(id); this.over.place?.(id, 0, 0, false); }
+    this.crowd();
     if (this.last && JSON.stringify(before.cards) !== JSON.stringify(scene.cards)) this.boardAt = this.now;
     if (!this.canvas.width) return;
     if (!this.room || rebuilt) this.build();
     else { this.assign(!this.last); this.plan(true); }
+  }
+
+  // Un sous-agent lancé saute devant le bureau ; quand il a fini, il disparaît dans un petit éclat et le suivant prend sa place.
+  private crowd() {
+    const on = new Map(this.scene.actors.flatMap((a) => (a.subs ?? []).map((s) => [s.id, a.id] as const)));
+    for (const [id, k] of this.kids) if (on.get(id) !== k.of) {
+      this.kids.delete(id);
+      const hue = this.bodies.get(k.of)?.a.hue;
+      if (hue !== undefined && this.room && !this.calm) for (let i = 0; i < 8; i++) this.bits.push({ x: this.spotOf(k), y: 68, vx: (Math.random() - 0.5) * 34, vy: -12 - Math.random() * 18, hue, t: 0 });
+    }
+    for (const [id, of] of on) if (!this.kids.has(id)) {
+      const taken = new Set([...this.kids.values()].filter((k) => k.of === of).map((k) => k.place)), place = [0, 1, 2].find((p) => !taken.has(p));
+      if (place !== undefined) this.kids.set(id, { of, place, born: this.last ? this.now : -1e9 });
+    }
+  }
+  private spotOf(k: { of: string; place: number }) { return this.seat(k.of) + [0, -13, 13][k.place]; }
+  // Celui qui est sous le pointeur : son agent, et ce qu'il fait.
+  kidAt(cssX: number, cssY: number) {
+    const x = cssX / this.scale + this.camera, y = cssY / this.scale;
+    if (this.room && y > 61 && y < 77) for (const [id, k] of this.kids) if (Math.abs(x - this.spotOf(k)) < 6.5) return { of: k.of, label: this.bodies.get(k.of)?.a.subs?.find((s) => s.id === id)?.label };
   }
 
   // ---------- Ce qui se passe dans la discussion, joué à l'étage ----------
@@ -179,13 +205,15 @@ export class Office {
   slot(kind: Slot["kind"]) { return this.room.slots.find((s) => s.kind === kind)!; }
   seat(id: string) { const s = this.room.slots.filter((x) => x.kind === "bureau")[this.desks.indexOf(id)]; return s ? Math.round(s.x + s.w / 2) : 40; }
 
+  private post(id: string) { return (id !== "user" && this.room.slots.filter((s) => s.kind === "invite")[this.guests.indexOf(id)]) || this.slot("chef"); } // bureau d'une personne
+
   protected wish(b: Body): [string, Spot] {
     const { a } = b, list = this.scene.actors, desk = this.seat(a.id), chef = this.slot("chef");
-    if (a.role === "you") return ["chef", { x: chef.x + 31, y: BACK - 1, pose: a.status === "absent" ? "parti" : "assis" }];
+    if (a.role === "you" && (!a.guest || a.status !== "absent")) return [a.id, { x: this.post(a.id).x + 31, y: BACK - 1, pose: a.status === "absent" ? "parti" : "assis" }];
     if (a.status === "absent") return ["parti", { x: 17, y: 58, pose: "parti" }];
     if (a.reviewing) return [`relit${a.reviewing}`, { x: this.seat(a.reviewing) - 19, y: FRONT - 2, pose: "relit" }];
     const host = b.visit && this.bodies.get(b.visit.to);
-    if (host) return [`visite${host.a.id}`, { x: host.a.role === "you" ? chef.x - 2 : host.spot.x - 19, y: FRONT - 2, pose: "visite" }];
+    if (host) return [`visite${host.a.id}`, { x: host.a.role === "you" ? this.post(host.a.id).x - 2 : host.spot.x - 19, y: FRONT - 2, pose: "visite" }];
     if (a.voting) { const n = list.filter((x) => x.voting).findIndex((x) => x.id === a.id); return [`vote${n}`, { x: this.slot("reunion").x + 33 + [-21, 21, -7, 7, -35, 35][n % 6], y: n > 3 ? FRONT - 3 : BACK - 1, pose: "vote" }]; }
     if (a.waiting) { const n = list.filter((x) => x.waiting).findIndex((x) => x.id === a.id); return [`attend${n}`, { x: chef.x - 2 - n * 15, y: FRONT - 2, pose: "attend" }]; }
     if (a.status === "pause" && !this.party) return ["dort", { x: desk, y: BACK - 1, pose: "dort" }];
@@ -223,7 +251,7 @@ export class Office {
     }
   }
   walking(id: string) { return !!this.bodies.get(id)?.path.length; }
-  private behind(x: number) { return this.room.slots.some((s) => (s.kind === "bureau" || s.kind === "reunion" || s.kind === "chef") && x >= s.x && x <= s.x + s.w); }
+  private behind(x: number) { return this.room.slots.some((s) => ["bureau", "reunion", "chef", "invite"].includes(s.kind) && x >= s.x && x <= s.x + s.w); }
 
   // ---------- Horloge : 60 images par seconde quand ça bouge, 7 au repos, 14 un jour de fête, zéro quand personne ne regarde ----------
 
@@ -263,7 +291,7 @@ export class Office {
       if (c.x !== c.to && t > c.love) { const s = (dt / 1000) * 16; c.left = c.to < c.x; c.x = Math.abs(c.to - c.x) <= s ? c.to : c.x + Math.sign(c.to - c.x) * s; }
     }
     this.draw(t);
-    this.plan(moving || this.planes.length > 0 || this.bits.length > 0 || t < c.love || [...this.bodies.values()].some((b) => (b.laugh ?? 0) > t));
+    this.plan(moving || this.planes.length > 0 || this.bits.length > 0 || t < c.love || [...this.bodies.values()].some((b) => (b.laugh ?? 0) > t) || [...this.kids.values()].some((k) => t - k.born < 450));
   };
 
   // ---------- Dessin ----------
@@ -293,13 +321,13 @@ export class Office {
     const [img, c] = sheet(room.w, H), box = (x: number, y: number, w: number, h: number, k: RGB, a: number) => { c.fillStyle = css(k, a); c.fillRect(x, y, w, h); };
     c.drawImage(room.bg, 0, 0);
     if (night > 0.05) {
-      const kitchen = this.slot("cuisine"), chef = this.slot("chef");
+      const kitchen = this.slot("cuisine");
       c.globalCompositeOperation = "multiply";
       box(0, 4, room.w, H - 8, gloom(mood, night), 1);
       c.globalCompositeOperation = "lighter";
       const cone = (x: number, y: number, h: number, from: number, to: number, a: number) => { for (const s of [1, 0.68]) for (let j = 0; j < h; j += 2) { const w = (from + ((to - from) * j) / h) * s; box(x - w / 2, y + j, w, 2, mood.lamp, a * night * (1 - (j / h) * 0.55)); } };
       cone(kitchen.x + 22.5, 15, 42, 8, 44, 0.13);
-      cone(chef.x + 14, 49, 14, 10, 26, 0.16);
+      for (const s of room.slots) if (s.kind === "chef" || s.kind === "invite") cone(s.x + 14, 49, 14, 10, 26, 0.16);
       c.globalCompositeOperation = "destination-in"; // les vitres restent transparentes
       c.drawImage(room.bg, 0, 0);
     } else for (const w of room.windows) for (let i = 0; i < 5; i++) box(w.x + 5 + i * 1.5, WALL + 2 + i * 3, w.w - 4, 3, [255, 246, 214], 0.13);
@@ -339,19 +367,28 @@ export class Office {
     // Tout ce qui a une profondeur est dessiné du fond vers l'avant.
     const items: [number, () => void][] = [], sofa = this.slot("salon"), chef = this.slot("chef");
     items.push([60, () => this.image(kit.sofa, sofa.x + 3, 45)], [BACK - 5, () => { for (const x of [-21, -7, 7, 21]) this.image(kit.stool, meet.x + 33 + x - 6, 46); }], [66, () => this.image(kit.table, meet.x + 2, 55)]);
-    items.push([BACK - 5, () => this.image(kit.chair, chef.x + 23, 42)], [67, () => {
-      this.image(kit.boss, chef.x + 7, 53);
-      this.image(O.lampe, chef.x + 9, 45);
+    for (const s of room.slots) if (s.kind === "chef" || s.kind === "invite") items.push([BACK - 5, () => this.image(kit.chair, s.x + 23, 42)], [67, () => { this.image(kit.boss, s.x + 7, 53); this.image(O.lampe, s.x + 9, 45); }]);
+    items.push([67, () => {
       const n = Math.min(7, this.scene.pending || 0);
       for (let i = 0; i < n; i++) { this.rect(chef.x + 42 + (i % 2), 51 - i * 2, 9, 2, AMBER); this.rect(chef.x + 42 + (i % 2), 52 - i * 2, 9, 1, rgb("#d9912a")); }
     }]);
     for (const id of this.desks) this.workplace(items, id, step);
     for (const b of this.bodies.values()) {
-      if (!b.shown) { this.over.place?.(b.a.id, this.seat(b.a.id), 34, !b.a.role || b.a.role === "lead"); continue; }
+      if (!b.shown) { this.over.place?.(b.a.id, b.a.guest && b.a.role === "you" ? this.post(b.a.id).x + 31 : this.seat(b.a.id), 34, !b.a.role || b.a.role === "lead" || !!b.a.guest); continue; }
       const { pose, dy, flip } = this.pose(b, t), z = b.spot.pose === "sofa" && !b.path.length ? 60.5 : b.y;
       items.push([z, () => this.actor(b, pose, dy, flip, t, step)]);
       const plays = b.spot.pose === "fete" && !b.path.length; // il bouge sur place
       this.over.place?.(b.a.id, b.x + (plays ? b.dx || 0 : 0), b.y - (b.spot.pose === "dort" && !b.path.length ? 20 : 28) - (fete ? 5 : 0) + (plays ? b.dy || 0 : dy), true);
+    }
+    for (const k of this.kids.values()) items.push([75 + k.place / 10, () => {
+      const b = this.bodies.get(k.of), x = this.spotOf(k), age = t - k.born, up = !this.calm && age < 450 ? Math.sin((Math.max(0, age) / 450) * Math.PI) * 9 : 0, beat = Math.floor((t + k.place * 90) / 210) % 2 === 1;
+      if (!b) return;
+      this.image(b.p.mini(up > 0 || beat), x - 6, 63 - up);
+      if (!up) { this.rect(x - 4, 72, 8, 4, rgb("#1f1c2c")); this.rect(x - 3, 73, 6, 2, beat ? rgb("#aab6d8") : rgb("#5b6484")); }
+    }]);
+    for (const a of this.scene.actors) { // au-delà de trois, un nombre
+      const more = (a.subs?.length ?? 0) - 3;
+      if (more > 0) items.push([76, () => { const text = `+${Math.min(99, more)}`, x = this.seat(a.id) + 17; this.rect(x - 1, 55, text.length * 4 + 1, 7, rgb("#17121f")); this.glyph(text, x, 56, WHITE); }]);
     }
     fete?.items(this, items, t, step);
     const c = this.cat, asleep = c.x === c.to;

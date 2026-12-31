@@ -23,6 +23,7 @@ export const engineItems = (a: Agent): Item[] => {
 export function agentItems(name: string): Item[] {
   const { hub } = getStore(), a = hub?.agents.find((x) => x.name === name);
   if (name === "user") return [{ label: tr("Change my character"), icon: PenLine, run: () => { ui.dress(true); ui.open("settings", "you"); } }, { label: tr("See what's waiting for me"), icon: BellRing, run: () => ui.tray(true) }];
+  if (!a && name.startsWith("user@")) return [{ label: tr("Write to {0}", displayName(name)), icon: MessageCircle, run: () => ui.write({ to: [name] }) }];
   if (name === "relecteur") return [{ label: tr("Choose its model"), icon: SlidersHorizontal, run: () => ui.open("settings", "models") }];
   if (!a) return [];
   const talk: Item[] = [{ label: tr("Write to {0}", displayName(name)), icon: MessageCircle, run: () => ui.write({ to: [name] }) }, { label: tr("Give it a task"), icon: ListPlus, run: () => ui.openTask(null, { assignee: name }) }];

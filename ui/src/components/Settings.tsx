@@ -9,7 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { actions, useStore, type Me, type Peer } from "@/lib/api";
 import { install, setNotify, useDesktop } from "@/lib/desktop";
 import { canWriteVoices, keepWriting, speechMode, writesVoices, type Mode } from "@/lib/speech";
-import { ago, displayName, projectLabel } from "@/lib/util";
+import { ago, displayName, projectLabel, timeOf } from "@/lib/util";
 import { ui, useUi, type SettingsTab } from "@/lib/ui";
 import { Models } from "./Models";
 import { Character } from "./Character";
@@ -130,13 +130,36 @@ function Join() {
     </form>
   );
 }
+// L'appli de l'un essayée par l'autre : un port de cet ordinateur ouvert à cette seule machine, dans la liaison chiffrée.
+function Ports({ p }: { p: Peer }) {
+  const [adding, setAdding] = useState(false), [port, setPort] = useState(""), [label, setLabel] = useState(""), n = Number(port), good = Number.isInteger(n) && n > 0 && n < 65536;
+  const share = async () => { const r = await run(actions.link({ action: "share", id: p.id, port: n, on: true, label: label.trim() })); if (!r) return; setPort(""); setLabel(""); setAdding(false); toast(r.answers ? tr("{0} can now open port {1}.", p.name, n) : tr("Port {0} is shared, but nothing answers there yet: start your server.", n)); };
+  const row = "flex min-h-9 items-center gap-3 text-[13px]";
+  return (
+    <div className="mt-3 grid gap-2 border-t pt-3">
+      <div className="flex items-center gap-3"><div className="min-w-0 flex-1"><p className="text-sm font-medium">{tr("Try each other's app")}</p><p className="text-[12.5px] text-pretty text-muted-foreground">{tr("Share the port of a server running here: only {0} can reach it, encrypted.", p.name)}</p></div>{!adding && <Button variant="outline" size="sm" onClick={() => setAdding(true)}>{tr("Share a port")}</Button>}</div>
+      {adding && <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void share(); }}>
+        <div className="w-24"><Field label={tr("Port")}>{(id) => <Input id={id} autoFocus inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, "").slice(0, 5))} placeholder="3000" />}</Field></div>
+        <div className="min-w-36 flex-1"><Field label={tr("Name (optional)")}>{(id) => <Input id={id} value={label} onChange={(e) => setLabel(e.target.value)} maxLength={40} placeholder={tr("API, website…")} />}</Field></div>
+        <Button type="submit" disabled={!good}>{tr("Share")}</Button><Button type="button" variant="ghost" onClick={() => setAdding(false)}>{tr("Cancel")}</Button>
+      </form>}
+      {(p.ports.length > 0 || p.theirs.length > 0) && <ul className="grid">
+        {p.ports.map((x) => <li key={`m${x.port}`} className={row}><p className="min-w-0 flex-1 truncate"><span className="font-medium">{x.label || tr("Port {0}", x.port)}</span> <span className="text-muted-foreground">{tr("yours, port {0}, open to {1}", x.port, p.name)}</span></p><Button variant="ghost" size="sm" onClick={() => run(actions.link({ action: "share", id: p.id, port: x.port, on: false }))}>{tr("Stop sharing")}</Button></li>)}
+        {p.theirs.map((x) => <li key={`t${x.port}`} className={row}><p className="min-w-0 flex-1 truncate"><span className="font-medium">{x.label || tr("Port {0}", x.port)}</span> <span className={x.error ? "text-destructive" : "text-muted-foreground"}>{x.error || tr("shared by {0}, port {1}", p.name, x.port)}</span></p>
+          {x.at ? <><Button asChild variant="outline" size="sm"><a href={`http://localhost:${x.at}`} target="_blank" rel="noreferrer"><ExternalLink />{`localhost:${x.at}`}</a></Button><IconAction label={tr("Close it here")} onClick={() => run(actions.link({ action: "open", id: p.id, port: x.port, on: false }))}><X /></IconAction></>
+            : <Button size="sm" disabled={!p.ok} onClick={() => run(actions.link({ action: "open", id: p.id, port: x.port, on: true }))}>{tr("Open here")}</Button>}</li>)}
+      </ul>}
+    </div>
+  );
+}
 function Machines() {
   const hub = useStore((s) => s.hub);
-  const drop = async (p: Peer) => { if (await confirmAction({ title: p.name ? tr("Disconnect {0}?", p.name) : tr("Cancel this invitation?"), description: tr("Nothing is deleted on either side: they just stop sharing."), action: tr("Remove"), destructive: true })) run(actions.link({ action: "remove", id: p.id }), tr("Link removed.")); };
+  const drop = async (p: Peer) => { if (await confirmAction({ title: p.name ? tr("Disconnect {0}?", p.name) : tr("Cancel this invitation?"), description: tr("The link closes on both sides: its agents and their tasks leave your floor, yours leave theirs. Messages and contracts already shared stay on each computer."), action: tr("Remove"), destructive: true })) run(actions.link({ action: "remove", id: p.id }), tr("Link removed.")); };
   return (
     <>
       <Part><p className="text-pretty">{trx("This computer is called {0}. Connect another one to share a floor: chat, tasks and contracts. Each agent works on its own computer.", <strong className="font-semibold">{hub?.machine}</strong>)}</p>
-        {!!hub?.peers.length && <ul className="divide-y rounded-xl ring-1 ring-border">{hub.peers.map((p, i) => <li key={i} className="flex items-center gap-3 px-3.5 py-2.5"><span className={cn("size-2 shrink-0 rounded-full", p.ok ? "bg-ok" : p.name ? "bg-destructive" : "bg-idle")} /><div className="min-w-0 flex-1"><p className="truncate font-medium">{p.name || tr("Invitation pending")}</p><p className={cn("text-[12.5px] text-muted-foreground", p.sealed ? "truncate" : "text-pretty")}>{p.projects.join(", ")}{p.error ? `, ${p.error}` : p.at ? tr(", seen {0}", ago(p.at)) : ""}</p></div><span className="flex shrink-0 items-center gap-1.5 text-[12.5px] text-muted-foreground">{!p.sealed ? tr("stopped") : p.ok ? <><Lock className="size-3.5 text-ok" />{tr("connected, encrypted")}</> : p.name ? tr("unreachable") : ""}</span><IconAction label={tr("Remove this link")} onClick={() => drop(p)}><X /></IconAction></li>)}</ul>}</Part>
+        {!!hub?.peers.length && <ul className="divide-y rounded-xl ring-1 ring-border">{hub.peers.map((p, i) => <li key={i} className="px-3.5 py-2.5"><div className="flex items-center gap-3"><span className={cn("size-2 shrink-0 rounded-full", p.ok ? "bg-ok" : p.name ? "bg-destructive" : "bg-idle")} /><div className="min-w-0 flex-1"><p className="truncate font-medium">{p.name || tr("Invitation pending")}</p><p className={cn("text-[12.5px] text-muted-foreground", p.sealed ? "truncate" : "text-pretty")}>{p.projects.join(", ")}{p.error ? `, ${p.error}` : p.at ? tr(", seen {0}", ago(p.at)) : ""}</p></div><span className="flex shrink-0 items-center gap-1.5 text-[12.5px] text-muted-foreground">{!p.sealed ? tr("stopped") : p.ok ? <><Lock className="size-3.5 text-ok" />{tr("connected, encrypted")}</> : p.name ? tr("unreachable") : ""}</span><IconAction label={tr("Remove this link")} onClick={() => drop(p)}><X /></IconAction></div>
+          {p.name && p.sealed && <div className="mt-3"><Toggle label={tr("Ask me before my agents act on its requests")} hint={p.trust === null ? tr("Nothing written there reaches them without your go-ahead.") : p.trust === true ? tr("Everything goes through: someone there can have your code changed or deleted.") : tr("Everything goes through until {0}.", timeOf(new Date(p.trust).toISOString()))} checked={p.trust === null} onChange={(on) => run(actions.link({ action: "trust", id: p.id, on: !on }))} /></div>}{p.name && p.sealed && <Ports p={p} />}</li>)}</ul>}</Part>
       <Part title={tr("Invite a computer")}><Invite /></Part>
       <Part title={tr("Join a computer")}><Join /></Part>
     </>

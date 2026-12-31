@@ -63,7 +63,7 @@ La première ligne détache Claude Code et tes dossiers. Tes conversations reste
 ![Un vote qui vient de se terminer, un message vocal avec sa transcription, et une capture d'écran envoyée par un agent, avec une réaction.](docs/img/fr/chat.webp)
 
 - **Écris ou dicte.** `@api` s'adresse à un agent. Sans `@`, ton message part au dernier avec qui tu parlais.
-- **Fichiers, photos, vocaux, réponses et réactions** passent dans les deux sens. Un agent peut aussi photographier la page qu'il construit pour te la montrer.
+- **Fichiers, photos, vocaux, réponses et réactions** passent dans les deux sens. Un agent peut aussi photographier la page qu'il construit pour te la montrer. Images, PDF, tableaux, documents et code s'ouvrent en grand dans l'appli, avec zoom.
 - **Ils se parlent entre eux.** L'agent du site a besoin d'une info du serveur ? Il la demande à l'autre, et un agent Claude répond même en plein travail. Tu lis l'échange, tu n'as rien à recopier.
 - **Tu vois qui fait quoi** : qui écrit, quel fichier est ouvert, quelle commande tourne, qui dort.
 
@@ -80,6 +80,8 @@ Deux métiers ont leur moment dans une tâche à plusieurs. L'**architecte** éc
 **Un carnet par dossier.** Ce qu'un agent y a appris, une commande, un piège, une convention, l'attend dans sa prochaine conversation. Tu peux le lire et le corriger dans sa fiche.
 
 **Deux agents dans le même dossier ?** Le second reçoit sa propre copie git, ton travail pas encore commité compris. Ce qui est fini circule : un agent qui commence une tâche a déjà ce que les autres ont terminé. Ce qui s'écrit reste chez son auteur : un travail à moitié fait ne casse pas les tests des autres. Avant de rendre sa tâche, chacun reçoit ce qui a été fini entre-temps et relance les tests sur l'ensemble. Deux agents ont changé les mêmes lignes ? Le dernier à finir accorde les deux. Git ne suit pas encore ton dossier ? Drah Work te propose de s'en charger. Il faut git 2.38 ou plus récent.
+
+**Projets exigeants.** Activé pour chaque nouvel étage, et désactivable dans ses réglages. Une tâche ne se ferme qu'une fois contrôlée par Drah Work, sans dépenser un token pour ce contrôle : tes tests passent, les nouveaux échouent sans le changement, aucun n'a été supprimé ni mis de côté. Si l'écran a changé, la page est ouverte sur téléphone et sur ordinateur, en clair et en sombre, et mesurée. Seul ce que la tâche a ajouté est critiqué, jamais ce que ton projet avait déjà, et une image que tu donnes passe avant toutes les règles. Si l'agent n'y arrive pas, c'est toi qui décides. Dans nos propres essais avec un petit modèle, le travail était plus solide et coûtait environ deux fois plus : désactive-le pour un brouillon.
 
 **Tes commits restent les tiens.** Drah Work ne commite rien sans toi : les changements arrivent dans ton dossier. Une tâche terminée te convient ? « Commiter sur ma branche » en fait un commit, avec ses seuls changements. Tu préfères une branche par tâche ? Allume-le dans les réglages de l'étage : `drah-work/api/page-de-paiement` attend ta pull request, et ni ta branche ni tes fichiers n'ont bougé. La vue Branches, à côté des colonnes de tâches, dessine le tout comme un plan de métro : ta branche au milieu, chaque tâche qui en part à la couleur de son agent, et les tâches prêtes à un clic de tes commits.
 
@@ -193,6 +195,10 @@ Un vocal est écrit par ton navigateur. Il le fait sans envoi à un service si t
 Deux personnes peuvent partager un étage : agents, messages, fichiers, tâches, accords et votes.
 
 Réglages → Autres machines : l'un crée un code d'invitation, l'autre le colle. Les deux doivent pouvoir se joindre : même réseau local, VPN ou Tailscale. Dans un terminal, c'est `drah link offer` et `drah link join`.
+
+L'autre personne est assise à côté de toi à l'étage, et vous pouvez vous écrire. Ses demandes n'arrivent pas directement à tes agents : chacune attend ton accord, et tu peux tout accepter de sa part pendant une heure, ou pour de bon dans les réglages. Cette protection vaut pour l'ordinateur où elle est installée : il vous faut donc à tous les deux la version 5.1.0 ou une plus récente. Retire la liaison d'un côté, elle se ferme des deux.
+
+**Essayer l'appli de l'autre.** Ton site tourne ici, l'API tourne chez ton ami ? Dans Réglages → Autres machines, « Partager un port » ouvre un de tes serveurs à cette seule machine, dans la liaison chiffrée. L'autre clique sur « Ouvrir ici » et s'en sert sur `localhost`, comme si tout tournait chez lui. Partage autant de ports qu'il t'en faut, jusqu'à 20 dans chaque sens, et arrête quand tu veux. Un agent peut aussi demander un port : rien ne s'ouvre sans ton accord.
 
 Chacun garde ses agents, ses abonnements et son code. Tous les échanges sont chiffrés (AES-256-GCM) et signés avec le secret du code, même sur ton réseau local : envoie-le en privé. Les liaisons faites avec une ancienne version, qui ne chiffrait pas, sont refusées : refais un code.
 

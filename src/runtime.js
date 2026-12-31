@@ -44,6 +44,7 @@ export const AUTO_CONTEXT = 150_000;
 const limitOfContext = (r) => r.autocompact || AUTO_CONTEXT;
 // Ce qu'une conversation peut garder d'une tâche à l'autre, au-delà de son point de départ : moins que ce que coûterait d'en ouvrir une neuve.
 const SPARE = 30_000;
+const RESUME_MS = Number(process.env.DRAH_RESUME_MS) || 6000; // laissé à Claude Code pour reprendre quand son dernier sous-agent a fini
 const STALL_MS = Number(process.env.DRAH_STALL_MS) || 30_000;
 
 // Personnalisation d'un agent ou d'un projet : nom affiché, teinte (0 à 359), icône, consignes, personnage (agent), ambiance (projet).
@@ -93,7 +94,9 @@ const hostedPrompt = (r) => `You are an agent hosted by Drah Work, one member of
 - Nothing to add for the user? A single emoji as your final text becomes a reaction under their message.
 - Show instead of describing: a local page with drah_show, a file with drah_send(to="user", files=[path]).
 - CI, a deployment, a long job: drah_later, then end your turn; never wait with sleep.${r.verify ? `
-- Closing a card runs \`${r.verify}\` in your folder. Don't run it yourself just before: if it fails, you get the end of its output.` : ""}${r.project && store.projectInfo(r.project).branches ? `
+- Closing a card runs \`${r.verify}\` in your folder. Don't run it yourself just before: if it fails, you get the end of its output.` : ""}${r.project && store.projectInfo(r.project).strict ? `
+- This project is demanding: a card that changes code closes only with tests that fail without the change. For code that serves or stores (not a page's own code), it also needs a test for: 20 calls at the same time on shared data, the same action sent twice, input that can't be parsed or is null, another service down or never answering. Make the code hold, name these tests in \`cases\`. A test removed or skipped blocks the card.
+- A change on screen needs \`pages\` the first time you close, server still running: they are opened on a phone and a computer, light and dark, measured (overflow, contrast, labels, errors, touch, data that can't be loaded) and shown to you and the user. So no screenshot or measure of your own before. It also runs your tests without the change: don't do it yourself. The project's own components, colors and habits win over yours; a picture given by the user wins over everything: reproduce it faithfully. Handle the empty, loading, error and very long cases.` : ""}${r.project && store.projectInfo(r.project).branches ? `
 - Once a card is closed, Drah Work puts its changes in their own git branch. So don't commit unless asked, and don't report that nothing is committed.` : ""}
 
 ${rules(true)}`;
@@ -150,8 +153,8 @@ function handover(r) {
 Your latest exchanges with the user, already handled:
 ${said.map(line).join("\n")}` : ""}\n\n---\n\n`;
   }
-  const talk = store.allMessages().filter((m) => store.isTalk(m) && !m.fun && (m.from === r.name || m.to.includes(r.name)) && (!since || Date.parse(m.ts) > since)).slice(-10);
-  const tasks = r.project ? store.tasks(r.project).filter((t) => t.assignee === r.name && t.status !== "done").slice(0, 8) : [];
+  const talk = store.allMessages().filter((m) => store.isTalk(m) && !m.fun && store.passed(m) && (m.from === r.name || m.to.includes(r.name)) && (!since || Date.parse(m.ts) > since)).slice(-10);
+  const tasks = r.project ? store.tasks(r.project).filter((t) => t.assignee === r.name && t.status !== "done" && !t.held).slice(0, 8) : [];
   const notes = r.project ? store.noteList(r.project).slice(0, 12).map((n) => n.key) : [];
   return [long ? `Your previous conversation had grown too long to be reread at every step: it was closed. You are still ${r.name}: continue the work, don't start it over.` : lost ? `Your previous conversation can't be opened again. You are still ${r.name}: continue the work, don't start it over.` : since ? `You are back at your desk: while you were away, ${engineOf(from).label} worked in this folder in your place.` : `You are taking over from ${engineOf(from).label} as ${r.name}. Continue the work, don't start it over.`,
     "First look at “git status” and “git diff”: the work in progress is in the folder.",
@@ -188,13 +191,14 @@ Cards unblock automatically: don't follow the progress, don't relay the “done�
 const TOOL_VERBS = {
   Read: "Reads", Write: "Writes", Edit: "Edits", MultiEdit: "Edits", NotebookEdit: "Edits", Bash: "Runs", PowerShell: "Runs",
   Grep: "Searches", Glob: "Searches", WebFetch: "Reads the web", WebSearch: "Searches the web", Task: "Delegates", Agent: "Delegates",
-  TodoWrite: "Plans", Skill: "Uses the skill", Delete: "Deletes", Move: "Moves",
+  TodoWrite: "Plans", Skill: "Uses the skill", Delete: "Deletes", Move: "Moves", SubagentHandback: "Hands its work back",
 };
 const short = (s, n = 90) => { s = String(s ?? "").replace(/\s+/g, " ").trim(); return s.length > n ? `${s.slice(0, n)}…` : s; };
 const base = (p) => (p ? String(p).split(/[\\/]/).slice(-2).join("/") : "");
 
 // Une ligne lisible pour chaque appel d'outil : « Modifie src/AuthController.java ».
 export function describeTool(name, input = {}) {
+  if (name === "drah_port") return input.action === "share" ? tr("Let {0} reach port {1} of this computer{2}", input.machine, input.port, input.label ? ` (${input.label})` : "") : tr("Open here port {1} of the computer {0}", input.machine, input.port);
   if (name.startsWith("mcp__drah__")) {
     const t = name.slice("mcp__drah__".length);
     if (!Object.keys(input).length) return { drah_send: tr("Writes a message"), drah_ask: tr("Asks a question"), drah_task: tr("Uses the board"), drah_note: tr("Uses the notes") }[t] || t.replace("drah_", ""); // certains outils ne disent pas ce qu'ils envoient
@@ -229,7 +233,8 @@ class Hosted {
     this.fresh = false; // repartir d'une session neuve au prochain démarrage
     this.context = 0; // tokens relus à chaque appel du modèle
     this.idleSince = 0;
-    this.subs = new Map(); // sous-agents en cours : appel d'outil → nom affiché
+    this.subs = new Map(); // sous-agents en cours : appel d'outil → { name, now, since, task }. task : lancé en arrière-plan, il continue après la fin du tour
+    this.waits = null; // tour fini, mais ses sous-agents travaillent encore : ce qu'il a répondu
     this.typing = null; // à qui il écrit en ce moment (« … » tant que le destinataire n'est pas connu)
     this.draft = null; // réponse à l'utilisateur en train de s'écrire
     this.args = null; // début des arguments d'un message en cours d'écriture
@@ -273,7 +278,19 @@ class Hosted {
 
   emit(type, data = {}) { events.emit("agent", { type, agent: this.name, state: this.state, now: this.now, ...data }); }
 
+  // Ses sous-agents, tels que l'étage les montre.
+  shareSubs() { if (store.exists(this.name)) store.upsertAgent(this.name, { subs: [...this.subs].slice(0, 20).map(([id, s]) => ({ id, name: s.name, now: s.now, since: s.since })) }); this.emit("state"); }
+  // Fini, arrêté, ou parti avec son agent. Claude Code reprend de lui-même au retour du dernier ; s'il ne le fait pas, le tour se conclut avec ce qu'il avait dit.
+  dropSubs(gone = () => true) {
+    const ids = [...this.subs].filter(([id, s]) => gone(id, s)).map(([id]) => id);
+    if (!ids.length) return;
+    for (const id of ids) this.subs.delete(id);
+    this.shareSubs();
+    if (this.waits && !this.subs.size) { const e = this.waits; setTimeout(() => { if (this.waits === e && !this.subs.size) this.conclude(e); }, RESUME_MS).unref(); }
+  }
+
   setState(state, now = this.now) {
+    if (state !== "busy") this.waits = null;
     if (state === "idle" && this.state !== "idle") this.idleSince = Date.now();
     if (state === "idle" && this.state === "busy") void this.giveBack();
     if (state === "busy" && this.state !== "busy" && copies.shares(this.record)) this.photo = aside("./copies.js", "begin", this.name).catch(() => {});
@@ -345,6 +362,8 @@ class Hosted {
       if (this.proc !== proc) return;
       const { stopping, again, pending } = this;
       this.quiet();
+      this.waits = null;
+      this.dropSubs();
       Object.assign(this, { proc: null, buf: "", pending: [], sentToUser: false, stopping: false, again: false });
       if (code && err.trim()) this.log({ kind: "error", text: short(err, 400) });
       // Arrêt non demandé (ou redémarrage) en plein travail : les messages en cours ne sont pas perdus.
@@ -437,6 +456,13 @@ class Hosted {
       else if (e.session_id === null) this.forgets(); // outil incapable de rouvrir une conversation : chaque tour en est une neuve
       return;
     }
+    if (e.type === "system") {
+      const s = e.tool_use_id && this.subs.get(e.tool_use_id);
+      if (e.subtype === "task_started" && s && e.is_backgrounded) s.task = e.task_id;
+      else if (e.subtype === "task_notification") this.dropSubs((id, x) => id === e.tool_use_id || (x.task && x.task === e.task_id));
+      else if (e.subtype === "background_tasks_changed" && Array.isArray(e.tasks)) { const on = new Set(e.tasks.map((t) => t.task_id)); this.dropSubs((_, x) => x.task && !on.has(x.task)); } // la liste fait foi, même si une fin s'est perdue
+      return;
+    }
     if (e.type === "context") { if (e.used) this.size(e.used); return; }
     if (e.type === "rate_limit_event") return usage.note(this.record?.engine || "claude", e.rate_limit_info);
     if (e.type === "partial") { // outils à un processus par tour : leur réponse à l'utilisateur se lit aussi pendant qu'elle s'écrit
@@ -445,33 +471,36 @@ class Hosted {
     }
     if (e.type === "assistant") {
       // Claude Code reprend de lui-même quand un travail de fond se termine : il est occupé, même sans message de l'équipe.
-      if (this.state === "idle" && !this.turnMode) { this.began = Date.now(); this.card = this.nextCard ?? this.card; this.nextCard = null; this.setState("busy", tr("Thinking…")); }
+      if (this.waits && !e.parent_tool_use_id) { this.waits = null; this.began = Date.now(); }
+      if (this.state === "idle" && !this.turnMode && !e.parent_tool_use_id) { this.began = Date.now(); this.card = this.nextCard ?? this.card; this.nextCard = null; this.setState("busy", tr("Thinking…")); }
       const u = !e.parent_tool_use_id && e.message?.usage; // les sous-agents ont leur propre contexte
       if (e.message?.usage) this.count(e.message.usage, e.message.id, u && !this.turnMode ? 0 : undefined);
       if (u) this.size((u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0));
       // Un sous-agent travaille dans la même session : ses actions portent son nom, pas celui de l'agent.
-      const sub = e.parent_tool_use_id && (this.subs.get(e.parent_tool_use_id) || "sous-agent");
+      const his = e.parent_tool_use_id && this.subs.get(e.parent_tool_use_id), sub = e.parent_tool_use_id && (his?.name || "sous-agent");
       for (const c of e.message?.content || []) {
         if (c.type === "thinking") { if (this.state === "busy") { this.now = tr("Thinking…"); this.emit("state"); } }
         else if (c.type === "text" && c.text.trim()) this.log({ kind: "say", text: c.text, ...(sub ? { sub } : {}) });
         else if (c.type === "tool_use") {
           this.acted = true;
-          if (this.turnMode) this.quiet(); // ce n'était pas la réponse finale
+          if (this.turnMode && !sub) this.quiet(); // ce n'était pas la réponse finale
           const summary = describeTool(c.name, c.input);
           if (c.name === "mcp__drah__drah_send" && c.input?.type !== "react" && [].concat(c.input?.to || []).includes("user")) this.sentToUser = true;
-          if (c.name === "Task" || c.name === "Agent") this.subs.set(c.id, short(c.input?.description || c.input?.subagent_type || "sous-agent", 40));
-          this.now = sub ? `${sub} : ${summary}` : summary;
+          if (c.name === "Task" || c.name === "Agent") this.subs.set(c.id, { name: short(c.input?.description || c.input?.subagent_type || "sous-agent", 40), now: "", since: Date.now(), task: null });
+          if (his) his.now = short(summary, 120);
+          if (!this.waits) this.now = sub ? `${sub} : ${summary}` : summary;
           this.log({ kind: "tool", tool: c.name, summary, input: c.input, id: c.id, ...(sub ? { sub } : {}) });
           store.upsertAgent(this.name, { now: this.now, ...(this.context ? { context: this.context } : {}) });
-          this.emit("state");
+          if (his || this.subs.has(c.id)) this.shareSubs(); else this.emit("state");
         }
       }
       return;
     }
     if (e.type === "user") {
-      const sub = e.parent_tool_use_id && (this.subs.get(e.parent_tool_use_id) || "sous-agent");
+      const sub = e.parent_tool_use_id && (this.subs.get(e.parent_tool_use_id)?.name || "sous-agent");
       for (const c of e.message?.content || []) {
         if (c.type !== "tool_result") continue;
+        this.dropSubs((id, s) => id === c.tool_use_id && (!s.task || c.is_error)); // en arrière-plan, ce résultat dit seulement qu'il est parti
         const text = Array.isArray(c.content) ? c.content.map((x) => x.text || "").join("\n") : String(c.content ?? "");
         this.log({ kind: "tool_result", id: c.tool_use_id, ok: !c.is_error, text: short(text, 600), ...(sub ? { sub } : {}) });
       }
@@ -479,6 +508,7 @@ class Hosted {
       return;
     }
     if (e.type === "result") {
+      if (this.state === "idle" && !this.began && !this.turnMode) return; // répété quand des sous-agents finissent avant lui : rien de neuf
       // total_cost_usd est cumulé depuis le début de la session, reprises comprises : on ne compte que la différence.
       const total = Number(e.total_cost_usd) || 0;
       const rec = this.record;
@@ -496,24 +526,33 @@ class Hosted {
       this.worked = !e.is_error && !this.killed;
       if (usage.isLimit(e.result, !!e.is_error)) return this.limited(e.result);
       if (!e.is_error) usage.answered(rec?.engine || "claude");
-      // Réponse à l'utilisateur : son texte final est publié dans la conversation, sauf s'il lui a déjà écrit.
-      const fromUser = this.replyTo();
-      const answer = !this.sentToUser && !e.is_error && e.result?.trim();
-      if (e.is_error) this.failed(e.result);
-      else if (fromUser && answer) {
-        // Un émoji seul n'est pas un message : il devient une réaction sous la demande.
-        if (store.isEmoji(answer)) { if (fromUser.id) store.react({ from: this.name, on: fromUser.id, emoji: answer }); }
-        else store.send({ from: this.name, to: ["user"], text: answer, type: "answer", project: rec?.project || null, reply_to: fromUser.id });
-      }
-      this.pending = [];
-      this.sentToUser = false;
-      this.quiet();
-      this.setState("idle");
-      if (!this.turnMode) setImmediate(() => flushQueue(this.name)); // une fiche attendait qu'il soit libre
       const now = this.record;
       if (overBudget(now) && !overBudget(rec)) store.send({ from: this.name, to: ["user"], type: "help", project: now.project || null,
         text: tr("Budget reached: ${0} of ${1}. I won't handle any more messages until you raise it in my settings.", now.cost.toFixed(2), now.budget) });
+      this.dropSubs((_, s) => !s.task);
+      // Ses sous-agents travaillent encore : lui aussi. Ni sommeil, ni rappel, ni redémarrage, et sa réponse attend la leur.
+      if (this.subs.size && !e.is_error && !this.killed) { this.waits = e; this.quiet(); return this.setState("busy", tr("Waiting for its sub-agents…")); }
+      this.conclude(e);
     }
+  }
+
+  // Fin du tour : sa réponse part, et la suite peut lui être remise.
+  conclude(e) {
+    const rec = this.record;
+    // Réponse à l'utilisateur : son texte final est publié dans la conversation, sauf s'il lui a déjà écrit.
+    const fromUser = this.replyTo();
+    const answer = !this.sentToUser && !e.is_error && e.result?.trim();
+    if (e.is_error) this.failed(e.result);
+    else if (fromUser && answer) {
+      // Un émoji seul n'est pas un message : il devient une réaction sous la demande.
+      if (store.isEmoji(answer)) { if (fromUser.id) store.react({ from: this.name, on: fromUser.id, emoji: answer }); }
+      else store.send({ from: this.name, to: ["user"], text: answer, type: "answer", project: rec?.project || null, reply_to: fromUser.id });
+    }
+    this.pending = [];
+    this.sentToUser = false;
+    this.quiet();
+    this.setState("idle");
+    if (!this.turnMode) setImmediate(() => flushQueue(this.name)); // une fiche attendait qu'il soit libre
   }
 
   // Abonnement épuisé : les messages de ce tour attendent la reprise. Rien n'est perdu ni publié.
@@ -563,10 +602,11 @@ class Hosted {
     const r = this.record, cards = msgs.filter(store.isCard), fresh = this.turnMode ? !r.sessionId : this.first;
     const about = (cards[0] || msgs.find((m) => m.about?.whole))?.about.task;
     // Reçu en plein travail : ce tour reste au compte de sa fiche, le suivant sera à celui de la nouvelle.
-    if (this.state === "busy") this.nextCard = about ?? this.nextCard;
+    if (this.state === "busy" && !this.waits) this.nextCard = about ?? this.nextCard;
     else { this.began = Date.now(); this.open = store.toConclude(r.project, this.name); this.nextCard = null; this.card = about ?? (r.project && store.atWork(r.project, this.name)[0]?.id) ?? null; }
     const text = `${fresh ? knowledge(r) : ""}${r.handover ? handover(r) : ""}${r.cut ? "You were cut off in the middle of this: pick up where you were.\n\n" : ""}${store.formatDelivery(this.name, msgs)}`;
     this.first = false;
+    this.waits = null;
     if (fresh) this.newborn = true;
     for (const m of cards) this.begun.delete(m.about.task);
     this.acted &&= this.state === "busy";
@@ -658,6 +698,7 @@ Attached files to read: ${files.join(", ")}` : ""}`;
       this.proc = null;
       this.buf = "";
       this.parse = this.halt = null;
+      this.dropSubs();
       for (const l of err.split("\n")) if (/denied|not allowed|requires? (approval|permission)/i.test(l)) this.log({ kind: "error", text: tr("Action denied: {0}", short(l, 300)) });
       if (this.state === "busy") { // fin sans résultat : authentification refusée, interruption, plantage…
         const why = err.trim() || tr("{0} stopped without answering (code {1})", engineOf(r.engine).label, code);
@@ -687,8 +728,10 @@ Attached files to read: ${files.join(", ")}` : ""}`;
     this.killed = true;
     approvals.drop(this.name);
     if (this.turnMode) { this.log({ kind: "system", text: tr("Interrupted by the user") }); if (this.halt) this.halt(); else killTree(this.proc); return; }
+    for (const s of this.subs.values()) if (s.task) this.write({ type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "stop_task", task_id: s.task } }); // sans quoi ils continuent sans lui
     this.write({ type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "interrupt" } });
     this.log({ kind: "system", text: tr("Interrupted by the user") });
+    if (this.waits) this.conclude(this.waits);
   }
 
   stop() {
@@ -913,7 +956,7 @@ export function nudge(now = Date.now()) {
     if (!h.worked || h.state !== "idle" || now - h.idleSince < STALL_MS) continue;
     h.worked = false;
     const r = h.record, t = r?.project && !r.lead && store.atWork(r.project, r.name)[0];
-    if (!t || t.nudged >= 2 || overBudget(r) || usage.limitOf(r) || store.shouldWake(store.unread(r.name), r.name) || later.list().some((x) => x.by === r.name) || store.excused(r.project, r.name, t)) continue;
+    if (!t || t.held || t.nudged >= 2 || overBudget(r) || usage.limitOf(r) || store.shouldWake(store.unread(r.name), r.name) || later.list().some((x) => x.by === r.name) || store.excused(r.project, r.name, t)) continue;
     store.updateTask(r.project, t.id, { nudged: (Number(t.nudged) || 0) + 1 });
     if (!t.nudged) store.send({ from: store.SYSTEM, to: [r.name], type: "request", auto: true, project: r.project, about: { task: t.id, nudge: true }, text: tr("Your card #{0} “{1}” is still open, and nothing holds it up. Verified? Close it (drah_task, status=done). Otherwise finish it now, or say what blocks you: drah_ask to a teammate, drah_send type=help to the user.", t.id, t.title) });
     else store.send({ from: r.name, to: ["user"], type: "help", project: r.project, text: tr("I stopped before finishing “{0}”, and I'm not waiting for anyone. Shall I go on?", t.title), options: [{ label: tr("Go on and finish it"), recommended: true }, { label: tr("Leave it for now") }] });

@@ -52,6 +52,17 @@ async function turn({ sessionId, prompt }) {
     child.kill();
     return { stopReason: "cancelled" };
   }
+  if (said.includes("[sous-agents]")) {
+    const child = (id, o) => tell({ sessionUpdate: "subagent_update", sessionId: id, ...o }), his = (id, update) => out({ method: "session/update", params: { sessionId: id, update } });
+    tell({ sessionUpdate: "tool_call", toolCallId: "k1", title: "task", kind: "other", status: "in_progress", rawInput: { subagent_type: "design", description: "Maquette" } });
+    child("e1", { title: "Maquette" }); child("e1", { state: { state: "running" } });
+    child("e2", { title: "Accessibilité", state: { state: "running" } });
+    his("e1", { sessionUpdate: "tool_call", toolCallId: "t1", title: "Read page.tsx", kind: "read", status: "in_progress", locations: [{ path: "/x/page.tsx" }] });
+    his("e1", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "PAS POUR L'ÉQUIPE" } });
+    await sleep(500);
+    setTimeout(() => { child("e1", { state: { state: "idle", stopReason: "end_turn" } }); child("e2", { state: { state: "unknown" } }); tool("t9", { title: "Read page.tsx", kind: "read", locations: [{ path: "/x/page.tsx" }] }).then(() => talk("Les deux ont rendu leur travail.")); }, 600);
+    return { stopReason: "end_turn" }; // il rend la main avant eux
+  }
   if (said.includes("[relecture]") || said.includes("JSON object")) talk('Voici : {"summary":"Un oubli.","contract":"aucun","previous":[],"findings":[{"file":"src/panier.ts","line":1,"severity":"grave","title":"Total faux","scenario":"Deux articles : un seul est compté."}]}');
   else { talk("Le panier "); await sleep(150); talk(`est corrigé (${log.length}).`); }
   keep(sessionId, log);

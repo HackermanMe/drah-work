@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { cn } from "cn";
 import { Building2, CircleQuestionMark, Copy, Plus, Search, Settings2 } from "lucide-react";
-import { actions, crewOf, getStore, useCrew, useStore, type Agent } from "@/lib/api";
+import { actions, crewOf, getStore, guestsOf, useCrew, useStore, type Agent } from "@/lib/api";
 import { displayName, doing, isActive, isPaused, projectHue, projectLabel, type Tone } from "@/lib/util";
 import { ui, useUi } from "@/lib/ui";
 import { Gauge } from "./Engines";
@@ -64,6 +64,16 @@ function MateRow({ a, now }: { a: Agent; now: number }) {
   );
 }
 
+// Une personne reliée depuis une autre machine.
+const GuestRow = ({ id, machine, here }: { id: string; machine: string; here: boolean }) => (
+  <li data-menu={`agent:${id}`} onMouseEnter={() => lookAt(id)}>
+    <button onClick={() => ui.write({ to: [id] })} title={tr("Write to {0}", displayName(id))} className="flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1 text-left transition-colors hover:bg-rail-on/70">
+      <Face name={id} size={30} className={cn(!here && "opacity-70")} />
+      <span className="min-w-0 flex-1"><span className="block truncate text-[13px] leading-tight font-medium">{displayName(id)}</span><span className="block truncate text-[12px] leading-snug text-rail-muted">{here ? tr("on {0}", machine) : tr("not connected")}</span></span>
+    </button>
+  </li>
+);
+
 const Title = ({ children, label, onAdd }: { children: string; label: string; onAdd: (el: HTMLElement) => void }) => (
   <div className="flex items-center px-2 pt-4 pb-1"><h2 className="flex-1 text-[12.5px] font-medium text-rail-muted">{children}</h2>
     <Tip label={label}><button aria-label={label} onClick={(e) => onAdd(e.currentTarget)} className="grid size-6 place-items-center rounded-md text-rail-muted hover:bg-rail-on hover:text-rail-foreground"><Plus size={15} /></button></Tip></div>
@@ -98,7 +108,7 @@ export function Rail() {
         {(hub?.projects.length ?? 0) > 1 && <button onClick={() => ui.go("tower")} aria-current={view === "tower" ? "page" : undefined} className={cn("mt-0.5 flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left text-[13px] text-rail-muted hover:bg-rail-on/70 hover:text-rail-foreground", view === "tower" && "bg-rail-on text-rail-foreground")}><span className="grid w-[37px] place-items-center"><Building2 size={17} /></span>{tr("The whole building")}</button>}
         {project && view !== "tower" && <>
           <Title label={tr("Add to this floor")} onAdd={(el) => openMenuAt(el, addItems())}>{tr("On this floor")}</Title>
-          <ul className={LIST}>{crew.map((a) => <MateRow key={a.name} a={a} now={now} />)}
+          <ul className={LIST}>{crew.map((a) => <MateRow key={a.name} a={a} now={now} />)}{guestsOf(hub, project).map((g) => <GuestRow key={g.id} {...g} />)}
             {hub && !crew.length && <li><button onClick={() => ui.open("launch")} className="w-full rounded-[10px] border border-dashed border-rail-on px-3 py-2.5 text-left text-[13px] text-rail-muted hover:border-rail-muted hover:text-rail-foreground">{tr("Set up your first agent")}</button></li>}</ul>
         </>}
         {alone.length > 0 && <details className="mt-3"><summary className="rounded-md px-2 py-1 text-[12.5px] text-rail-muted hover:text-rail-foreground">{trn(alone.length, "{0} agent without a floor", "{0} agents without a floor")}</summary><ul className={cn(LIST, "mt-1")}>{alone.map((a) => <MateRow key={a.name} a={a} now={now} />)}</ul></details>}

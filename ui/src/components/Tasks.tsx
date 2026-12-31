@@ -1,4 +1,5 @@
 // Les tâches de l'équipe : un tableau où l'on ajoute, glisse et relance d'un geste, et une fiche par tâche.
+import { Files } from "./Files";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { cn } from "cn";
 import { Check, ChevronDown, CircleCheck, CircleX, FileText, Gauge, GitBranch, GitCommitHorizontal, Hourglass, Link2, ListTree, Maximize2, Plus, RotateCw, UsersRound } from "lucide-react";
@@ -141,7 +142,18 @@ function Cost({ of }: { of: Task[] }) {
   return <Tip side="top" label={tr("{0} tokens read for the first time, {1} read again from its memory, {2} written.", tokens(read), tokens(cached), tokens(sum("out")))}><p tabIndex={0} className="flex w-fit shrink-0 items-center gap-1.5 rounded text-[12.5px] text-muted-foreground tabular-nums"><Gauge size={14} className="shrink-0" />{[trn(sum("turns"), "{0} turn", "{0} turns"), tr("{0} of work", lasting(sum("ms"))), read + cached > 0 && tr("{0} tokens", tokens(read + cached + sum("out"))), cost > 0 && money(cost)].filter(Boolean).join(", ")}</p></Tip>;
 }
 // La commande lancée quand l'agent a dit « terminé » : elle a passé, ou il a expliqué pourquoi elle échoue sans que ce soit de son fait.
-const Proof = ({ p }: { p: NonNullable<Task["proof"]> }) => <p className="flex shrink-0 items-center gap-1.5 text-[12.5px] text-muted-foreground">{p.ok ? <CircleCheck size={14} className="shrink-0 text-ok" /> : <CircleX size={14} className="shrink-0 text-destructive" />}<span className="min-w-0 truncate"><code className="font-mono text-foreground">{p.cmd}</code> {p.ok ? tr("passes, in {0}", lasting(p.ms)) : tr("fails")}, {ago(p.at)}</span></p>;
+// Ce qui a été laissé passer reste écrit : l'agent a donné sa raison, ou l'utilisateur a accepté malgré tout.
+const WAIVED: Record<string, string> = { bare: tr("no test"), idle: tr("new tests that prove nothing"), screen: tr("flaws on screen"), pages: tr("a page that doesn't open") };
+const SKIPPED: Record<string, string> = { together: tr("calls at the same time"), malformed: tr("unreadable input"), down: tr("another service down"), pages: tr("the screen") };
+const Proof = ({ p }: { p: NonNullable<Task["proof"]> }) => <>
+  {p.cmd && <Ran p={p} />}
+  {p.accepted && <p className="shrink-0 text-[12.5px] text-muted-foreground">{tr("Accepted by you as it was")}</p>}
+  {!!p.waived?.length && <p className="basis-full text-[12.5px] text-pretty text-muted-foreground"><span className="font-medium text-foreground">{tr("Closed despite: {0}.", p.waived.map((k) => WAIVED[k] || k).join(", "))}</span>{p.why && ` ${p.why}`}</p>}
+  {!!p.left?.length && <ul className="basis-full list-disc pl-5 text-[12.5px] text-muted-foreground">{p.left.map((t) => <li key={t}>{t}</li>)}</ul>}
+  {Object.entries(p.skipped ?? {}).map(([k, why]) => <p key={k} className="basis-full text-[12.5px] text-pretty text-muted-foreground"><span className="font-medium text-foreground">{tr("Not tested: {0}.", SKIPPED[k] || k)}</span> {why}</p>)}
+  {!!p.shots?.length && <div className="basis-full"><Files files={p.shots} /></div>}
+</>;
+const Ran = ({ p }: { p: NonNullable<Task["proof"]> }) => <p className="flex shrink-0 items-center gap-1.5 text-[12.5px] text-muted-foreground">{p.ok ? <CircleCheck size={14} className="shrink-0 text-ok" /> : <CircleX size={14} className="shrink-0 text-destructive" />}<span className="min-w-0 truncate"><code className="font-mono text-foreground">{p.cmd}</code> {p.ok ? tr("passes, in {0}", lasting(p.ms)) : tr("fails")}, {ago(p.at)}</span></p>;
 
 // Où en est son travail dans git : il attend quelqu'un qui écrit aux mêmes lignes, il a sa branche, ou il est commité chez l'utilisateur.
 function InGit({ t }: { t: Task }) {
