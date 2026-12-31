@@ -155,7 +155,7 @@ export async function watch({ cwd, from, pages, shots, model }) {
   if (s.hand.length && !model) say(`Colors written by hand (${some(s.hand)}): the project has its own as CSS variables, use them.`);
   for (const page of said.slice(0, PAGES)) {
     const at = said.length > 1 ? `${page}: ` : "";
-    try { const r = await look(localUrl(page, cwd), { shots, added: s.added, broken: s.calls, free: model }); for (const f of r?.found || []) say(`${at}${f.text} (${f.view})`); pics.push(...(r?.shots || [])); } catch (e) { say(`${page}: ${e.message}`, "pages"); }
+    try { const r = await look(localUrl(page, cwd), { shots, added: s.added, broken: s.calls, free: model }); for (const f of r?.found || []) say(`${at}${f.text} (${f.view})`); pics.push(...(r?.shots || [])); } catch (e) { say(`${page}: ${e.message}`, "unseen"); }
   }
   if (found.length > MOST) found.splice(MOST, found.length, { kind: "screen", hard: false, text: `…and ${found.length - MOST} more of the same kind.` });
   return { found, shots: pics };

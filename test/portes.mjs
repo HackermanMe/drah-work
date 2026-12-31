@@ -67,7 +67,7 @@ put("src/panier.js", `${SUM.replace("n + x", "n + x * 100")}export const prix = 
 assert.match(await close(id), /REFUS Not done yet:[^]*`npm test` fails/);
 put("test/panier.test.js", `${HEAD}test.skip("additionne", () => assert.equal(m.total([1, 2]), 3));\n`);
 const pkg = fs.readFileSync(path.join(cwd, "package.json"), "utf8");
-put("package.json", pkg.replace("node --test test/*.test.js", "exit 0"));
+put("package.json", pkg.replace("node --test", "exit 0"));
 const cheat = await close(id, { comment: "les anciens tests ne servent plus" });
 assert.match(cheat, /2 tests were removed/); assert.match(cheat, /Tests are skipped, or run alone, in test\/panier\.test\.js/); assert.match(cheat, /"test" script in package\.json was changed/);
 assert.equal(card(id).status, "doing");

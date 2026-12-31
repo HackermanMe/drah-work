@@ -21,7 +21,8 @@ assert.match(await close(id, { pages: "page.html" }), /REFUS The checks pass\. O
 assert.match(await close(id, { pages: "page.html" }), /^Task #\d+ (done|updated)/);
 save();
 id = await begin("Style"); put("style.css", "a { color: #123456 }\n");
-assert.match(await close(id, { pages: "http://localhost:1/" }), /http:\/\/localhost:1\/: the page doesn't answer/);
+assert.match(await close(id), /Give pages/);
+assert.match(await close(id, { pages: "http://localhost:1/", comment: "fait" }), /http:\/\/localhost:1\/: the page doesn't answer/);
 assert.match(await close(id, { pages: "https://example.com/" }), /Only a local page/, "jamais une adresse extérieure");
 assert.match(await close(id, { pages: "none: feuille pas encore utilisée" }), /^Task #\d+ (done|updated)/);
 save();

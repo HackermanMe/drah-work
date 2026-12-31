@@ -99,7 +99,9 @@ function silent(plain, text) {
   const x = fresh[0]?.slice(0, 60), so = !x ? "the page says nothing" : WAITS.test(x) ? `the page waits forever (“${x}”)` : `the page claims “${x}”`;
   return `When its data can't be loaded (every request answers 500), ${so}. Say what happened and offer to try again.`;
 }
-export async function look(url, { shots = false, added = "", broken = [], free = false } = {}) {
+// Un navigateur qui démarre pour la première fois, ou sur un ordinateur chargé, traîne parfois : un deuxième essai, puis on le dit.
+export const look = (url, how) => visit(url, how).catch((e) => { if (!/took too long|browser closed/.test(e.message)) throw e; return visit(url, how); });
+async function visit(url, { shots = false, added = "", broken = [], free = false } = {}) {
   return drive(async (send, on) => {
     const found = new Map(), taken = [], add = (kind, text, view) => { const k = `${kind}|${text}`; if (found.has(k)) { if (!found.get(k).view.includes(view)) found.get(k).view += `, ${view}`; } else found.set(k, { kind, text, view }); };
     await Promise.all(VIEWS.map(async (v) => { // téléphone et ordinateur en même temps, chacun dans sa fenêtre : un onglet caché ne dessine rien, et sa capture attendrait sans fin

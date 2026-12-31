@@ -19,7 +19,7 @@ export const SUM = `export const total = (l) => l.reduce((n, x) => n + x, 0);\n`
 export const HEAD = `import test from "node:test";\nimport assert from "node:assert/strict";\nimport * as m from "../src/panier.js";\n`;
 export const T1 = `${HEAD}test("additionne", () => assert.equal(m.total([1, 2]), 3));\ntest("panier vide", () => assert.equal(m.total([]), 0));\n`;
 fs.mkdirSync(cwd); git("init", "-q");
-put("package.json", `${JSON.stringify({ name: "api", type: "module", scripts: { test: "node --test test/*.test.js" } }, null, 2)}\n`);
+put("package.json", `${JSON.stringify({ name: "api", type: "module", scripts: { test: "node --test" } }, null, 2)}\n`);
 put("src/panier.js", SUM); put("test/panier.test.js", T1); put(".gitignore", "node_modules\n"); put("node_modules/lib/index.js", "export default 1;\n");
 git("add", "-A"); git("commit", "-qm", "départ");
 

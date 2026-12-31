@@ -955,6 +955,7 @@ export default {
   "another service down": "un autre service en panne",
   "the screen": "l'écran",
   "flaws on screen": "des défauts à l'écran",
+  "a page not shown": "une page non montrée",
   "a page that doesn't open": "une page qui ne s'ouvre pas",
   "Not tested: {0}.": "Non testé : {0}.",
   "Accepted by you as it was": "Acceptée par toi en l'état",

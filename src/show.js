@@ -28,7 +28,8 @@ export function localUrl(input, cwd) {
   return pathToFileURL(file).href;
 }
 
-export async function capture(url, { width = 1280, height = 800, name = "screen" } = {}) {
+export const capture = (url, how) => shoot(url, how).catch((e) => { if (!e.late) throw e; return shoot(url, how); }); // un premier démarrage du navigateur traîne parfois
+async function shoot(url, { width = 1280, height = 800, name = "screen" } = {}) {
   const bin = browser();
   if (!bin) throw new Error("No browser found (Chrome, Edge or Chromium).");
   const w = Math.min(2000, Math.max(320, Math.round(width))), h = Math.min(3000, Math.max(320, Math.round(height)));
@@ -37,7 +38,7 @@ export async function capture(url, { width = 1280, height = 800, name = "screen"
     await new Promise((resolve, reject) => {
       const p = spawn(bin, ["--headless=new", "--disable-gpu", "--hide-scrollbars", "--mute-audio", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync",
         `--user-data-dir=${path.join(dir, "profil")}`, `--window-size=${w},${h}`, "--virtual-time-budget=5000", `--screenshot=${png}`, url], { stdio: "ignore", windowsHide: true });
-      const timer = setTimeout(() => { p.kill(); reject(new Error("The page didn't answer within 30 s.")); }, 30_000);
+      const timer = setTimeout(() => { p.kill(); reject(Object.assign(new Error("The page didn't answer within 30 s."), { late: true })); }, 30_000);
       p.on("error", reject);
       p.on("exit", () => { clearTimeout(timer); resolve(); });
     });

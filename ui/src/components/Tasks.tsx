@@ -143,7 +143,7 @@ function Cost({ of }: { of: Task[] }) {
 }
 // La commande lancée quand l'agent a dit « terminé » : elle a passé, ou il a expliqué pourquoi elle échoue sans que ce soit de son fait.
 // Ce qui a été laissé passer reste écrit : l'agent a donné sa raison, ou l'utilisateur a accepté malgré tout.
-const WAIVED: Record<string, string> = { bare: tr("no test"), idle: tr("new tests that prove nothing"), screen: tr("flaws on screen"), pages: tr("a page that doesn't open") };
+const WAIVED: Record<string, string> = { bare: tr("no test"), idle: tr("new tests that prove nothing"), screen: tr("flaws on screen"), pages: tr("a page not shown"), unseen: tr("a page that doesn't open") };
 const SKIPPED: Record<string, string> = { together: tr("calls at the same time"), malformed: tr("unreadable input"), down: tr("another service down"), pages: tr("the screen") };
 const Proof = ({ p }: { p: NonNullable<Task["proof"]> }) => <>
   {p.cmd && <Ran p={p} />}
