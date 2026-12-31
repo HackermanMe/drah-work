@@ -1,6 +1,6 @@
 {
   "name": "drah-work",
-  "version": "5.0.1",
+  "version": "5.1.0",
   "description": "A shared office for your coding agents: Claude Code, Codex, Antigravity, Copilot, Cursor, OpenCode and others, one per folder. They agree on contracts across repos, check their work and review each other's code.",
   "keywords": [
     "claude-code",
